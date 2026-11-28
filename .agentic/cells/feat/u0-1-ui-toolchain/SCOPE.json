@@ -8,7 +8,8 @@
     "scripts/test.sh",
     "scripts/check-syntax.sh",
     "scripts/tests/test-sh.test.sh",
-    ".github/workflows/ci.yml"
+    ".github/workflows/ci.yml",
+    ".github/workflows/standards-checks.yml"
   ],
   "forbiddenPaths": [
     "plugins/fleet/src/cycle.js",
