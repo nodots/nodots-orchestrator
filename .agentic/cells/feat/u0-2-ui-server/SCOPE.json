@@ -1,0 +1,45 @@
+{
+  "feature": "u0-2-ui-server",
+  "project": "nodots-orchestrator",
+  "branch": "feat/u0-2-ui-server",
+  "allowedPaths": [
+    "plugins/fleet/bin/fleet-ui.js",
+    "plugins/fleet/src/ui/server.js",
+    "plugins/fleet/src/ui/routes/health.js",
+    "plugins/fleet/tests/ui-server.test.sh"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/cycle.js",
+    "plugins/fleet/src/launch.js",
+    "plugins/fleet/src/config.js",
+    "plugins/fleet/src/tracker.js",
+    "plugins/fleet/src/report.js",
+    "plugins/fleet/src/reap.js",
+    "plugins/fleet/tests/stubs/**",
+    "plugins/fleet/ui/package.json",
+    "plugins/fleet/ui/package-lock.json",
+    "plugins/fleet/ui/dist/**",
+    "plugins/fleet/ui/src/App.jsx",
+    "plugins/fleet/ui/src/views/index.js",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**",
+    "plugins/fleet/bin/fleet.js",
+    "plugins/fleet/ui/**"
+  ],
+  "dependsOn": [],
+  "estimatedScope": "one server module, one bin, one route, one test file",
+  "execution": {
+    "model": "strongest",
+    "pattern": "implement+review",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}
