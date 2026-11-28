@@ -33,6 +33,12 @@ const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'",
 };
 
+// Status for a parser error, by Node's error code; any other code is a 400.
+const CLIENT_ERRORS = {
+  HPE_HEADER_OVERFLOW: [431, 'Request Header Fields Too Large'],
+  ERR_HTTP_REQUEST_TIMEOUT: [408, 'Request Timeout'],
+};
+
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -220,7 +226,9 @@ function createServer(opts = {}) {
     }
   }
 
-  const server = http.createServer((req, res) => {
+  // requireHostHeader off: a request with no Host reaches check 1 and gets the 421
+  // with the security headers, not Node's bare 400.
+  const server = http.createServer({ requireHostHeader: false }, (req, res) => {
     handle(req, res).catch(e => {
       log(`${req.method} ${req.url} failed: ${e && e.stack || e}`);
       if (!res.headersSent) sendJson(res, 500, { error: 'internal error' });
@@ -230,6 +238,16 @@ function createServer(opts = {}) {
 
   // A body that never finishes holds a handler open; cut it off well before Node's 300 s default.
   server.requestTimeout = 30 * 1000;
+
+  // A request Node's parser rejects never reaches handle(). Answer it here, with the
+  // same security headers as every other response, then close the connection.
+  server.on('clientError', (err, socket) => {
+    if (err.code === 'ECONNRESET' || !socket.writable) return socket.destroy();
+    const [status, reason] = CLIENT_ERRORS[err.code] || [400, 'Bad Request'];
+    const body = `${reason.toLowerCase()}\n`;
+    const head = { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': Buffer.byteLength(body), Connection: 'close' };
+    socket.end(`HTTP/1.1 ${status} ${reason}\r\n${Object.entries(head).map(([k, v]) => `${k}: ${v}\r\n`).join('')}\r\n${body}`);
+  });
 
   function listen() {
     return new Promise((resolve, reject) => {

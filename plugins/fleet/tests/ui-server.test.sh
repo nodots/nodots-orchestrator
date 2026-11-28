@@ -56,13 +56,14 @@ start_ui() {
   TOKEN=${URL##*#token=}
 }
 
-# must_start <dist> <out file> [config ...] -- start_ui; on failure, stop the suite as it stood before this rework.
+# must_start <dist> <out file> [config ...] -- start_ui, or record a failure and stop the suite non-zero.
 must_start() {
-  start_ui "$@" || { finish; }
+  start_ui "$@" || { _fail "fleet-ui starts (dist $1)" "the server did not start; nothing after this can be checked"; finish; }
 }
 
-# wrong_token <token> -- a token of the same length as <token> that is not <token>.
-wrong_token() { printf '%s' "${1%?}0"; }
+# wrong_token <token> -- a token of the same length that differs from <token> by construction:
+# the last character is replaced by one it is not.
+wrong_token() { case "${1: -1}" in 0) printf '%s1' "${1%?}" ;; *) printf '%s0' "${1%?}" ;; esac; }
 
 # raw <request bytes> -- send bytes on a socket to $PORT, print the whole response.
 raw() {
