@@ -11,7 +11,7 @@
 # 3. Every .js and .sh under plugins/ parses (scripts/check-syntax.sh).
 # 4. No changed file holds a private-key header or token (scripts/check-credentials.sh).
 # 5. Every fixture test (*.test.sh) passes. A glob that matches nothing fails.
-# 6. The UI package (plugins/fleet/ui) installs, lints, passes its unit tests, builds
+# 6. The UI package (plugins/fleet/ui) installs (with Playwright Chromium), lints, passes its unit tests, builds
 #    to a temp directory and passes its Playwright e2e tests. Skipped when absent, and
 #    in a run nested inside another scripts/test.sh run (FLEET_TEST_SH_NESTED is set):
 #    scripts/tests/v0-gate.test.sh runs this script in copies of the tree, and the
@@ -156,6 +156,10 @@ else
   }
   # npm ci failing leaves no node_modules; the later steps would only repeat the failure.
   if ui_step ci ci; then
+    # The e2e step needs Chromium. Install it here, not only in ci.yml: the standards
+    # workflow runs this script too, with no install step of its own. It does nothing
+    # when the browser is already cached.
+    ui_step browsers exec -- playwright install chromium
     ui_step lint run lint
     ui_step test test
     FLEET_UI_OUT="$ui_out_dir" ui_step build run build

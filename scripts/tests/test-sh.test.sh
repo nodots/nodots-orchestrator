@@ -210,6 +210,7 @@ LOG=$(cat "$S/npm.log" 2>/dev/null || true)
 assert_eq "0" "$RC" "a passing ui section exits 0"
 assert_contains "$LOG" "--prefix plugins/fleet/ui ci" "the ui section runs npm ci"
 assert_contains "$LOG" "--prefix plugins/fleet/ui run lint" "the ui section runs lint"
+assert_contains "$LOG" "--prefix plugins/fleet/ui exec -- playwright install chromium" "the ui section installs Playwright Chromium"
 assert_contains "$LOG" "--prefix plugins/fleet/ui test" "the ui section runs the unit tests"
 assert_contains "$LOG" "--prefix plugins/fleet/ui run build" "the ui section runs the build"
 assert_contains "$LOG" "--prefix plugins/fleet/ui run e2e" "the ui section runs the e2e tests"
@@ -219,17 +220,19 @@ case "$BUILD_OUT" in "$T"/*) inside=yes ;; *) inside=no ;; esac
 assert_eq "no" "$inside" "the build writes outside the tree, to a temp directory"
 assert_contains "$OUT" "PASS  ui: e2e" "a passing ui step gets a PASS line"
 
-for step in ci lint test build e2e; do
+# <step>:<word in its npm args that makes the stub fail>
+for pair in ci:ci browsers:install lint:lint test:test build:build e2e:e2e; do
+  step=${pair%%:*}
   T=$(fixture "ui-fail-$step")
   mkdir -p "$T/plugins/fleet/ui"
   echo '{"name":"fixture-ui","type":"module"}' > "$T/plugins/fleet/ui/package.json"
-  S="$TMP/stub-ui-fail-$step"; stub_npm "$S" "$step"
+  S="$TMP/stub-ui-fail-$step"; stub_npm "$S" "${pair#*:}"
   run_ui_in "$T" "$S"
   assert_ne "0" "$RC" "a failing ui $step exits non-zero"
   assert_contains "$OUT" "FAIL  ui: $step" "a failing ui $step is named"
 done
 LOG=$(cat "$TMP/stub-ui-fail-ci/npm.log" 2>/dev/null || true)
-for later in "run lint" "test" "run build" "run e2e"; do
+for later in "exec" "run lint" "test" "run build" "run e2e"; do
   assert_not_contains "$LOG" "--prefix plugins/fleet/ui $later" "a failing npm ci stops the ui section before $later"
 done
 
