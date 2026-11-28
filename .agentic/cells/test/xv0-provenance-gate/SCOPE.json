@@ -1,0 +1,39 @@
+{
+  "feature": "xv0-provenance-gate",
+  "project": "nodots-orchestrator",
+  "branch": "test/xv0-provenance-gate",
+  "allowedPaths": [
+    "plugins/fleet/tests/gate-x0-provenance.test.sh",
+    "plugins/fleet/tests/fixtures/xv0/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/tests/stubs/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**"
+  ],
+  "dependsOn": [
+    "feat/x0-1-verdict-parse",
+    "feat/x0-2-require-coordinator-hook",
+    "feat/x0-3-label-provenance",
+    "feat/x0-4-doctor-provenance",
+    "feat/x0-3b-provenance-hardening",
+    "feat/x0-2b-require-coordinator-forms",
+    "feat/x0-3c-provenance-followups",
+    "fix/x0-5-install-every-hook"
+  ],
+  "estimatedScope": "one gate test and its fixtures",
+  "execution": {
+    "model": "strongest",
+    "pattern": "gate-verify",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}
