@@ -8,7 +8,7 @@
 - Review: an independent reviewer found no Important issues. Both nits are fixed: HEAD is now exempt from the CSRF check, and a new traversal test reaches the real `/etc/passwd`. `server.requestTimeout` is now 30 s.
 
 ## Next
-- See `BLOCKER.md`. `bash scripts/test.sh` has two red files on this Darwin host, both from the linux_x64 gitleaks pin in `scripts/check-secrets.sh`, which is outside this lane. The coordinator decides whether the Linux CI run counts as the check.
+- Unparked by U-B1 on #270, which applies X-B1. `bash scripts/test.sh` at 9426fda on Darwin has three red files, all from the linux_x64 gitleaks pin: `check-secrets.test.sh` 4 failed, `gate-h-hardening.test.sh` 3 failed, and `v0-gate.test.sh` 2 failed through its nested run. The stamp is `ci-pending`. CI `Fixture tests` at the head is the full-suite evidence; check it before merge.
 - The bin has no exec bit, because `chmod` was denied in the worker session. Run it as `node plugins/fleet/bin/fleet-ui.js`, or set the bit in a follow-up.
 
 ## Plan check
