@@ -1,0 +1,55 @@
+{
+  "feature": "u0-3-ui-read-api",
+  "project": "nodots-orchestrator",
+  "branch": "feat/u0-3-ui-read-api",
+  "allowedPaths": [
+    "plugins/fleet/src/ui/model.js",
+    "plugins/fleet/src/ui/routes/fleets.js",
+    "plugins/fleet/src/ui/routes/packages.js",
+    "plugins/fleet/src/ui/routes/sessions.js",
+    "plugins/fleet/src/ui/routes/cycles.js",
+    "plugins/fleet/src/ui/routes/alarms.js",
+    "plugins/fleet/tests/fixtures/ui/**",
+    "plugins/fleet/tests/ui-read-api.test.sh",
+    "plugins/fleet/ui/e2e/server.js"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/cycle.js",
+    "plugins/fleet/src/launch.js",
+    "plugins/fleet/src/config.js",
+    "plugins/fleet/src/tracker.js",
+    "plugins/fleet/src/report.js",
+    "plugins/fleet/src/reap.js",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/tests/stubs/**",
+    "plugins/fleet/ui/package.json",
+    "plugins/fleet/ui/package-lock.json",
+    "plugins/fleet/ui/dist/**",
+    "plugins/fleet/ui/src/App.jsx",
+    "plugins/fleet/ui/src/views/index.js",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**",
+    "plugins/fleet/src/ui/server.js",
+    "plugins/fleet/ui/src/**",
+    "plugins/fleet/ui/playwright.config.js"
+  ],
+  "dependsOn": [
+    "feat/u0-1-ui-toolchain",
+    "feat/u0-2-ui-server"
+  ],
+  "estimatedScope": "one read model, five routes, the shared fixture fleet",
+  "execution": {
+    "model": "strongest",
+    "pattern": "implement+review",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}
