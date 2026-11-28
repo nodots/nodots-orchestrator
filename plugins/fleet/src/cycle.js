@@ -34,6 +34,7 @@ const reviewMod = require('./review');
 const reworkMod = require('./rework');
 const mergeMod = require('./merge');
 const provenance = require('./provenance');
+const progress = require('./progress');
 const { requireReviewers, requireFleetCoordinator } = require('./config');
 
 const EXIT = { ok: 0, labelWriteFailed: 1, usage: 64, missingBinary: 69, internal: 70, truncated: 75, latched: 78, locked: 79 };
@@ -274,6 +275,30 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
     rv.reviewing += reviewsHeld.reduce((n, x) => n + x.held.length, 0);
     reaped.requests.push(...rv.requests);
 
+    // 4c''. progress check (src/progress.js) for a failed review whose package
+    // has no session record here: an external worker's. The review stage has
+    // already raised review-redispatch-failed for it; a package whose reworks
+    // stop converging is also held, so its own worker is not sent back either.
+    // A local worker's is checked in the review-failed branch below; in a dry
+    // run, which makes no re-dispatch request (review.js), a closed local
+    // session's would-fail is checked here, so the report names the hold.
+    const progressFor = n => {
+      const si = synced.get(n);
+      return si && si.pr && si.repo ? { repo: si.repo, pr: si.pr.number } : null;
+    };
+    const checkedNoSession = new Set();
+    for (const note of r.review.slice()) {
+      if (note.action !== 'failed' && !(note.action === 'would-fail' && !apply)) continue;
+      const si = syncTrusted.state.issues.find(i => i.pr && i.pr.number === note.pr && i.repo === note.target);
+      if (!si || checkedNoSession.has(si.number)) continue;
+      const sess = state.sessions[si.number];
+      if (sess && (apply || sess.status !== 'closed')) continue;
+      checkedNoSession.add(si.number);
+      const id = scope.packageId(si.title) || `#${si.number}`;
+      const pg = progress.check({ cfg, tracker, apply, issue: si.number, id, repo: si.repo, pr: si.pr.number, alarm });
+      if (pg.held) r.held.push({ number: si.number, id, why: pg.why });
+    }
+
     // 4c'. rework: a person's `REWORK: <who> @ <head>` on a package PR sends
     // its worker back through the same review-failed path (src/rework.js).
     if (only === null && !vr.latched) {
@@ -349,6 +374,18 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
       // A verification or review failure sends the worker back at the same
       // tier; it counts toward maxEscalations like any other re-dispatch.
       if (q.next === 'verify-failed' || q.next === 'review-failed') {
+        // The progress check, before the escalation cap: a reviewer's failure
+        // whose reworks stop converging is held for a person. A person's own
+        // REWORK (src/rework.js) is their decision and is not second-guessed.
+        const at = q.next === 'review-failed' && !String(q.reason).startsWith('review-failed: REWORK by ') ? progressFor(s.issue) : null;
+        if (at) {
+          const pg = progress.check({ cfg, tracker, apply, issue: s.issue, id: s.id, repo: at.repo, pr: at.pr, alarm });
+          if (pg.held) {
+            s.status = 'retry'; s.retry = { next: q.next, reason: q.reason, why: pg.why };
+            r.held.push({ number: s.issue, id: s.id, why: pg.why });
+            continue;
+          }
+        }
         const escalations = Math.max(0, prior.length - 1);
         if (escalations >= cfg.maxEscalations) { alarm('escalation-cap', `${s.id} has been re-dispatched ${escalations} time(s); last: ${q.reason}. Holding.`, s.issue); continue; }
         requests.push({ issue: iss, id: s.id, sc: d.scope, workerId: s.worker, attempt: s.attempt + 1, tier: s.tier, reason: q.reason, from: s, next: q.next });
@@ -420,8 +457,9 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
     // refused PR, a record that cannot be stamped, a reviewer that wrote,
     // timed out or gave no verdict). A stale result is not one: the PR waits again.
     // A refused protected merge is one too: a PR aimed at a protected branch.
-    // So is a package held for its label provenance: a person has to look.
-    const VERIFY_FAULT = /^((verify|review)-(?!stale$)|merge-protected-refused$|label-(foreign-actor|actors-failed)$)/;
+    // So is a package held for its label provenance, or by the progress
+    // check: a person has to look.
+    const VERIFY_FAULT = /^((verify|review)-(?!stale$)|merge-protected-refused$|label-(foreign-actor|actors-failed)$|no-progress$|progress-(check|write)-failed$)/;
     if (r.alarms.some(a => VERIFY_FAULT.test(a.code))) r.outcome = 'alarm';
     else if (r.alarms.some(a => FAULT.test(a.code)) && r.movement.length === 0) r.outcome = 'alarm';
     else if (r.movement.length) r.outcome = 'movement';
