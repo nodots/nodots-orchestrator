@@ -12,7 +12,10 @@
 # 4. No changed file holds a private-key header or token (scripts/check-credentials.sh).
 # 5. Every fixture test (*.test.sh) passes. A glob that matches nothing fails.
 # 6. The UI package (plugins/fleet/ui) installs, lints, passes its unit tests, builds
-#    to a temp directory and passes its Playwright e2e tests. Skipped when absent.
+#    to a temp directory and passes its Playwright e2e tests. Skipped when absent, and
+#    in a run nested inside another scripts/test.sh run (FLEET_TEST_SH_NESTED is set):
+#    scripts/tests/v0-gate.test.sh runs this script in copies of the tree, and the
+#    outer run already covers the UI.
 # 7. Every eval test (evals/tests/*.test.js, evals/gates/*.test.js) passes under node.
 #    A glob that matches nothing fails. These tests stub the model; none may call one.
 #
@@ -27,6 +30,9 @@ cd "$REPO_ROOT" || exit 1
 AWP=plugins/agentic-work-packages
 ASSETS=$AWP/skills/agentic-work-packages/assets
 status=0
+# Read before exporting: set here means this run is nested in another one.
+nested=${FLEET_TEST_SH_NESTED:-}
+export FLEET_TEST_SH_NESTED=1
 
 echo "=== hook copies are byte-identical ==="
 hooks=("$AWP"/hooks/*.js)
@@ -129,6 +135,8 @@ echo "=== ui (plugins/fleet/ui: npm ci, lint, unit tests, build, e2e) ==="
 UI=plugins/fleet/ui
 if [ ! -d "$UI" ]; then
   echo "SKIP  $UI/ absent"
+elif [ -n "$nested" ]; then
+  echo "SKIP  ui: nested scripts/test.sh run; the outer run covers $UI"
 else
   ui_out_dir=$(mktemp -d)
   # ui_step <name> <npm args...> — run one npm step; on failure, print its output.

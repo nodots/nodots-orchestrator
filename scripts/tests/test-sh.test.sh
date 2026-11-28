@@ -192,7 +192,9 @@ exit 0
 EOF
   chmod +x "$1/bin/npm"
 }
-run_ui_in() { OUT=$(PATH="$2/bin:$PATH" REPO_ROOT="$1" bash "$SCRIPT" 2>&1); RC=$?; }
+# This file itself runs under scripts/test.sh, which marks nested runs with
+# FLEET_TEST_SH_NESTED. Clear it so the run under test is a top-level one.
+run_ui_in() { OUT=$(env -u FLEET_TEST_SH_NESTED PATH="$2/bin:$PATH" REPO_ROOT="$1" bash "$SCRIPT" 2>&1); RC=$?; }
 
 T=$(fixture ui-absent)
 run_in "$T"
@@ -226,6 +228,26 @@ for step in ci lint test build e2e; do
   assert_ne "0" "$RC" "a failing ui $step exits non-zero"
   assert_contains "$OUT" "FAIL  ui: $step" "a failing ui $step is named"
 done
+LOG=$(cat "$TMP/stub-ui-fail-ci/npm.log" 2>/dev/null || true)
+for later in "run lint" "test" "run build" "run e2e"; do
+  assert_not_contains "$LOG" "--prefix plugins/fleet/ui $later" "a failing npm ci stops the ui section before $later"
+done
+
+# A scripts/test.sh run from inside another (scripts/tests/v0-gate.test.sh runs it
+# in copies of the tree) skips the ui section: the outer run already covers it.
+T=$(fixture ui-nested)
+mkdir -p "$T/plugins/fleet/ui"
+echo '{"name":"fixture-ui","type":"module"}' > "$T/plugins/fleet/ui/package.json"
+S="$TMP/stub-ui-nested"; stub_npm "$S" "__never__"
+OUT=$(FLEET_TEST_SH_NESTED=1 PATH="$S/bin:$PATH" REPO_ROOT="$T" bash "$SCRIPT" 2>&1); RC=$?
+assert_eq "0" "$RC" "a nested run with plugins/fleet/ui/ exits 0"
+assert_contains "$OUT" "SKIP  ui: nested scripts/test.sh run" "a nested run prints a ui skip line"
+assert_eq "no" "$([ -s "$S/npm.log" ] && echo yes || echo no)" "a nested run calls no npm"
+# The probe fails on purpose so scripts/test.sh prints its output.
+T=$(fixture ui-nested-probe)
+printf '#!/usr/bin/env bash\necho "probe nested=${FLEET_TEST_SH_NESTED:-unset}"\nexit 1\n' > "$T/plugins/fleet/tests/probe.test.sh"
+OUT=$(env -u FLEET_TEST_SH_NESTED REPO_ROOT="$T" bash "$SCRIPT" 2>&1)
+assert_contains "$OUT" "probe nested=1" "scripts/test.sh marks the fixture tests it runs as nested"
 
 for a in workflows/standards-checks.yml scripts/run-checks.js scripts/check-standards.js; do
   T=$(fixture "standards-asset-missing-$(basename "$a")")

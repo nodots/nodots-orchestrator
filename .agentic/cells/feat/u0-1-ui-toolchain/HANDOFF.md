@@ -6,7 +6,10 @@ Attempt 1 parked because the session could not run `npm`. #292 allowed it, and a
 
 - `npm --prefix plugins/fleet/ui install` created `package-lock.json`. With the original ranges, `npm audit` reported 6 vulnerabilities (2 critical): tinypool in vitest 2, esbuild in vite 5, and @vitest/mocker. The issue does not pin vite or vitest majors, so I bumped `vite` to ^8.4.0, `vitest` to ^5.1.2 and `@vitejs/plugin-react` to ^6.3.0 (which needs vite 8), and set `engines.node` to >=22.12.0 (what vite 8 requires). After that, `found 0 vulnerabilities`. `eslint` stays on 9 because `eslint-plugin-react@7.37.5` declares peer `eslint ^9.7` at most.
 - AC 1: `npm ci && npm test` reported `Tests  1 passed (1)`. With `main.jsx` changed to `createRoot(container).render(null)`, the same command reported `Tests  1 failed (1)` with `Unable to find an element with the text: Fleet`. Then I restored the file.
-- `npm run lint` is clean. `playwright install chromium` is done locally.
+- The `vite.config.js` comment named a command, which tripped the sv0 text check (`sv0-standards-gate.test.sh`). I reworded it.
+- Review (implement+review) found one Important issue: `scripts/tests/v0-gate.test.sh` runs `scripts/test.sh` in 4 copies of the tree, and each copy reran the whole UI pipeline. The fix: `scripts/test.sh` exports `FLEET_TEST_SH_NESTED=1`, a nested run prints `SKIP  ui: nested scripts/test.sh run` instead, and `test-sh.test.sh` clears the variable for its own UI checks. I wrote the tests first, and 3 failed before the fix. I also added a check that a failing `npm ci` runs no later step. Result: `--- 95 checks, 0 failed`.
+- Local full-suite runs on darwin-arm64 fail only in the gitleaks tests (`check-secrets.test.sh`, `gate-h-hardening.test.sh`, and `v0-gate.test.sh`, which nests them), with `gitleaks exited 126: Exec format error`. `scripts/check-secrets.sh` only accepts the pinned Linux-x86_64 archive, and it is a forbidden path. The authoritative full run is CI.
+- The lint script is clean. `playwright install chromium` is done locally.
 
 ## Done in attempt 1 (committed on `feat/u0-1-ui-toolchain`)
 
