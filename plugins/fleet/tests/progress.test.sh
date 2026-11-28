@@ -54,10 +54,14 @@ plant "api-200-r2-aaaaaaa" acme/api 200 "$SHA_A" "$FAIL1" 200
 plant "api-200-r3-aaaaaaa" acme/api 200 "$SHA_A" "$PASS" 100
 plant "api-200-r1-bbbbbbb" acme/api 200 "$SHA_B" "$PASS" 50
 plant "api-200-r9-ccccccc" acme/api 200 "$SHA_B" 'not json' 40
+# Head c: first verdict before b's, last after it, so first-mtime order (a, c, b) is not last-mtime order (a, b, c).
+SHA_C=$(printf 'c%.0s' $(seq 40))
+plant "api-200-r1-ccccccc" acme/api 200 "$SHA_C" "$FAIL2" 250
+plant "api-200-r2-ccccccc" acme/api 200 "$SHA_C" "$PASS" 5
 plant "api-2000-r1-aaaaaaa" acme/api 2000 "$SHA_A" "$FAIL2" 10
 plant "api-200-x-aaaaaaa" other/api 200 "$SHA_A" "$FAIL2" 10
 hist() { node -e "const p=require('$SRC/progress.js'); console.log(JSON.stringify(p.history({stateDir:'$H'},'acme/api',200).map(v=>[v.head.slice(0,1),v.verdict,v.findings.length])))"; }
-assert_eq '[["a","fail",1],["b","pass",1]]' "$(hist)" "history: two reviewers failing at one head are one round (the latest fail); heads by first mtime; unparseable, other-PR and other-repo files skipped"
+assert_eq '[["a","fail",1],["c","fail",2],["b","pass",1]]' "$(hist)" "history: two reviewers failing at one head are one round (the latest fail); heads by first mtime; unparseable, other-PR and other-repo files skipped"
 assert_eq "[]" "$(node -e "console.log(JSON.stringify(require('$SRC/progress.js').history({stateDir:'$TMP/none'},'acme/api',200)))")" "history: no review dir is an empty history"
 
 # --- cycles: a real remote, a review policy, the stubs -----------------------------
