@@ -17,7 +17,14 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
+
+      - name: Cache ~/.npm
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-node22-${{ hashFiles('plugins/fleet/ui/package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-node22-
 
       - name: Commits the PR adds carry no AI identity or co-author trailer
         if: github.event_name == 'pull_request'
@@ -25,6 +32,11 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bash scripts/check-commit-identity.sh "$BASE_SHA" "$HEAD_SHA"
+
+      - name: Install the UI's Playwright Chromium
+        run: |
+          npm --prefix plugins/fleet/ui ci
+          npm --prefix plugins/fleet/ui exec -- playwright install --with-deps chromium
 
       - name: Hook copies are byte-identical and fixture tests pass
         run: bash scripts/test.sh

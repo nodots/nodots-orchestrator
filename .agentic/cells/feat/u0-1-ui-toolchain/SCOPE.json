@@ -1,0 +1,46 @@
+{
+  "feature": "u0-1-ui-toolchain",
+  "project": "nodots-orchestrator",
+  "branch": "feat/u0-1-ui-toolchain",
+  "allowedPaths": [
+    "plugins/fleet/ui/**",
+    ".gitignore",
+    "scripts/test.sh",
+    "scripts/check-syntax.sh",
+    "scripts/tests/test-sh.test.sh",
+    ".github/workflows/ci.yml",
+    ".github/workflows/standards-checks.yml"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/cycle.js",
+    "plugins/fleet/src/launch.js",
+    "plugins/fleet/src/config.js",
+    "plugins/fleet/src/tracker.js",
+    "plugins/fleet/src/report.js",
+    "plugins/fleet/src/reap.js",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/tests/stubs/**",
+    "plugins/fleet/ui/dist/**",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".claude/**",
+    "docs/**",
+    "evals/**",
+    "scripts/check-commit-identity.sh",
+    "scripts/check-secrets.sh",
+    "scripts/check-stamp.js",
+    ".github/workflows/evals.yml",
+    ".github/workflows/stamp-check.yml"
+  ],
+  "dependsOn": [],
+  "estimatedScope": "UI package manifest, build and test wiring, one CI job change",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+review",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}

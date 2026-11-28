@@ -179,6 +179,79 @@ JOB_NAME=$(printf '%s\n' "$WF" | grep -E '^    name:' || true)
 assert_contains "$JOB_NAME" "'standards (push)'" "the push run reports as standards (push)"
 assert_eq "1" "$(printf '%s\n' "$WF" | grep -cE "^    name: .*'standards'" | tr -d ' ')" "only the pull_request run reports as standards"
 
+# --- ui section: a stub npm on PATH stands in for the real one ---
+# stub_npm <dir> <fail-on> — an npm that logs each call (args and FLEET_UI_OUT)
+# to <dir>/npm.log and exits 1 when its args contain <fail-on>.
+stub_npm() {
+  mkdir -p "$1/bin"
+  cat > "$1/bin/npm" <<EOF
+#!/usr/bin/env bash
+echo "\$* | FLEET_UI_OUT=\${FLEET_UI_OUT:-}" >> "$1/npm.log"
+case " \$* " in *" $2 "*) echo "stub npm: failing on $2"; exit 1 ;; esac
+exit 0
+EOF
+  chmod +x "$1/bin/npm"
+}
+# This file itself runs under scripts/test.sh, which marks nested runs with
+# FLEET_TEST_SH_NESTED. Clear it so the run under test is a top-level one.
+run_ui_in() { OUT=$(env -u FLEET_TEST_SH_NESTED PATH="$2/bin:$PATH" REPO_ROOT="$1" bash "$SCRIPT" 2>&1); RC=$?; }
+
+T=$(fixture ui-absent)
+run_in "$T"
+assert_eq "0" "$RC" "an absent plugins/fleet/ui/ exits 0"
+assert_contains "$OUT" "SKIP  plugins/fleet/ui/ absent" "an absent plugins/fleet/ui/ prints a skip line"
+
+T=$(fixture ui-pass)
+mkdir -p "$T/plugins/fleet/ui"
+echo '{"name":"fixture-ui","type":"module"}' > "$T/plugins/fleet/ui/package.json"
+S="$TMP/stub-ui-pass"; stub_npm "$S" "__never__"
+run_ui_in "$T" "$S"
+LOG=$(cat "$S/npm.log" 2>/dev/null || true)
+assert_eq "0" "$RC" "a passing ui section exits 0"
+assert_contains "$LOG" "--prefix plugins/fleet/ui ci" "the ui section runs npm ci"
+assert_contains "$LOG" "--prefix plugins/fleet/ui run lint" "the ui section runs lint"
+assert_contains "$LOG" "--prefix plugins/fleet/ui exec -- playwright install chromium" "the ui section installs Playwright Chromium"
+assert_contains "$LOG" "--prefix plugins/fleet/ui test" "the ui section runs the unit tests"
+assert_contains "$LOG" "--prefix plugins/fleet/ui run build" "the ui section runs the build"
+assert_contains "$LOG" "--prefix plugins/fleet/ui run e2e" "the ui section runs the e2e tests"
+BUILD_OUT=$(printf '%s\n' "$LOG" | grep -- 'run build' | sed 's/.*FLEET_UI_OUT=//')
+assert_ne "" "$BUILD_OUT" "the build is given FLEET_UI_OUT"
+case "$BUILD_OUT" in "$T"/*) inside=yes ;; *) inside=no ;; esac
+assert_eq "no" "$inside" "the build writes outside the tree, to a temp directory"
+assert_contains "$OUT" "PASS  ui: e2e" "a passing ui step gets a PASS line"
+
+# <step>:<word in its npm args that makes the stub fail>
+for pair in ci:ci browsers:install lint:lint test:test build:build e2e:e2e; do
+  step=${pair%%:*}
+  T=$(fixture "ui-fail-$step")
+  mkdir -p "$T/plugins/fleet/ui"
+  echo '{"name":"fixture-ui","type":"module"}' > "$T/plugins/fleet/ui/package.json"
+  S="$TMP/stub-ui-fail-$step"; stub_npm "$S" "${pair#*:}"
+  run_ui_in "$T" "$S"
+  assert_ne "0" "$RC" "a failing ui $step exits non-zero"
+  assert_contains "$OUT" "FAIL  ui: $step" "a failing ui $step is named"
+done
+LOG=$(cat "$TMP/stub-ui-fail-ci/npm.log" 2>/dev/null || true)
+for later in "exec" "run lint" "test" "run build" "run e2e"; do
+  assert_not_contains "$LOG" "--prefix plugins/fleet/ui $later" "a failing npm ci stops the ui section before $later"
+done
+
+# A scripts/test.sh run from inside another (scripts/tests/v0-gate.test.sh runs it
+# in copies of the tree) skips the ui section: the outer run already covers it.
+T=$(fixture ui-nested)
+mkdir -p "$T/plugins/fleet/ui"
+echo '{"name":"fixture-ui","type":"module"}' > "$T/plugins/fleet/ui/package.json"
+S="$TMP/stub-ui-nested"; stub_npm "$S" "__never__"
+OUT=$(FLEET_TEST_SH_NESTED=1 PATH="$S/bin:$PATH" REPO_ROOT="$T" bash "$SCRIPT" 2>&1); RC=$?
+assert_eq "0" "$RC" "a nested run with plugins/fleet/ui/ exits 0"
+assert_contains "$OUT" "SKIP  ui: nested scripts/test.sh run" "a nested run prints a ui skip line"
+assert_eq "no" "$([ -s "$S/npm.log" ] && echo yes || echo no)" "a nested run calls no npm"
+# The probe fails on purpose so scripts/test.sh prints its output.
+T=$(fixture ui-nested-probe)
+printf '#!/usr/bin/env bash\necho "probe nested=${FLEET_TEST_SH_NESTED:-unset}"\nexit 1\n' > "$T/plugins/fleet/tests/probe.test.sh"
+OUT=$(env -u FLEET_TEST_SH_NESTED REPO_ROOT="$T" bash "$SCRIPT" 2>&1)
+assert_contains "$OUT" "probe nested=1" "scripts/test.sh marks the fixture tests it runs as nested"
+
 for a in workflows/standards-checks.yml scripts/run-checks.js scripts/check-standards.js; do
   T=$(fixture "standards-asset-missing-$(basename "$a")")
   rm "$T/$ASSETS/$a"
