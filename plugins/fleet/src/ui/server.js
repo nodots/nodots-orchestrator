@@ -58,8 +58,45 @@ const TYPES = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
+// A route path's segments: { lit } for a literal, { param } for a ":name" one.
+// A ":" with no name, or a name used twice, is a startup error.
+const PARAM = /^:([A-Za-z_][A-Za-z0-9_]*)$/;
+function compilePath(p, where) {
+  const names = new Set();
+  return p.split('/').map(s => {
+    if (!s.startsWith(':')) return { lit: s };
+    const m = PARAM.exec(s);
+    if (!m) throw new Error(`fleet-ui: ${where}: path parameter ${JSON.stringify(s)} needs a name of letters, digits and _`);
+    if (names.has(m[1])) throw new Error(`fleet-ui: ${where}: path parameter :${m[1]} is used twice`);
+    names.add(m[1]);
+    return { param: m[1] };
+  });
+}
+
+// The path with each parameter's name dropped: two routes of one shape are one route.
+function shapeOf(segments) { return segments.map(s => (s.param ? ':' : s.lit)).join('/'); }
+
+// matchPath(segments, path) -> params, or null when the path does not match.
+// A parameter matches one non-empty segment, URL-decoded; a segment that is not
+// valid percent-encoding throws a 400.
+function matchPath(segments, p) {
+  const parts = p.split('/');
+  if (parts.length !== segments.length) return null;
+  const params = {};
+  for (let i = 0; i < parts.length; i++) {
+    const s = segments[i];
+    if (s.lit !== undefined) { if (parts[i] !== s.lit) return null; continue; }
+    if (!parts[i]) return null;
+    try { params[s.param] = decodeURIComponent(parts[i]); }
+    catch { const e = new Error(`path segment ${JSON.stringify(parts[i])} is not valid percent-encoding`); e.status = 400; throw e; }
+  }
+  return params;
+}
+
 // Each routes/*.js exports an array of { method, path, handler }. A malformed
-// or duplicate route is a startup error, never a route silently skipped.
+// or duplicate route is a startup error, never a route silently skipped. A path
+// may carry ":name" segments; two paths that differ only in a parameter's name
+// are the same route.
 function loadRoutes(dir = ROUTES_DIR) {
   const routes = [];
   const seen = new Set();
@@ -72,8 +109,9 @@ function loadRoutes(dir = ROUTES_DIR) {
       if (!r || typeof r.method !== 'string' || !/^[A-Z]+$/.test(r.method)) throw new Error(`fleet-ui: ${where}: method must be an upper-case HTTP method`);
       if (typeof r.path !== 'string' || !r.path.startsWith('/api/')) throw new Error(`fleet-ui: ${where}: path must start with /api/`);
       if (typeof r.handler !== 'function') throw new Error(`fleet-ui: ${where}: handler must be a function`);
-      const key = `${r.method} ${r.path}`;
-      if (seen.has(key)) throw new Error(`fleet-ui: ${where}: ${key} is defined twice`);
+      const segments = compilePath(r.path, where);
+      const key = `${r.method} ${shapeOf(segments)}`;
+      if (seen.has(key)) throw new Error(`fleet-ui: ${where}: ${r.method} ${r.path} is defined twice`);
       seen.add(key);
       routes.push({ method: r.method, path: r.path, handler: r.handler });
     });
@@ -160,7 +198,9 @@ function serveStatic(req, res, distDir) {
  *   distDir: static root; default $FLEET_UI_DIST, else plugins/fleet/ui/dist
  *   port:    0 picks a free port; the Host and Origin checks use the bound one
  *
- * A handler is called as handler({ req, body, json, fleets }) and its return
+ * A handler is called as handler({ req, body, json, fleets, params, query }):
+ * params holds the route path's ":name" segments, URL-decoded ({} for an exact
+ * path), and query is the request's URLSearchParams. Its return
  * value (or the value its promise resolves to) is sent as 200 JSON. A handler
  * that throws an error with a numeric .status sends that status; any other
  * throw is a 500 and is logged with the request line.
@@ -169,7 +209,10 @@ function createServer(opts = {}) {
   const token = opts.token || crypto.randomBytes(32).toString('hex');
   const fleets = opts.fleets || [];
   const distDir = path.resolve(opts.distDir || process.env.FLEET_UI_DIST || DEFAULT_DIST);
-  const routes = opts.routes || loadRoutes();
+  const routes = (opts.routes || loadRoutes()).map((r, i) => {
+    const segments = compilePath(r.path, `route ${i}`);
+    return { ...r, segments, shape: shapeOf(segments), hasParams: segments.some(s => s.param) };
+  });
   const log = opts.log || (m => process.stderr.write(`fleet-ui: ${m}\n`));
   let port = null;
 
@@ -206,10 +249,27 @@ function createServer(opts = {}) {
       return serveStatic(req, res, distDir);
     }
 
-    const forPath = routes.filter(r => r.path === p);
+    // An exact path wins over a pattern; among patterns, the first route's
+    // shape that matches. Only the routes of that one shape answer (or 405).
+    let forPath = routes.filter(r => !r.hasParams && r.path === p).map(r => ({ route: r, params: {} }));
+    if (!forPath.length) {
+      try {
+        for (const r of routes) {
+          if (!r.hasParams) continue;
+          const params = matchPath(r.segments, p);
+          if (params) forPath.push({ route: r, params });
+        }
+      } catch (e) {
+        if (e.status === 400) return sendJson(res, 400, { error: e.message });
+        throw e;
+      }
+      if (forPath.length) forPath = forPath.filter(x => x.route.shape === forPath[0].route.shape);
+    }
     if (!forPath.length) return sendJson(res, 404, { error: 'not found' });
-    const route = forPath.find(r => r.method === req.method);
-    if (!route) return sendJson(res, 405, { error: 'method not allowed' }, { Allow: forPath.map(r => r.method).join(', ') });
+    const hit = forPath.find(x => x.route.method === req.method);
+    if (!hit) return sendJson(res, 405, { error: 'method not allowed' }, { Allow: forPath.map(x => x.route.method).join(', ') });
+    const { route, params } = hit;
+    const query = new URLSearchParams(req.url.includes('?') ? req.url.slice(req.url.indexOf('?') + 1).split('#')[0] : '');
 
     let json;
     if (body.length) {
@@ -217,7 +277,7 @@ function createServer(opts = {}) {
       catch { return sendJson(res, 400, { error: 'body is not valid JSON' }); }
     }
     try {
-      const out = await route.handler({ req, body, json, fleets });
+      const out = await route.handler({ req, body, json, fleets, params, query });
       return sendJson(res, 200, out === undefined ? {} : out);
     } catch (e) {
       if (Number.isInteger(e && e.status) && e.status >= 400 && e.status < 600) return sendJson(res, e.status, { error: e.message });
