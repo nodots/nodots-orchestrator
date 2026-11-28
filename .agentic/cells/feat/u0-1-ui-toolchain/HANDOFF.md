@@ -1,0 +1,33 @@
+# HANDOFF: U0.1 UI toolchain (#271)
+
+Blocked: see `BLOCKER.md`. This session could not run `npm`.
+
+## Done (committed on `feat/u0-1-ui-toolchain`)
+
+- `scripts/tests/test-sh.test.sh`: written first, and it failed on the old tree. It covers the `ui` section with a stub `npm` on `PATH`. It checks that an absent `plugins/fleet/ui/` prints `SKIP` and exits 0, that the steps ci, lint, test, build and e2e all run, that the build gets a `FLEET_UI_OUT` outside the tree, and that each step failing exits non-zero with `FAIL  ui: <step>`. Result: `--- 87 checks, 0 failed`.
+- `scripts/test.sh`: adds the `ui` section before the eval tests. If `npm ci` fails, the later steps do not run, and the failure still counts.
+- `scripts/check-syntax.sh`: excludes `plugins/fleet/ui/dist/`. `node_modules/` was already excluded. The UI `.js` files pass `node --check` as ESM.
+- `.gitignore`: ignores the UI's `node_modules/`, `dist/`, `test-results/`, `playwright-report/`, `blob-report/` and `coverage/`.
+- `.github/workflows/ci.yml`: Node 22, an `~/.npm` cache keyed on the UI lockfile, and a step that runs `npm ci` and `playwright install --with-deps chromium` before `bash scripts/test.sh`.
+- `plugins/fleet/ui/` contains:
+  - `package.json`
+  - `vite.config.js`, where the build goes to `$FLEET_UI_OUT` or `dist/`
+  - `index.html`
+  - `src/main.jsx`, which throws if there is no `#root`
+  - `src/main.test.jsx`, which imports `main.jsx` itself and asserts that the text `Fleet` is inside `#root`
+  - `eslint.config.js`, with `react/no-danger` set to error
+  - `playwright.config.js`, which picks a free loopback port once and shares it with the workers through an env var
+  - `e2e/server.js`, which builds to a temp dir and runs `vite preview` on 127.0.0.1
+  - `e2e/smoke.spec.js`
+
+## Next
+
+1. In a session that can run npm: `npm --prefix plugins/fleet/ui install`. Commit `package-lock.json`. The version ranges in `package.json` were not checked against the registry, so resolve any peer conflicts first (`@testing-library/react@16` needs `@testing-library/dom`).
+2. `npm --prefix plugins/fleet/ui test`. Then empty `main.jsx`'s render and confirm the test fails. Restore it and show both runs in the PR (AC 1).
+3. `npx --prefix plugins/fleet/ui playwright install chromium`, then `bash scripts/test.sh` until it ends `ALL PASS`. Never commit `plugins/fleet/ui/dist/`.
+4. Open a PR against `development` titled `[READY]: U0.1 …`, with `Closes #271` in the body. Post the `VERIFIED:` stamp for the head sha. Confirm CI `Fixture tests` runs the smoke test (AC 3).
+5. Delete `BLOCKER.md`.
+
+## Plan check
+
+Package issue still matches: yes

@@ -5,3 +5,11 @@
 /HANDOFF_TO_HARNESS.md
 /IMPLEMENTATION_PLAN.md
 /CHATGPT_MULTI_MODEL_EVALUATION.md
+
+# Fleet UI (plugins/fleet/ui): dependencies, build output and test output.
+/plugins/fleet/ui/node_modules/
+/plugins/fleet/ui/dist/
+/plugins/fleet/ui/test-results/
+/plugins/fleet/ui/playwright-report/
+/plugins/fleet/ui/blob-report/
+/plugins/fleet/ui/coverage/

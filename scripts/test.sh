@@ -11,7 +11,9 @@
 # 3. Every .js and .sh under plugins/ parses (scripts/check-syntax.sh).
 # 4. No changed file holds a private-key header or token (scripts/check-credentials.sh).
 # 5. Every fixture test (*.test.sh) passes. A glob that matches nothing fails.
-# 6. Every eval test (evals/tests/*.test.js, evals/gates/*.test.js) passes under node.
+# 6. The UI package (plugins/fleet/ui) installs, lints, passes its unit tests, builds
+#    to a temp directory and passes its Playwright e2e tests. Skipped when absent.
+# 7. Every eval test (evals/tests/*.test.js, evals/gates/*.test.js) passes under node.
 #    A glob that matches nothing fails. These tests stub the model; none may call one.
 #
 # REPO_ROOT overrides the tree under test; scripts/tests/test-sh.test.sh uses it.
@@ -122,6 +124,37 @@ for t in "${tests[@]}"; do
     status=1
   fi
 done
+
+echo "=== ui (plugins/fleet/ui: npm ci, lint, unit tests, build, e2e) ==="
+UI=plugins/fleet/ui
+if [ ! -d "$UI" ]; then
+  echo "SKIP  $UI/ absent"
+else
+  ui_out_dir=$(mktemp -d)
+  # ui_step <name> <npm args...> — run one npm step; on failure, print its output.
+  ui_step() {
+    local name=$1 out rc
+    shift
+    out=$(npm --prefix "$UI" "$@" 2>&1)
+    rc=$?
+    if [ $rc -eq 0 ]; then
+      echo "PASS  ui: $name"
+    else
+      echo "FAIL  ui: $name (npm --prefix $UI $*, exit $rc)"
+      printf '%s\n' "$out" | sed 's/^/      /'
+      status=1
+    fi
+    return $rc
+  }
+  # npm ci failing leaves no node_modules; the later steps would only repeat the failure.
+  if ui_step ci ci; then
+    ui_step lint run lint
+    ui_step test test
+    FLEET_UI_OUT="$ui_out_dir" ui_step build run build
+    ui_step e2e run e2e
+  fi
+  rm -rf "$ui_out_dir"
+fi
 
 echo "=== eval tests (node, no model calls) ==="
 for dir in evals/tests evals/gates; do
