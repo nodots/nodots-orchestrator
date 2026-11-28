@@ -285,7 +285,10 @@ function standardsLines(target, title, sc, manifest) {
 // standards: the worktree's validated manifest ({ manifest }); launch() passes
 // it whenever the target's standards is not "off", and refuses the launch when
 // it cannot. Absent, the prompt carries no standards lines.
-function buildPrompt(cfg, { issue, id, sc, workerId, target, attempt, reason, handoffPresent, worktree, standards }) {
+// openPr: the number of the package's open PR, set only by fleet claim
+// --resume; the worker updates that PR instead of opening one. launch() never
+// passes it.
+function buildPrompt(cfg, { issue, id, sc, workerId, target, attempt, reason, handoffPresent, worktree, standards, openPr }) {
   const queued = Boolean(target.verify);
   const title = queued ? `[VERIFY]: ${id}` : `[READY]: ${id}`;
   const inRepo = Boolean(worktree) && fs.existsSync(path.join(worktree, '.claude', 'worker-contract.md'));
@@ -295,7 +298,9 @@ function buildPrompt(cfg, { issue, id, sc, workerId, target, attempt, reason, ha
     `Your lane is .agentic/cells/${sc.branch}/SCOPE.json in this worktree. Execution pattern: ${(sc.execution && sc.execution.pattern) || 'solo'}.`,
     ...(standards ? standardsLines(target, title, sc, standards.manifest) : []),
     `Read the package with: gh issue view ${issue.number} --repo ${cfg.repo}`,
-    `Branch ${sc.branch} is checked out and already pushed. Commit on it. Open the PR against ${baseBranch(target)} with a title starting "${title}" and a body containing "Closes #${issue.number}".`,
+    openPr
+      ? `Branch ${sc.branch} is checked out and already pushed. PR #${openPr} is open: commit on the branch and push to update it; do not open another PR. Keep its title starting "${title}" and its body containing "Closes #${issue.number}".`
+      : `Branch ${sc.branch} is checked out and already pushed. Commit on it. Open the PR against ${baseBranch(target)} with a title starting "${title}" and a body containing "Closes #${issue.number}".`,
     'Do not change any cell:* or worker:* label. Do not edit SCOPE.json. If you need a file outside allowedPaths, stop and write BLOCKER.md.',
   ];
   if (queued) {
@@ -413,6 +418,32 @@ function prepareWorktree(cfg, tracker, { target, id, sc, identity }) {
   crashPoint('after-push');
   const h = g(['rev-parse', 'HEAD'], worktree);
   return { ok: true, worktree, headSha: h.stdout.trim(), created: true, remoteExisted: false };
+}
+
+// checkoutWorktree(cfg, { target, id, sc }) -> { ok, worktree, headSha, reused } | { ok:false, stage, error, worktree? }
+// fleet claim --resume (claim.js): a branch already on origin, checked out as
+// the clone knows origin/<branch>, with no commit, no push and no fetch. A
+// worktree already at the path is fast-forwarded; else the local branch is
+// checked out and fast-forwarded; else origin/<branch>, tracking it. The
+// caller has checked that a worktree there is clean and on the branch, and
+// that neither it nor the local branch has a commit origin/<branch> lacks.
+function checkoutWorktree(cfg, { target, id, sc }) {
+  const g = (args, cwd) => run(cfg.bins.git, ['-C', cwd || target.localPath, ...args], { timeoutMs: 120000 });
+  const why = r => r.error || r.stderr.trim() || `exit ${r.status}`;
+  const worktree = scope.worktreePath(cfg.worktreesDir, target.repo, id);
+  const remote = `origin/${sc.branch}`;
+  const reused = fs.existsSync(worktree);
+  if (!reused) {
+    fs.mkdirSync(cfg.worktreesDir, { recursive: true });
+    const local = g(['rev-parse', '--verify', '--quiet', `refs/heads/${sc.branch}`]).status === 0;
+    const w = local ? g(['worktree', 'add', worktree, sc.branch]) : g(['worktree', 'add', '--track', '-b', sc.branch, worktree, remote]);
+    if (w.status !== 0) return { ok: false, stage: 'worktree', error: `git worktree add ${worktree} failed: ${why(w)}` };
+  }
+  const m = g(['merge', '--ff-only', '-q', remote], worktree);
+  if (m.status !== 0) return { ok: false, stage: 'worktree', error: `${worktree}: git merge --ff-only ${remote} failed: ${why(m)}`, worktree };
+  const h = g(['rev-parse', 'HEAD'], worktree);
+  if (h.status !== 0) return { ok: false, stage: 'worktree', error: `${worktree}: git rev-parse HEAD failed: ${why(h)}`, worktree };
+  return { ok: true, worktree, headSha: h.stdout.trim(), reused };
 }
 
 // launch(cfg, tracker, store, req, persist) -> { ok, session } | { ok:false, stage, error }
@@ -550,4 +581,4 @@ function localWorktreeOnBranch(cfg, target, id, branch) {
   return r.status === 0 && r.stdout.trim() === branch ? wt : null;
 }
 
-module.exports = { localWorktreeOnBranch, launch, preflight, baseRef, baseBranch, laneScope, baseRefExists, createIntegrationCommand, prepareWorktree, readIdentity, buildPrompt, buildArgs, workerEnv, declaredRepo, targetFor, tierUp, TIERS, pathsOverlap, applicableRules, instructionFilesFrom };
+module.exports = { localWorktreeOnBranch, launch, preflight, baseRef, baseBranch, laneScope, baseRefExists, createIntegrationCommand, prepareWorktree, checkoutWorktree, readIdentity, buildPrompt, buildArgs, workerEnv, declaredRepo, targetFor, tierUp, TIERS, pathsOverlap, applicableRules, instructionFilesFrom };
