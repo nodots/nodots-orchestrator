@@ -427,55 +427,12 @@ function launch(cfg, tracker, store, req, persist) {
   const target = targetFor(cfg, req.issue);
   if (!target) return { ok: false, stage: 'target', error: `package names a repo that is not in targets: ${declaredRepo(req.issue.body, cfg.repo)}` };
 
-  // The lane is measured from the integration branch the worker is cut from.
-  // An issue block naming another would have the hooks measure from the wrong
-  // base; refused before anything exists.
-  if (target.integrationBranch && req.sc.baseBranch !== undefined && req.sc.baseBranch !== target.integrationBranch) {
-    return { ok: false, stage: 'scope-base-mismatch', error: `${req.id}: the SCOPE.json block names baseBranch ${req.sc.baseBranch}, but ${target.repo} cuts its workers from integrationBranch ${target.integrationBranch}, so no worker is launched; set baseBranch to ${target.integrationBranch} in the issue block, or remove it` };
-  }
-
-  const t = trust.isTrusted(cfg.bins.git, target.localPath);
-  if (!t.trusted) return { ok: false, stage: 'trust', error: `${target.localPath} is not a trusted workspace, so the worker's permissions.allow rules would be ignored under -p and it could not commit, push or open a PR; ${trust.howToTrust(t)}${t.error ? ` (${t.error})` : ''}` };
-
-  const identity = readIdentity(cfg.bins.git, target.localPath);
-  if (!identity.ok) return identity;
-
-  // Unattended edits are only as safe as the CI that catches them. Blast
-  // radius is not measured here; see references/scope-contract.md.
-  // A target declared ci.gate "external" is verified elsewhere; its verifiedBy
-  // goes to the worker and onto the session record instead of this check.
-  const ciGate = (target.ci && target.ci.gate) || 'github-actions';
-  if (ciGate === 'github-actions') {
-    const ci = tracker.ciStatus(target.repo, target.defaultBranch);
-    if (!ci.ok) return { ok: false, stage: 'ci-check-failed', error: `cannot read CI state for ${target.repo}, so no worker is launched: ${ci.error}` };
-    if (ci.enabledWorkflows === 0) return { ok: false, stage: 'ci-disabled', error: `${target.repo} has no enabled CI workflow; enable one before unattended workers run there` };
-    const ageDays = ci.lastRunAt ? (Date.now() - Date.parse(ci.lastRunAt)) / 86400000 : Infinity;
-    if (!(ageDays <= cfg.ciMaxAgeDays)) return { ok: false, stage: 'ci-stale', error: `${target.repo}: ${ci.lastRunAt ? `the last workflow run on ${target.defaultBranch} was ${ci.lastRunAt}` : `no workflow run on ${target.defaultBranch}`}, outside the ${cfg.ciMaxAgeDays}-day window (ciMaxAgeDays)` };
-  }
-  const ciRecord = ciGate === 'external' ? { gate: 'external', verifiedBy: target.ci.verifiedBy } : { gate: 'github-actions' };
-
-  // A target whose integration branch is not on origin has no base ref to
-  // read from or cut from; refused before any worktree, branch or worker.
-  const ib = checkIntegrationBranch(cfg, target);
-  if (!ib.ok) return ib;
-
-  // A target without a valid standards manifest is refused like one without
-  // CI: before any worktree, branch or worker exists.
+  const pre = preflight(cfg, target, req.issue, req.sc, { tracker, id: req.id });
+  if (!pre.ok) return pre;
+  const { identity, ciRecord } = pre;
   const standardsOff = target.standards === 'off';
-  let branchStandards = null;
-  if (!standardsOff) {
-    const s = readBranchStandards(cfg, target);
-    if (!s.ok) return s;
-    branchStandards = s.manifest;
-  }
+  const branchStandards = pre.standards;
   const standards = standardsRecord(branchStandards, req.sc);
-
-  if (cfg.isolateWorkers) {
-    const iso = checkIsolation(cfg, target, branchStandards);
-    if (!iso.ok) return iso;
-    const leak = checkInstructionsLeak(scope.worktreePath(cfg.worktreesDir, target.repo, req.id));
-    if (!leak.ok) return leak;
-  }
 
   if (req.dryRun) {
     return { ok: true, dryRun: true, session: { issue: req.issue.number, id: req.id, branch: req.sc.branch, worktree: scope.worktreePath(cfg.worktreesDir, target.repo, req.id), target: target.repo, tier: req.tier || 'default', mode, ci: ciRecord, standards } };
@@ -522,6 +479,68 @@ function launch(cfg, tracker, store, req, persist) {
   return { ok: true, session: record, args, adopted: Boolean(prep.adopted), recut: Boolean(prep.recut) };
 }
 
+// preflight(cfg, target, issue, sc, deps) -> { ok, standards, ciRecord, identity } | { ok:false, stage, error }
+// deps: { tracker, id }. Every check launch() runs before anything exists:
+// the lane's base, trust, the commit identity, the CI gate, the integration
+// branch, the standards manifest on the base ref, isolation and the
+// instructions leak. Reads only; writes nothing. standards is the validated
+// manifest on the base ref, or null when targets[].standards is "off".
+// fleet claim (claim.js) runs the same checks, so a refusal reads the same.
+function preflight(cfg, target, issue, sc, deps) {
+  const { tracker, id } = deps;
+
+  // The lane is measured from the integration branch the worker is cut from.
+  // An issue block naming another would have the hooks measure from the wrong
+  // base; refused before anything exists.
+  if (target.integrationBranch && sc.baseBranch !== undefined && sc.baseBranch !== target.integrationBranch) {
+    return { ok: false, stage: 'scope-base-mismatch', error: `${id}: the SCOPE.json block names baseBranch ${sc.baseBranch}, but ${target.repo} cuts its workers from integrationBranch ${target.integrationBranch}, so no worker is launched; set baseBranch to ${target.integrationBranch} in the issue block, or remove it` };
+  }
+
+  const t = trust.isTrusted(cfg.bins.git, target.localPath);
+  if (!t.trusted) return { ok: false, stage: 'trust', error: `${target.localPath} is not a trusted workspace, so the worker's permissions.allow rules would be ignored under -p and it could not commit, push or open a PR; ${trust.howToTrust(t)}${t.error ? ` (${t.error})` : ''}` };
+
+  const identity = readIdentity(cfg.bins.git, target.localPath);
+  if (!identity.ok) return identity;
+
+  // Unattended edits are only as safe as the CI that catches them. Blast
+  // radius is not measured here; see references/scope-contract.md.
+  // A target declared ci.gate "external" is verified elsewhere; its verifiedBy
+  // goes to the worker and onto the session record instead of this check.
+  const ciGate = (target.ci && target.ci.gate) || 'github-actions';
+  if (ciGate === 'github-actions') {
+    const ci = tracker.ciStatus(target.repo, target.defaultBranch);
+    if (!ci.ok) return { ok: false, stage: 'ci-check-failed', error: `cannot read CI state for ${target.repo}, so no worker is launched: ${ci.error}` };
+    if (ci.enabledWorkflows === 0) return { ok: false, stage: 'ci-disabled', error: `${target.repo} has no enabled CI workflow; enable one before unattended workers run there` };
+    const ageDays = ci.lastRunAt ? (Date.now() - Date.parse(ci.lastRunAt)) / 86400000 : Infinity;
+    if (!(ageDays <= cfg.ciMaxAgeDays)) return { ok: false, stage: 'ci-stale', error: `${target.repo}: ${ci.lastRunAt ? `the last workflow run on ${target.defaultBranch} was ${ci.lastRunAt}` : `no workflow run on ${target.defaultBranch}`}, outside the ${cfg.ciMaxAgeDays}-day window (ciMaxAgeDays)` };
+  }
+  const ciRecord = ciGate === 'external' ? { gate: 'external', verifiedBy: target.ci.verifiedBy } : { gate: 'github-actions' };
+
+  // A target whose integration branch is not on origin has no base ref to
+  // read from or cut from; refused before any worktree, branch or worker.
+  const ib = checkIntegrationBranch(cfg, target);
+  if (!ib.ok) return ib;
+
+  // A target without a valid standards manifest is refused like one without
+  // CI: before any worktree, branch or worker exists.
+  const standardsOff = target.standards === 'off';
+  let branchStandards = null;
+  if (!standardsOff) {
+    const s = readBranchStandards(cfg, target);
+    if (!s.ok) return s;
+    branchStandards = s.manifest;
+  }
+
+  if (cfg.isolateWorkers) {
+    const iso = checkIsolation(cfg, target, branchStandards);
+    if (!iso.ok) return iso;
+    const leak = checkInstructionsLeak(scope.worktreePath(cfg.worktreesDir, target.repo, id));
+    if (!leak.ok) return leak;
+  }
+
+  return { ok: true, standards: branchStandards, ciRecord, identity };
+}
+
 // A worktree this machine already holds on the package branch: a launch that
 // crashed between its push and its record left one behind, and it is ours to adopt.
 function localWorktreeOnBranch(cfg, target, id, branch) {
@@ -531,4 +550,4 @@ function localWorktreeOnBranch(cfg, target, id, branch) {
   return r.status === 0 && r.stdout.trim() === branch ? wt : null;
 }
 
-module.exports = { localWorktreeOnBranch, launch, baseRef, baseBranch, laneScope, baseRefExists, createIntegrationCommand, prepareWorktree, readIdentity, buildPrompt, buildArgs, workerEnv, declaredRepo, targetFor, tierUp, TIERS, pathsOverlap, applicableRules, instructionFilesFrom };
+module.exports = { localWorktreeOnBranch, launch, preflight, baseRef, baseBranch, laneScope, baseRefExists, createIntegrationCommand, prepareWorktree, readIdentity, buildPrompt, buildArgs, workerEnv, declaredRepo, targetFor, tierUp, TIERS, pathsOverlap, applicableRules, instructionFilesFrom };
