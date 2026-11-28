@@ -1,7 +1,7 @@
 # HANDOFF: X1.2 — ready-for-review cycle stage (#249)
 
 ## Done
-- `plugins/fleet/src/ready.js`: `classify({ prs, live, held, records })`, the pr-ready.jq rules in the issue's order. A `[READY]` PR with no checks counts as green, which matches jq's `all()` over an empty list.
+- `plugins/fleet/src/ready.js`: `classify({ prs, live, held, records })`, the pr-ready.jq rules in the issue's order. A `[READY]` PR with no checks counts as green, which matches jq's `all()` over an empty list. The stamp patterns come from `stamp.js` (`STAMP`, `REVIEW_STAMP`). The cycle passes that module in from `cfg.scriptsDir`. `scripts/tests/check-stamp.test.sh` requires the pattern to be defined in one place only.
 - `plugins/fleet/src/cycle.js` `readyStage`, run after the merge stage when `cfg.readyForReview` is set, skipped under `FLEET_ONLY_ISSUE`. It records `r.ready = [{ target, pr, ready, state, change }]`. A failed write raises `ready-label-write-failed` and exits `labelWriteFailed`. A failed list read raises `ready-list-failed`.
   A package counts as held when any of these is true:
   - this cycle holds it (provenance or progress);

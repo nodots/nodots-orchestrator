@@ -69,6 +69,7 @@ const READY_LABEL = 'ready-for-review';
 function readyStage({ cfg, state, apply, tracker, synced, issues, live, held, alarm, r }) {
   r.ready = [];
   let exit = EXIT.ok;
+  const stamp = require(path.join(cfg.scriptsDir, 'stamp.js'));
   const liveBranches = live.map(l => (state.sessions[l.issue] || {}).branch).filter(Boolean);
   const heldIssues = new Set(held);
   const issueOf = new Map(issues.map(i => [i.number, i]));
@@ -94,7 +95,7 @@ function readyStage({ cfg, state, apply, tracker, synced, issues, live, held, al
       if (heldIssues.has(si.number) || (iss && !iss.labels.includes('agent-ready')) || escalations >= cfg.maxEscalations || retryHeld) heldPrs.add(si.pr.number);
     }
     const records = (state.review && state.review[t.repo] && state.review[t.repo].failed) || {};
-    const rows = readyMod.classify({ prs: list.pulls, live: liveBranches, held: heldPrs, records });
+    const rows = readyMod.classify({ prs: list.pulls, live: liveBranches, held: heldPrs, records, stamp });
     for (const row of rows) {
       const p = list.pulls.find(x => x.number === row.number);
       const has = (p.labels || []).includes(READY_LABEL);

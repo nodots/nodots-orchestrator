@@ -34,8 +34,17 @@
  * a [READY] PR with no checks is green.
  */
 
-const VERIFIED = /^VERIFIED:\s*(\S.*?)\s+@\s+([0-9a-f]{40})\s*$/;
-const REVIEWED = /^REVIEWED:\s*(\S.*?)\s+@\s+([0-9a-f]{40})\s*$/gm;
+const path = require('path');
+const { defaultPluginRoot } = require('./config');
+
+// The stamp patterns have one definition, the plugin's stamp.js. The cycle
+// passes the module from cfg.scriptsDir; without one, the sibling plugin's.
+function stampModule(stamp) {
+  if (stamp) return stamp;
+  const root = defaultPluginRoot();
+  if (!root) throw new Error('ready.js: no stamp.js given and no agentic-work-packages plugin found beside fleet');
+  return require(path.join(root, 'skills', 'agentic-work-packages', 'assets', 'scripts', 'stamp.js'));
+}
 // review.js posts this on a failed verdict: "Review by <name> failed at <sha>."
 const REVIEW_FAILED = /^Review by \S+ failed at ([0-9a-f]{40})\b/gm;
 const MARKER = /^\s*\[(WIP|BLOCKED)\]/i;
@@ -58,7 +67,7 @@ function ciState(checks) {
   return values.some(v => !GREEN.has(v) && !RUNNING.has(v)) ? 'red' : 'running';
 }
 
-function classifyOne(pr, live, held, records) {
+function classifyOne(pr, live, held, records, VERIFIED, REVIEWED) {
   const title = String(pr.title || '');
   const head = pr.headRefOid;
   const out = (ready, state) => ({ number: pr.number, title, ready, state });
@@ -90,10 +99,15 @@ function classifyOne(pr, live, held, records) {
   return out(false, 'reviewer not finished at head');
 }
 
-function classify({ prs, live, held, records } = {}) {
+function classify({ prs, live, held, records, stamp } = {}) {
+  const s = stampModule(stamp);
+  // VERIFIED counts as a comment's first line only, so without the m flag;
+  // REVIEWED on any line, as stamp.js currentReviews reads it.
+  const VERIFIED = new RegExp(s.STAMP.source);
+  const REVIEWED = new RegExp(s.REVIEW_STAMP.source, 'gm');
   const l = asSet(live);
   const h = asSet(held);
-  return (prs || []).map(pr => classifyOne(pr, l, h, records || {}));
+  return (prs || []).map(pr => classifyOne(pr, l, h, records || {}, VERIFIED, REVIEWED));
 }
 
 module.exports = { classify, ciState };
