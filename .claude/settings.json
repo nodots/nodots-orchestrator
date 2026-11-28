@@ -24,7 +24,8 @@
       "Bash(bash plugins/*)",
       "Bash(node plugins/*)",
       "Bash(node scripts/*)",
-      "Bash(node evals/*)"
+      "Bash(node evals/*)",
+      "Bash(npm --prefix plugins/fleet/ui:*)"
     ]
   },
   "hooks": {
