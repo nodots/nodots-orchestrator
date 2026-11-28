@@ -1,0 +1,23 @@
+{
+  "cycleId": "20261124T080000Z-0001",
+  "at": "2026-11-24T08:00:00.000Z",
+  "dryRun": false,
+  "outcome": "movement",
+  "movement": [
+    { "package": "P1.1", "issue": 11, "artifact": { "type": "merged", "ref": "acme/api#101" } }
+  ],
+  "counts": { "open": 7, "queued": 4, "active": 1, "awaitingReview": 1, "blocked": 1, "merged": 1, "live": 2, "wipCap": 2, "wipFree": 0 },
+  "alarms": [
+    { "code": "pulls-failed", "detail": "gh pr list --repo acme/web: HTTP 502" },
+    { "code": "wip-cap", "detail": "P1.4 waits: 2 live session(s) already fill the cap", "issue": 14 }
+  ],
+  "launched": [],
+  "reaped": [],
+  "escalations": [],
+  "parked": [],
+  "promoted": [],
+  "assigned": [],
+  "held": [],
+  "streak": 0,
+  "latched": null
+}

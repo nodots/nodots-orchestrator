@@ -1,0 +1,21 @@
+{
+  "cycleId": "20261125T080000Z-0002",
+  "at": "2026-11-25T08:00:00.000Z",
+  "dryRun": false,
+  "outcome": "alarm",
+  "movement": [],
+  "counts": { "open": 7, "queued": 4, "active": 1, "awaitingReview": 1, "blocked": 1, "merged": 1, "live": 2, "wipCap": 2, "wipFree": 0 },
+  "alarms": [
+    { "code": "wip-cap", "detail": "P1.4 waits: 2 live session(s) already fill the cap", "issue": 14 },
+    { "code": "unlaunchable", "detail": "SCOPE.json block is not valid JSON", "issue": 18 }
+  ],
+  "launched": [],
+  "reaped": [],
+  "escalations": [],
+  "parked": [],
+  "promoted": [],
+  "assigned": [],
+  "held": [],
+  "streak": 1,
+  "latched": null
+}

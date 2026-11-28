@@ -1,0 +1,21 @@
+{
+  "cycleId": "20261126T080000Z-0003",
+  "at": "2026-11-26T08:00:00.000Z",
+  "dryRun": false,
+  "outcome": "alarm",
+  "movement": [],
+  "counts": { "open": 7, "queued": 4, "active": 1, "awaitingReview": 1, "blocked": 1, "merged": 1, "live": 1, "wipCap": 2, "wipFree": 1 },
+  "alarms": [
+    { "code": "unlaunchable", "detail": "SCOPE.json block is not valid JSON", "issue": 18 },
+    { "code": "worker-vanished", "detail": "P1.2 its process is gone with no exit file; relaunching at attempt 1", "issue": 12 }
+  ],
+  "launched": [],
+  "reaped": [],
+  "escalations": [],
+  "parked": [],
+  "promoted": [],
+  "assigned": [],
+  "held": [],
+  "streak": 1,
+  "latched": null
+}

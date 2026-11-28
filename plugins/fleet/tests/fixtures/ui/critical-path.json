@@ -1,0 +1,4 @@
+{
+  "description": "The longest chain of unmerged packages in the fixture fleet, following dependsOn from the first package to the last. P1.1 is merged, so no chain counts it.",
+  "chain": ["P1.2", "P1.5", "P1.7", "P1.8"]
+}

@@ -1,0 +1,54 @@
+#!/usr/bin/env node
+'use strict';
+// gh for the ui fixture fleet: a wrapper around tests/stubs/gh.js, which it
+// does not change. One stub directory per repo:
+//
+//   $GH_STUB_ROOT/<owner>__<repo>/   issues.json, prs.json, comments.json, ...
+//                                    and the stub's own writes.log / reads.log
+//   $GH_STUB_ROOT/calls.log          one line per call: its argv, JSON-encoded
+//
+// The repo is the --repo value, or the repos/<owner>/<repo>/... path of a
+// `gh api` call. A call that names neither runs with GH_STUB_DIR=$GH_STUB_ROOT.
+// `gh auth token -u <account>` answers token-<account> and touches no stub.
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = process.env.GH_STUB_ROOT;
+if (!ROOT) { process.stderr.write('fixtures/ui/gh: GH_STUB_ROOT is not set\n'); process.exit(2); }
+const STUB = path.resolve(__dirname, '..', '..', 'stubs', 'gh.js');
+
+const argv = process.argv.slice(2);
+fs.appendFileSync(path.join(ROOT, 'calls.log'), JSON.stringify(argv) + '\n');
+
+if (argv[0] === 'auth' && argv[1] === 'token') {
+  const i = argv.indexOf('-u') >= 0 ? argv.indexOf('-u') : argv.indexOf('--user');
+  const account = i >= 0 ? argv[i + 1] : undefined;
+  if (!account) { process.stderr.write('fixtures/ui/gh: auth token needs -u <account>\n'); process.exit(1); }
+  process.stdout.write(`token-${account}\n`);
+  process.exit(0);
+}
+
+function repoOf(args) {
+  const i = args.indexOf('--repo');
+  if (i >= 0) return args[i + 1];
+  const inline = args.find(a => a.startsWith('--repo='));
+  if (inline) return inline.slice('--repo='.length);
+  if (args[0] === 'api') {
+    const m = /^\/?repos\/([^/]+)\/([^/?]+)/.exec(args[1] || '');
+    if (m) return `${m[1]}/${m[2]}`;
+  }
+  return null;
+}
+
+const repo = repoOf(argv);
+let dir = ROOT;
+if (repo !== null) {
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || repo.includes('..')) { process.stderr.write(`fixtures/ui/gh: not an owner/repo: ${JSON.stringify(repo)}\n`); process.exit(2); }
+  dir = path.join(ROOT, repo.replace('/', '__'));
+  if (!fs.existsSync(dir)) { process.stderr.write(`fixtures/ui/gh: no stub directory for ${repo} (${dir})\n`); process.exit(1); }
+}
+
+const r = spawnSync(process.execPath, [STUB, ...argv], { stdio: 'inherit', env: { ...process.env, GH_STUB_DIR: dir } });
+if (r.error) { process.stderr.write(`fixtures/ui/gh: ${r.error.message}\n`); process.exit(70); }
+process.exit(r.status === null ? 70 : r.status);

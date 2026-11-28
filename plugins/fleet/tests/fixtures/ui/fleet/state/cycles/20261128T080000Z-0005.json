@@ -1,0 +1,22 @@
+{
+  "cycleId": "20261128T080000Z-0005",
+  "at": "2026-11-28T08:00:00.000Z",
+  "dryRun": false,
+  "outcome": "alarm",
+  "movement": [],
+  "counts": { "open": 7, "queued": 4, "active": 1, "awaitingReview": 1, "blocked": 1, "merged": 1, "live": 1, "wipCap": 2, "wipFree": 1 },
+  "alarms": [
+    { "code": "unlaunchable", "detail": "SCOPE.json block is not valid JSON", "issue": 18 },
+    { "code": "escalation-cap", "detail": "P1.3 has been re-dispatched 2 time(s); last: review-failed. Holding.", "issue": 13 },
+    { "code": "latched", "detail": "stop condition fired at 2026-11-28T08:00:00.000Z after 3 cycles without movement" }
+  ],
+  "launched": [],
+  "reaped": [],
+  "escalations": [],
+  "parked": [],
+  "promoted": [],
+  "assigned": [],
+  "held": [],
+  "streak": 3,
+  "latched": { "at": "2026-11-28T08:00:00.000Z", "streak": 3, "reason": "3 consecutive cycles without movement" }
+}
