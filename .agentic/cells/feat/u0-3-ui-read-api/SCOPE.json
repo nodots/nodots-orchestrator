@@ -11,7 +11,9 @@
     "plugins/fleet/src/ui/routes/alarms.js",
     "plugins/fleet/tests/fixtures/ui/**",
     "plugins/fleet/tests/ui-read-api.test.sh",
-    "plugins/fleet/ui/e2e/server.js"
+    "plugins/fleet/ui/e2e/server.js",
+    "plugins/fleet/src/ui/server.js",
+    "plugins/fleet/tests/ui-server.test.sh"
   ],
   "forbiddenPaths": [
     "plugins/fleet/src/cycle.js",
@@ -37,7 +39,6 @@
     "scripts/**",
     "docs/**",
     "evals/**",
-    "plugins/fleet/src/ui/server.js",
     "plugins/fleet/ui/src/**",
     "plugins/fleet/ui/playwright.config.js"
   ],
