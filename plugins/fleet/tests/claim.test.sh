@@ -74,6 +74,7 @@ const issues = [
   pkg(22, 'C2.2', 'feat/c2-2-noid', ok),
   pkg(23, 'C2.3', 'feat/c2-3-nostd', ok),
   pkg(24, 'C2.4', 'feat/c2-4-tty', ok),
+  pkg(25, 'C2.5', 'feat/c2-5-tty-fail', ok),
 ];
 const by = login => name => ({ event: 'labeled', label: { name }, actor: { login } });
 const timeline = {};
@@ -110,12 +111,18 @@ refused() {
   assert_eq 1 "$rc" "$label: exits 1"
   assert_contains "$out" "$msg" "$label: says why"
   assert_eq no "$(remote_has "$br")" "$label: no branch pushed"
+  assert_eq no "$(git -C "$TMP/clone" rev-parse --verify --quiet "refs/heads/$br" > /dev/null && echo yes || echo no)" "$label: no local branch"
   assert_eq no "$([ -e "$TMP/worktrees/api-$wt" ] && echo yes || echo no)" "$label: no worktree"
 }
 
 # --- bad arguments: 64 -------------------------------------------------------
 fleet claim 12 > /dev/null 2>&1; assert_eq 64 "$?" "args: a claim without a worker exits 64"
 fleet claim twelve c > /dev/null 2>&1; assert_eq 64 "$?" "args: a non-numeric issue exits 64"
+OUT=$(fleet claim --dryrun 12 c 2>&1); RC=$?
+assert_eq 64 "$RC" "args: a mistyped flag exits 64"
+assert_contains "$OUT" "unknown option --dryrun" "args: the mistyped flag is named"
+assert_eq no "$(remote_has feat/c1-2-claim)" "args: a mistyped flag pushes nothing"
+refused "inherited name" "worker constructor is not in workers" feat/c1-2-claim c1-2 -- 12 constructor
 
 # --- refusals ----------------------------------------------------------------
 refused "unknown worker" "worker z is not in workers" feat/c1-2-claim c1-2 -- 12 z
@@ -128,7 +135,10 @@ refused "foreign agent-ready" "agent-ready on #17 was applied by mallory, not a 
 refused "no lane" "no SCOPE.json heading" x c1-8 -- 18 c
 
 git -C "$TMP/clone" push -q origin main:feat/c1-9-taken
+HELD=$(git --git-dir "$TMP/remote.git" rev-parse feat/c1-9-taken)
+# The held branch exists by design; remote_has is asked of a name nothing pushes.
 refused "branch on origin" "another worker holds it; its own worker resumes with \`fleet claim --resume\`" feat/c1-9-taken-none c1-9 -- 19 c
+assert_eq "$HELD" "$(git --git-dir "$TMP/remote.git" rev-parse feat/c1-9-taken)" "branch on origin: the held branch is untouched"
 git -C "$TMP/clone" push -q origin --delete feat/c1-9-taken
 
 mkdir -p "$TMP/worktrees/api-c2-0"
@@ -205,5 +215,7 @@ assert_eq 1 "$(printf '%s\n' "$ARGV" | grep -c '^Read the package with')" "inter
 assert_eq 0 "$(printf '%s\n' "$ARGV" | grep -cx -e '-p' -e '--output-format')" "interactive: not headless"
 assert_contains "$(cat "$TMP/claude-log/C2.4.1.env" 2>/dev/null)" "FLEET_WORKER_ID=c" "interactive: the worker env is set"
 assert_eq yes "$(remote_has feat/c2-4-tty)" "interactive: the branch is pushed first"
+CLAUDE_STUB_MODE_C2_5=fail node "$FLEET" claim --interactive 25 c --config "$TMP/fleet.config.json" < /dev/null > /dev/null 2>&1
+assert_eq 3 "$?" "interactive: a failing session's exit status is fleet's"
 
 finish

@@ -6,7 +6,7 @@
  *
  *   fleet cycle  [--apply] [--json] [--config <file>]   one pass; dry run unless --apply
  *   fleet launch <issue> [--apply] [--config <file>]    launch one package through the cycle's own path
- *   fleet reap   [--apply] [--json]                     classify finished sessions only
+ *   fleet reap  [--apply] [--json]                     classify finished sessions only
  *   fleet status [--json]                               local state and live sessions, read-only
  *   fleet resume --reason <text>                        clear the stop latch
  *   fleet doctor                                        binaries, plugin, labels, contract, worker files, worktreesDir, identity, base ref, broad allow rules, label provenance
@@ -14,9 +14,11 @@
  *                                                       cycle --apply per config on an interval and on worker exit
  *   fleet standards init --target <owner/repo> [--write] draft the target's .claude/standards.json and validate it
  *   fleet install --target <owner/repo> [--apply]       write the target's worker files on a branch; dry run unless --apply
+ *   fleet claim  [--dry-run] [--interactive] <issue> <worker>
+ *                                                       an external worker starts on the package assigned to it
  *
  * Config: --config, else FLEET_CONFIG, else ./fleet.config.json.
- * Exit codes: 0 ok · 1 a label write failed · 64 usage · 69 missing binary ·
+ * Exit codes: 0 ok · 1 a label write failed, or a claim refused · 64 usage · 69 missing binary ·
  * 70 internal · 75 collection truncated · 78 latched · 79 another cycle holds the lock
  */
 
@@ -50,7 +52,7 @@ function parse(argv) {
 }
 
 function usage(code = EXIT.usage) {
-  process.stderr.write(fs.readFileSync(__filename, 'utf8').split('\n').slice(4, 21).map(l => l.replace(/^ \*\s?/, '')).join('\n') + '\n');
+  process.stderr.write(fs.readFileSync(__filename, 'utf8').split('\n').slice(4, 23).map(l => l.replace(/^ \*\s?/, '')).join('\n') + '\n');
   process.exit(code);
 }
 
@@ -124,6 +126,35 @@ function main() {
     const alarms = r.alarms.filter(a => a.issue === n);
     process.stdout.write(JSON.stringify({ cycleId: r.cycleId, launched: mine, alarms, dryRun: r.dryRun }, null, 2) + '\n');
     process.exit(mine.length ? EXIT.ok : (alarms.length ? EXIT.internal : exit));
+  }
+
+  if (cmd === 'claim') {
+    // An external worker's operator starts on its assigned package. Exit 1 on
+    // a refusal, which changes nothing; 64 on bad arguments.
+    const n = Number(pos[1]);
+    const worker = pos[2];
+    // An unknown flag is refused, never ignored: a mistyped --dry-run would
+    // otherwise push the branch and start a real session.
+    const unknown = Object.keys(flags).filter(k => !['dry-run', 'interactive', 'config'].includes(k));
+    if (unknown.length) { process.stderr.write(`fleet claim: unknown option ${unknown.map(k => `--${k}`).join(', ')}\n`); }
+    if (unknown.length || !/^\d+$/.test(String(pos[1] || '')) || !Number.isInteger(n) || n <= 0 || typeof worker !== 'string' || pos.length !== 3) {
+      process.stderr.write('fleet claim: usage: fleet claim [--dry-run] [--interactive] <issue> <worker>\n');
+      process.exit(EXIT.usage);
+    }
+    const cfg = config(flags);
+    const r = require('../src/claim').claim(cfg, { issue: n, worker, dryRun: Boolean(flags['dry-run']), interactive: Boolean(flags.interactive) }, { tracker: new Tracker(cfg.bins) });
+    if (!r.ok) { process.stderr.write(`fleet claim: ${r.source === 'claim' ? 'claim' : 'launch'}-${r.stage}: ${r.error}\n`); process.exit(1); }
+    const p = r.plan;
+    const head = [`issue: #${p.issue} ${p.id}`, `worktree: ${p.worktree}`, `branch: ${p.branch}`, `base: ${p.base}`, `identity: ${p.identity}`, `session: ${p.session}`];
+    if (r.dryRun) {
+      process.stdout.write(`${head.join('\n')}\nlane:\n${JSON.stringify(p.lane, null, 2)}\nprompt:\n${r.prompt}\n`);
+      process.stderr.write('fleet claim: dry run; nothing written\n');
+      process.exit(EXIT.ok);
+    }
+    if (r.status !== undefined) process.exit(r.status);
+    process.stdout.write(`${head.join('\n')}\npid: ${r.pid}\nlog: ${r.logPath}\n`);
+    process.stderr.write(`fleet claim: ${p.branch} pushed; claude -p started detached in ${p.worktree}\n`);
+    process.exit(EXIT.ok);
   }
 
   if (cmd === 'standards') {
