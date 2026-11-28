@@ -248,7 +248,7 @@ route_probe() {
       server.close();
     });" "$@"
 }
-PROBE=$(route_probe /api/f/fleet-1/x '/api/f/a%20b/x?limit=2&refresh=1' /api/f/new/x /api/plain /api/a/1/b/2 /api/f//x /api/f/z/x/extra /api/f/z '/api/f/%E0%A4%A/x')
+PROBE=$(route_probe /api/f/fleet-1/x '/api/f/a%20b/x?limit=2&refresh=1' /api/f/new/x /api/plain /api/a/1/b/2 /api/f//x /api/f/z/x/extra /api/f/z '/api/f/%E0%A4%A/x' '/api/f/%ZZ/nowhere')
 line() { printf '%s\n' "$PROBE" | sed -n "${1}p"; }
 assert_eq '200 {"tag":"pattern","params":{"id":"fleet-1"},"query":{}}' "$(line 1)" "a :id segment matches one path segment and reaches the handler as params.id"
 assert_eq '200 {"tag":"pattern","params":{"id":"a b"},"query":{"limit":"2","refresh":"1"}}' "$(line 2)" "a parameter is URL-decoded, and the query string reaches the handler as query"
@@ -259,6 +259,7 @@ assert_eq '404' "$(line 6 | cut -d' ' -f1)" "an empty segment does not match a p
 assert_eq '404' "$(line 7 | cut -d' ' -f1)" "a parameter does not match across a /: 404"
 assert_eq '404' "$(line 8 | cut -d' ' -f1)" "a shorter path does not match a pattern: 404"
 assert_eq '400' "$(line 9 | cut -d' ' -f1)" "a parameter that is not valid percent-encoding: 400"
+assert_eq '404' "$(line 10 | cut -d' ' -f1)" "bad percent-encoding on a path no route serves: 404, not 400"
 
 ADDR=$(node -e "
   const { startServer } = require('$SERVER');

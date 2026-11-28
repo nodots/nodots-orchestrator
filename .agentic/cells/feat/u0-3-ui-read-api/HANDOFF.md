@@ -1,0 +1,22 @@
+# HANDOFF: U0.3 read API
+
+## Done
+- `plugins/fleet/src/ui/server.js`: a route path may carry `:name` segments (U0.3-D1 on #270). A parameter matches one non-empty segment and is URL-decoded. Bad percent-encoding is a 400. An exact path wins over a pattern. Two paths that differ only in a parameter's name are a duplicate at load. Handlers get `params` and `query` (URLSearchParams). Tests: `tests/ui-server.test.sh`. They were written first and failed 9 of 104 before the change.
+- `plugins/fleet/src/ui/model.js`: the read model. Package rows, edges, `depsMerged`, `launchable` (the cycle.js launch predicate at `cycle.js:331-336`, which the issue cites as 302-307, plus `depsMerged`), the last VERIFIED stamp (from `stamp.js` STAMP in `cfg.scriptsDir`), the `fleet status --json` view, cycles, and open/resolved alarms. Tracker reads are cached 30 s per config file, and `refresh` drops the cache. A failed tracker read is a 502 naming the repo.
+- Routes, one file each: `routes/{fleets,packages,sessions,cycles,alarms}.js`.
+- A fleet id is the config file's basename without `.json` and a trailing `.config`, so the fixture's id is `fleet`. A second config with the same name gets `-2`.
+- Fixture fleet `plugins/fleet/tests/fixtures/ui/`. `setup.sh <dest> [<live pid>]` copies the templates out of the tree. It substitutes `@ROOT@` and `@LIVE_PID@` in state.json, writes `<dest>/bin/gh` (an executable shim for the wrapper), and creates worker a's worktree with `git worktree add`. P1.4 (#14) is the one launchable package. `critical-path.json` holds P1.2 → P1.5 → P1.7 → P1.8.
+- `fixtures/ui/gh`: the wrapper around `tests/stubs/gh.js`. It routes calls by `--repo` or by the `repos/<o>/<r>` path, logs every call to `calls.log`, and answers `gh auth token -u <a>` with `token-<a>`.
+- `plugins/fleet/ui/e2e/server.js`: runs setup.sh, builds the UI to a temp dir, starts `bin/fleet-ui.js` on the fixture, and prints its URL.
+- `tests/ui-read-api.test.sh`: 67 checks. Every acceptance criterion is covered.
+
+## Notes for the next package
+- Set `GH_BIN=<dest>/bin/gh` and `GH_STUB_ROOT=<dest>/gh-root`. `chmod` could not run in this session, so the exec bit on `fixtures/ui/gh` and `setup.sh` was set through `git add --chmod=+x`.
+- The fixture is read-only for later packages (#273).
+
+## Next
+- Review and merge.
+
+## Plan check
+
+Package issue still matches: yes

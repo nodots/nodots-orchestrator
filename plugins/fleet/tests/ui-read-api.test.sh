@@ -50,7 +50,7 @@ assert_eq "token-someone" "$("$GH_BIN" auth token -u someone)" "gh auth token -u
 HOST_ISSUES=$("$GH_BIN" issue list --repo acme/host --state all --json number | js 'b.map(i => i.number).join(",")')
 API_ISSUES=$("$GH_BIN" issue list --repo acme/api --state all --json number | js 'b.map(i => i.number).join(",")')
 WEB_ISSUES=$("$GH_BIN" issue list --repo acme/web --state all --json number | js 'b.map(i => i.number).join(",")')
-assert_eq "1,11,12,13,14,15,16,17,18,30" "$HOST_ISSUES" "acme/host behind the wrapper returns its own issues"
+assert_eq "1,11,12,13,14,15,16,17,18,19,30" "$HOST_ISSUES" "acme/host behind the wrapper returns its own issues"
 assert_eq "501" "$API_ISSUES" "acme/api behind the wrapper returns its own issues"
 assert_eq "601" "$WEB_ISSUES" "acme/web behind the wrapper returns its own issues"
 assert_eq "201" "$("$GH_BIN" pr list --repo=acme/web --json number | js 'b.map(p => p.number).join(",")')" "--repo=<owner/repo> routes too"
@@ -81,12 +81,13 @@ assert_eq "fleet" "$ID" "the fleet's id is its config file's name, without .conf
 assert_eq "acme/host 1 acme/api,acme/web $CFG" "$(printf '%s' "$FLEETS" | js '[b.fleets[0].repo, b.fleets[0].epic, b.fleets[0].targets.join(","), b.fleets[0].file].join(" ")')" "/api/fleets: repo, epic, targets and config file"
 assert_eq '{"a":"local","b":"local","jack":"external"}' "$(printf '%s' "$FLEETS" | js 'b.fleets[0].workers')" "/api/fleets: each worker's mode"
 assert_eq "404" "$(code /api/fleets/nope/packages)" "an unknown fleet id: 404"
+assert_eq "fleet-2,fleet,fleet-3,fleet-2-2" "$(node -e "console.log(require('$FLEET/src/ui/model').fleetIds(['x/fleet-2.config.json', 'a/fleet.config.json', 'b/fleet.config.json', 'y/fleet-2.json'].map(file => ({ file }))).join(','))")" "fleet ids stay unique when a suffixed id is already a config's name"
 assert_eq "0" "$(wc -l < "$CALLS" | tr -d ' ')" "/api/fleets makes no tracker call"
 
 # --- /api/fleets/:id/packages ----------------------------------------------------------------
 PK=$(get "/api/fleets/$ID/packages")
 row() { printf '%s' "$PK" | js "(p => $2)(b.packages.find(p => p.id === '$1'))"; }
-assert_eq "P1.1,P1.2,P1.3,P1.4,P1.5,P1.6,P1.7,P1.8" "$(printf '%s' "$PK" | js 'b.packages.map(p => p.id).join(",")')" "packages: every package of the epic, and only the epic's (not #1, not Q9.1 of epic #2)"
+assert_eq "P1.1,P1.2,P1.3,P1.4,P1.5,P1.6,P1.7,P1.8,P1.9" "$(printf '%s' "$PK" | js 'b.packages.map(p => p.id).join(",")')" "packages: every package of the epic, and only the epic's (not #1, not Q9.1 of epic #2)"
 assert_eq "P1.4" "$(printf '%s' "$PK" | js 'b.packages.filter(p => p.launchable === true).map(p => p.id).join(",")')" "packages: the one launchable package is the only one with launchable: true"
 assert_eq "true" "$(printf '%s' "$PK" | js 'b.packages.every(p => typeof p.launchable === "boolean" && typeof p.depsMerged === "boolean")')" "packages: launchable and depsMerged are booleans on every row"
 assert_eq '14 P1.4 Search cell:queued b feat/p1-4 ["feat/p1-1"] true' "$(row P1.4 '[p.issue, p.title, p.status, p.worker, p.branch, JSON.stringify(p.dependsOn), p.depsMerged].join(" ")')" "P1.4: issue, title, status, worker, branch, dependsOn, depsMerged"
@@ -100,6 +101,7 @@ assert_eq "false null" "$(row P1.7 '[p.launchable, JSON.stringify(p.worker)].joi
 assert_eq "false false" "$(row P1.5 '[p.depsMerged, p.launchable].join(" ")')" "P1.5: queued for owned worker a, but its dependency is not merged"
 assert_eq "true false jack" "$(row P1.6 '[p.depsMerged, p.launchable, p.worker].join(" ")')" "P1.6: queued, deps merged, but worker jack is external"
 assert_eq "false" "$(row P1.2 'p.launchable')" "P1.2: has a session, not launchable"
+assert_eq "false false true" "$(row P1.9 '[p.depsMerged, p.launchable, p.problems.length > 0].join(" ")')" "P1.9: queued for owned worker a, but a SCOPE.json that does not parse: depsMerged and launchable false, the problem named"
 assert_eq '[{"branch":"feat/p1-3","id":"P1.3","issue":13,"merged":false},{"branch":"feat/p1-5","id":"P1.5","issue":15,"merged":false}]' "$(row P1.7 'p.deps')" "P1.7: its dependsOn branches mapped to package ids"
 EDGES=$(printf '%s' "$PK" | js 'b.edges.map(e => e.from + ">" + e.to).sort().join(",")')
 assert_eq "P1.1>P1.2,P1.1>P1.3,P1.1>P1.4,P1.1>P1.6,P1.2>P1.5,P1.3>P1.7,P1.5>P1.7,P1.7>P1.8" "$EDGES" "packages: the dependency edges, package id to package id"

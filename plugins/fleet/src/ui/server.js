@@ -82,11 +82,13 @@ function shapeOf(segments) { return segments.map(s => (s.param ? ':' : s.lit)).j
 function matchPath(segments, p) {
   const parts = p.split('/');
   if (parts.length !== segments.length) return null;
+  // Every literal and every non-empty parameter first, so a path no route
+  // serves is a 404 whatever its encoding.
+  if (!segments.every((s, i) => (s.lit !== undefined ? parts[i] === s.lit : parts[i] !== ''))) return null;
   const params = {};
   for (let i = 0; i < parts.length; i++) {
     const s = segments[i];
-    if (s.lit !== undefined) { if (parts[i] !== s.lit) return null; continue; }
-    if (!parts[i]) return null;
+    if (s.lit !== undefined) continue;
     try { params[s.param] = decodeURIComponent(parts[i]); }
     catch { const e = new Error(`path segment ${JSON.stringify(parts[i])} is not valid percent-encoding`); e.status = 400; throw e; }
   }

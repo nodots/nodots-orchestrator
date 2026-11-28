@@ -32,14 +32,16 @@ function httpError(status, message) {
 
 // A fleet's id: its config file's name without .json and a trailing .config,
 // characters outside [A-Za-z0-9._-] as "-". A second config of the same name
-// gets "-2", a third "-3", in the order the configs were given.
+// gets the first of "-2", "-3", ... no fleet has taken yet, in the order the
+// configs were given, so every id is unique.
 function fleetIds(fleets) {
-  const seen = new Map();
+  const taken = new Set();
   return fleets.map(f => {
     const base = path.basename(f.file).replace(/\.json$/i, '').replace(/\.config$/i, '').replace(/[^A-Za-z0-9._-]/g, '-') || 'fleet';
-    const n = (seen.get(base) || 0) + 1;
-    seen.set(base, n);
-    return n === 1 ? base : `${base}-${n}`;
+    let id = base;
+    for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+    taken.add(id);
+    return id;
   });
 }
 
@@ -128,7 +130,9 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS } = {}) {
       const d = scope.describe(i);
       const sc = d.scope || {};
       const labels = i.labels || [];
-      const worker = labels.find(l => l.startsWith('worker:'));
+      // An owned worker label first, as cycle.js matches any worker: label of an owned id.
+      const workers = labels.filter(l => l.startsWith('worker:')).map(l => l.slice('worker:'.length));
+      const worker = workers.find(w => cfg.ownedIds.includes(w)) || workers[0];
       const pr = prForBranch(data.pulls, sc.branch);
       const status = labels.find(l => l.startsWith('cell:')) || null;
       return {
@@ -137,7 +141,7 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS } = {}) {
         title: i.title,
         state: String(i.state).toUpperCase(),
         status,
-        worker: worker ? worker.slice('worker:'.length) : null,
+        worker: worker || null,
         phase: phaseLine(i.body),
         branch: typeof sc.branch === 'string' ? sc.branch : null,
         dependsOn: Array.isArray(sc.dependsOn) ? sc.dependsOn : [],
@@ -158,13 +162,16 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS } = {}) {
         if (dep) edges.push({ from: dep.id, to: r.id });
         return { branch: b, id: dep ? dep.id : null, issue: dep ? dep.issue : null, merged: Boolean(dep && dep.merged) };
       });
-      // A dependsOn branch that names no package of the epic is not merged.
-      r.depsMerged = r.deps.every(x => x.merged);
+      // A dependsOn branch that names no package of the epic is not merged. A
+      // SCOPE.json that cannot be read has no known dependencies: depsMerged is
+      // false, never "none to wait for".
+      r.depsMerged = r.problems.length === 0 && r.deps.every(x => x.merged);
       // The launch predicate of cycle.js (open, cell:queued, a worker: label of
-      // an owned id, no session), and every dependency merged.
+      // an owned id, no session, no PR yet), every dependency merged, and a
+      // SCOPE.json the launch can use (the cycle raises unlaunchable otherwise).
       r.launchable = r.state === 'OPEN' && r.status === 'cell:queued'
         && r.worker !== null && cfg.ownedIds.includes(r.worker)
-        && !r.session && r.depsMerged;
+        && !r.session && !r.pr && r.depsMerged;
     }
     return { fleet: fleet.id, fetchedAt: data.at, packages: rows, edges };
   }

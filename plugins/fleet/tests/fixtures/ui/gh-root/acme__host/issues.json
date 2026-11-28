@@ -63,6 +63,13 @@
     "body": "**Part of** #1 · **Phase 3 · Release** · **Repo:** `acme/web`\n\n### Goal\nThe release.\n\n### SCOPE.json\n```json\n{\"feature\": \"p1-8\", \"branch\": \"feat/p1-8\", \"allowedPaths\": [\"release/**\"], \"dependsOn\": [\"feat/p1-7\"], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
   },
   {
+    "number": 19,
+    "title": "P1.9 Broken scope",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:queued", "worker:a"],
+    "body": "**Part of** #1 · **Phase 3 · Release** · **Repo:** `acme/api`\n\n### Goal\nQueued for an owned worker with no session, but its SCOPE.json block is not JSON: its dependencies are unknown, so it is not launchable.\n\n### SCOPE.json\n```json\n{\"feature\": \"p1-9\", \"branch\": \"feat/p1-9\", \"dependsOn\": [\"feat/p1-1\"\n```\n"
+  },
+  {
     "number": 30,
     "title": "Q9.1 Another program",
     "state": "OPEN",
