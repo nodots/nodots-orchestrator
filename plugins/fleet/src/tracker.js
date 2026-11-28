@@ -3,11 +3,13 @@
 /*
  * The tracker is the bus. This is the only module that talks to gh, so what
  * the runtime reads and writes there is listable in one place:
- *   reads:  issue list (with bodies), issue view, PR list, PR view, PR checks,
- *           issue comments, an issue's timeline (who applied each label), the
- *           login gh runs as
+ *   reads:  issue list (with bodies), issue view, PR list, the open PRs against
+ *           one base with their checks, comments and labels (the ready stage),
+ *           PR view, PR checks, issue comments, an issue's timeline (who
+ *           applied each label), the login gh runs as
  *   writes: add/remove one label, post one comment, post one PR comment on a
- *           target repo, edit one PR title (the verify stage's retitle), merge
+ *           target repo, edit one PR title (the verify stage's retitle), add or
+ *           remove one PR label (the ready stage's ready-for-review), merge
  *           one PR at a given head (the merge stage)
  * It never edits an issue body, a PR body or a SCOPE.json, and never touches a session.
  */
@@ -75,6 +77,26 @@ class Tracker {
       '--json', 'number,title,body,state,headRefName,headRefOid,isDraft,url']);
     if (r.json === null) return { ok: false, error: r.error || r.stderr.trim(), pulls: [] };
     return { ok: true, pulls: r.json };
+  }
+
+  // The open PRs against <base>, with what the ready stage (ready.js) judges.
+  // gh's output is read from its stdout, never passed on as an argument.
+  listOpenPullsForReview(repo, base) {
+    const r = runJson(this.gh, ['pr', 'list', '--repo', repo, '--state', 'open', '--base', base, '--limit', String(PAGE_LIMIT),
+      '--json', 'number,title,headRefName,headRefOid,statusCheckRollup,comments,labels']);
+    if (r.json === null) return { ok: false, error: r.error || r.stderr.trim() || `gh exited ${r.status}`, pulls: [] };
+    if (r.json.length >= PAGE_LIMIT) return { ok: false, error: `PR list for ${repo}@${base} filled the page limit of ${PAGE_LIMIT}; raise FLEET_PAGE_LIMIT`, pulls: [] };
+    return { ok: true, pulls: r.json.map(p => ({ ...p, labels: (p.labels || []).map(l => (typeof l === 'string' ? l : l.name)) })) };
+  }
+
+  addPrLabel(repo, number, label) {
+    const r = run(this.gh, ['pr', 'edit', String(number), '--repo', repo, '--add-label', label]);
+    return r.status === 0 ? { ok: true } : { ok: false, error: r.error || r.stderr.trim() || `gh exited ${r.status}` };
+  }
+
+  removePrLabel(repo, number, label) {
+    const r = run(this.gh, ['pr', 'edit', String(number), '--repo', repo, '--remove-label', label]);
+    return r.status === 0 ? { ok: true } : { ok: false, error: r.error || r.stderr.trim() || `gh exited ${r.status}` };
   }
 
   listComments(repo, number) {

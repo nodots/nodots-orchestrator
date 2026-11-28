@@ -35,6 +35,7 @@ create "cell:awaiting-review" "d93f0b" "PR open, needs human review"
 create "cell:blocked"         "b60205" "Agent stopped, needs coordinator action"
 create "cell:merged"          "0e8a16" "Complete"
 create "cell:contract-change" "e99695" "Modifies a frozen contract - never runs in parallel"
+create "ready-for-review"     "0052cc" "PR waits on a person"
 
 if [ -n "$PROGRAM" ]; then
   create "$PROGRAM" "c5def5" "Program label"

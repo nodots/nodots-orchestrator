@@ -41,6 +41,10 @@ const DEFAULTS = {
   // in the repo's .claude/settings.json, or hooks wired there by path, do. Launch
   // refuses a target that provides neither (hooks-missing, plugin-missing).
   isolateWorkers: true,
+  // readyForReview: each cycle labels the open PRs a person is the next step on
+  // `ready-for-review`, and takes it off the others (ready.js). Off by default,
+  // so an existing config writes no new labels.
+  readyForReview: false,
   models: { cheapest: 'haiku', default: null, strongest: 'opus' },
 };
 
@@ -258,6 +262,7 @@ function validate(raw, baseDir) {
   if (!PERMISSION_MODES.has(c.permissionMode)) fail(`permissionMode [${c.permissionMode}] is not a Claude Code permission mode`);
   if (c.permissionPrompts !== 'none' && c.permissionPrompts !== 'host') fail('permissionPrompts must be "none" or "host"');
   if (typeof c.isolateWorkers !== 'boolean') fail(`isolateWorkers [${c.isolateWorkers}] must be true or false`);
+  if (typeof c.readyForReview !== 'boolean') fail(`readyForReview [${c.readyForReview}] must be true or false`);
   c.reviewers = validateReviewers(raw.reviewers);
   c.coordinators = validateCoordinators(raw.coordinators);
 

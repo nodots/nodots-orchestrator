@@ -1,10 +1,11 @@
 'use strict';
 
 /*
- * One pass: lock → sync → promote → assign → reap → verify → review → rework → merge → launch → report → unlock.
+ * One pass: lock → sync → promote → assign → reap → verify → review → rework → merge → ready → launch → report → unlock.
  * verify runs only for targets with `verify` (src/verify.js); review only
  * with `reviewers` configured, or a review still in flight (src/review.js);
- * merge only for targets with `autoMerge` (src/merge.js). With `coordinators`
+ * merge only for targets with `autoMerge` (src/merge.js); ready only with
+ * `readyForReview` (src/ready.js). With `coordinators`
  * set, a package whose coordinator labels came from another account is held
  * out of every step after sync (src/provenance.js).
  *
@@ -35,6 +36,7 @@ const reworkMod = require('./rework');
 const mergeMod = require('./merge');
 const provenance = require('./provenance');
 const progress = require('./progress');
+const readyMod = require('./ready');
 const { requireReviewers, requireFleetCoordinator } = require('./config');
 
 const EXIT = { ok: 0, labelWriteFailed: 1, usage: 64, missingBinary: 69, internal: 70, truncated: 75, latched: 78, locked: 79 };
@@ -54,6 +56,64 @@ function counts(issues, syncState, live, cfg, verifying = 0, reviewing = 0) {
   if ((cfg.targets || []).some(t => t.verify)) { c.awaitingLab = n('cell:awaiting-lab'); c.verifying = verifying; }
   if ((cfg.reviewers || []).length) { c.awaitingReviewer = n('cell:awaiting-reviewer'); c.reviewing = reviewing; }
   return c;
+}
+
+// The ready-for-review stage. For each target, the open PRs against its base
+// ref (launch.js baseBranch) are classified (ready.js) with the branches of
+// this machine's live sessions, the PRs whose package is held, and the
+// target's review records; the label goes on a ready PR without it and comes
+// off any other that has it. Records r.ready = [{ target, pr, ready, state,
+// change }], change one of none, added, removed, would-add, would-remove,
+// failed. Returns the exit it calls for: labelWriteFailed when a write failed.
+const READY_LABEL = 'ready-for-review';
+function readyStage({ cfg, state, apply, tracker, synced, issues, live, held, alarm, r }) {
+  r.ready = [];
+  let exit = EXIT.ok;
+  const liveBranches = live.map(l => (state.sessions[l.issue] || {}).branch).filter(Boolean);
+  const heldIssues = new Set(held);
+  const issueOf = new Map(issues.map(i => [i.number, i]));
+  for (const t of cfg.targets) {
+    const base = launchMod.baseBranch(t);
+    const list = tracker.listOpenPullsForReview(t.repo, base);
+    if (!list.ok) { alarm('ready-list-failed', `${t.repo}@${base}: ${list.error}; no ready-for-review label changed there`); continue; }
+    // A package is held when this cycle has held it so far (provenance, the
+    // progress check on an external worker), it has no agent-ready, it has
+    // been re-dispatched maxEscalations times, or its session waits in retry
+    // on a hold a person clears (a held progress check, a removed label): the
+    // launch stage below re-checks that hold every cycle, after this stage. A
+    // retry for capacity (wip-cap), a failed launch or a latch is not a hold
+    // on the package: fleet sends the worker once it can.
+    const heldPrs = new Set();
+    for (const si of synced.values()) {
+      if (!si.pr || si.repo !== t.repo) continue;
+      const iss = issueOf.get(si.number);
+      const id = scope.packageId(si.title);
+      const escalations = Math.max(0, ((id && state.dispatches[id]) || []).length - 1);
+      const s = state.sessions[si.number];
+      const retryHeld = Boolean(s && s.status === 'retry' && s.retry && s.retry.why && !/^(wip-cap$|launch-|latched)/.test(s.retry.why));
+      if (heldIssues.has(si.number) || (iss && !iss.labels.includes('agent-ready')) || escalations >= cfg.maxEscalations || retryHeld) heldPrs.add(si.pr.number);
+    }
+    const records = (state.review && state.review[t.repo] && state.review[t.repo].failed) || {};
+    const rows = readyMod.classify({ prs: list.pulls, live: liveBranches, held: heldPrs, records });
+    for (const row of rows) {
+      const p = list.pulls.find(x => x.number === row.number);
+      const has = (p.labels || []).includes(READY_LABEL);
+      const add = row.ready && !has;
+      const remove = !row.ready && has;
+      let change = add ? 'would-add' : remove ? 'would-remove' : 'none';
+      if (apply && (add || remove)) {
+        const w = add ? tracker.addPrLabel(t.repo, row.number, READY_LABEL) : tracker.removePrLabel(t.repo, row.number, READY_LABEL);
+        if (w.ok) change = add ? 'added' : 'removed';
+        else {
+          change = 'failed';
+          alarm('ready-label-write-failed', `${add ? 'adding' : 'removing'} ${READY_LABEL} on ${t.repo}#${row.number} failed: ${String(w.error).split('\n')[0]}; retried next cycle`);
+          exit = EXIT.labelWriteFailed;
+        }
+      }
+      r.ready.push({ target: t.repo, pr: row.number, ready: row.ready, state: row.state, change });
+    }
+  }
+  return exit;
 }
 
 function runCycle(cfg, { apply = false, log = () => {} } = {}) {
@@ -310,6 +370,13 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
     // into its integration branch; a protected base is refused. Not when the
     // verify stage latched the fleet.
     if (only === null && !vr.latched) mergeMod.stage({ cfg, apply, tracker, pulls, pullsFailed, sync: syncTrusted, alarm, r });
+
+    // 4e. ready for review (opt-in): label each open PR against a target's
+    // base ref `ready-for-review` when a person is its next step, and take the
+    // label off the others (src/ready.js). Dry run: classified, nothing written.
+    if (only === null && cfg.readyForReview) {
+      exit = Math.max(exit, readyStage({ cfg, state, apply, tracker, synced, issues: epicIssues, live: reaped.live, held: [...foreignHeld, ...r.held.map(h => h.number)], alarm, r }));
+    }
 
     // 5. launch: owned, queued, labeled packages without a session; plus relaunch/escalation requests.
     const persist = rec => { state.sessions[rec.issue] = rec; if (apply) store.save(state); };
