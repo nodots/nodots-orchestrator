@@ -1,8 +1,14 @@
 # HANDOFF: U0.1 UI toolchain (#271)
 
-Blocked: see `BLOCKER.md`. This session could not run `npm`.
+Attempt 1 parked because the session could not run `npm`. #292 allowed it, and attempt 2 finished the package.
 
-## Done (committed on `feat/u0-1-ui-toolchain`)
+## Done in attempt 2
+
+- `npm --prefix plugins/fleet/ui install` created `package-lock.json`. With the original ranges, `npm audit` reported 6 vulnerabilities (2 critical): tinypool in vitest 2, esbuild in vite 5, and @vitest/mocker. The issue does not pin vite or vitest majors, so I bumped `vite` to ^8.4.0, `vitest` to ^5.1.2 and `@vitejs/plugin-react` to ^6.3.0 (which needs vite 8), and set `engines.node` to >=22.12.0 (what vite 8 requires). After that, `found 0 vulnerabilities`. `eslint` stays on 9 because `eslint-plugin-react@7.37.5` declares peer `eslint ^9.7` at most.
+- AC 1: `npm ci && npm test` reported `Tests  1 passed (1)`. With `main.jsx` changed to `createRoot(container).render(null)`, the same command reported `Tests  1 failed (1)` with `Unable to find an element with the text: Fleet`. Then I restored the file.
+- `npm run lint` is clean. `playwright install chromium` is done locally.
+
+## Done in attempt 1 (committed on `feat/u0-1-ui-toolchain`)
 
 - `scripts/tests/test-sh.test.sh`: written first, and it failed on the old tree. It covers the `ui` section with a stub `npm` on `PATH`. It checks that an absent `plugins/fleet/ui/` prints `SKIP` and exits 0, that the steps ci, lint, test, build and e2e all run, that the build gets a `FLEET_UI_OUT` outside the tree, and that each step failing exits non-zero with `FAIL  ui: <step>`. Result: `--- 87 checks, 0 failed`.
 - `scripts/test.sh`: adds the `ui` section before the eval tests. If `npm ci` fails, the later steps do not run, and the failure still counts.

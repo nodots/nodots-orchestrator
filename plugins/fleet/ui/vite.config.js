@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// `npm run build` writes to $FLEET_UI_OUT when it is set, else to dist/.
+// The package's build script writes to $FLEET_UI_OUT when it is set, else to dist/.
 // scripts/test.sh sets it to a temp directory so a test run never writes into the tree.
 export default defineConfig({
   plugins: [react()],
