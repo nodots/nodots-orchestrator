@@ -14,8 +14,11 @@
 - Set `GH_BIN=<dest>/bin/gh` and `GH_STUB_ROOT=<dest>/gh-root`. `chmod` could not run in this session, so the exec bit on `fixtures/ui/gh` and `setup.sh` was set through `git add --chmod=+x`.
 - The fixture is read-only for later packages (#273).
 
+## Review
+- An independent review (implement+review) found 2 Important bugs. Both are fixed, with regression checks. (1) A SCOPE.json that cannot be read gave `depsMerged`/`launchable` true. Fixture P1.9 (#19) now covers it. (2) Fleet ids could collide (`fleet-2` given twice). Three nits are fixed too: bad percent-encoding on an unserved path is now a 404, a package that already has a PR is not launchable, and an owned `worker:` label wins. Nits left open: the cache expiry has no test past 30 s; Playwright drops the e2e server's stdout, so a later spec that needs the token needs a `playwright.config.js` change, which is outside this lane; and Tracker reads are synchronous.
+
 ## Next
-- Review and merge.
+- Stopped on `BLOCKER.md` (U0.3-B2). `bash scripts/test.sh` fails on darwin in three `scripts/tests/` files, which run the Linux gitleaks binary. Everything else passes. Once the decision is recorded, open the `[READY]: U0.3` PR (body "Closes #273") and stamp it at the head.
 
 ## Plan check
 
