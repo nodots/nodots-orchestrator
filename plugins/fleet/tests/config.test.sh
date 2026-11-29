@@ -66,4 +66,12 @@ assert_contains "$OUT" "listed twice" "coordinators ['Octo','octo']: the same lo
 # The example config leaves the check off: copying it turns nothing on by accident.
 assert_eq "absent" "$(node -e "console.log('coordinators' in require('$(cd .. && pwd -P)/fleet.config.example.json') ? 'present' : 'absent')")" "fleet.config.example.json has no coordinators"
 
+# --- readyForReview (X1.2): opt-in, a boolean ---------------------------------
+assert_eq "false" "$(js "console.log(c.validate($BASE,'$TMP').readyForReview)")" "readyForReview defaults to false"
+assert_eq "true" "$(js "console.log(c.validate({...$BASE,readyForReview:true},'$TMP').readyForReview)")" "readyForReview true is kept"
+for bad in "'yes'" "1" "null"; do
+  OUT=$(js "try{c.validate({...$BASE,readyForReview:$bad},'$TMP');console.log('accepted')}catch(e){console.log(e.code, e.message)}")
+  assert_contains "$OUT" "ECONFIG fleet config: readyForReview" "readyForReview $bad is a config error naming the field"
+done
+
 finish

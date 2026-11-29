@@ -317,7 +317,7 @@ function main() {
     const labels = run(cfg.bins.gh, ['label', 'list', '--repo', cfg.repo, '--limit', '200', '--json', 'name', '--jq', '[.[].name]'], { timeoutMs: 60000 });
     if (labels.status === 0) {
       let have = []; try { have = JSON.parse(labels.stdout); } catch { /* ignore */ }
-      for (const l of ['agent-ready', 'cell:queued', 'cell:active', 'cell:awaiting-review', 'cell:blocked', 'cell:merged', 'cell:contract-change', ...cfg.workerIds.map(w => `worker:${w}`)]) check(have.includes(l), `label ${l}`, have.includes(l) ? '' : 'run bootstrap-github-labels.sh');
+      for (const l of ['agent-ready', 'cell:queued', 'cell:active', 'cell:awaiting-review', 'cell:blocked', 'cell:merged', 'cell:contract-change', ...cfg.workerIds.map(w => `worker:${w}`), ...(cfg.readyForReview ? ['ready-for-review'] : [])]) check(have.includes(l), `label ${l}`, have.includes(l) ? '' : 'run bootstrap-github-labels.sh');
     } else check(false, `gh label list ${cfg.repo}`, labels.error || labels.stderr.trim());
     // Label provenance (X0.3): who applied agent-ready, cell:* and worker:* on
     // every open issue in the host repo, the epic's or not. Off, it reads nothing.

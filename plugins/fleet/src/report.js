@@ -89,6 +89,14 @@ function render(r) {
     for (const m of notMerged) lines.push(`- ${m.target}#${m.pr}: ${m.action}${m.detail ? ` — ${m.detail}` : ''}`);
     lines.push('');
   }
+  // The ready stage's PRs a person is the next step on (cycle.js readyStage),
+  // present only with readyForReview.
+  const ready = (r.ready || []).filter(x => x.ready);
+  if (ready.length) {
+    lines.push('**Ready for review**');
+    for (const x of ready) lines.push(`- ${x.target}#${x.pr}: ${x.state}${x.change !== 'none' ? ` (${x.change})` : ''}`);
+    lines.push('');
+  }
   if (r.parked && r.parked.length) {
     lines.push('**Parked (coordinator decision needed)**');
     for (const p of r.parked) lines.push(`- ${p.id} (#${p.issue}): ${p.detail}`);

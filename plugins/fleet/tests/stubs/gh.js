@@ -10,7 +10,8 @@
 //                 Actions endpoints; absent means one active workflow and a run just now
 //   writes.log    one line per write: "edit <n> +label -label" / "comment <repo> <n>" /
 //                 "title <repo> <n> <new title>" (`pr edit --title`, which rewrites prs.json) /
-//                 "merge-attempt <repo> <n> <args>" and "merge <repo> <n> <args>" (`pr merge`)
+//                 "merge-attempt <repo> <n> <args>" and "merge <repo> <n> <args>" (`pr merge`) /
+//                 "pr-label <n> +label -label" (`pr edit --add-label/--remove-label`)
 //   checks.json   {"<repo>#<number>": [{name, state, bucket}]} for `pr checks`
 //   reads.log     one line per `pr view` / `pr checks` / timeline read ("timeline <repo> <n>")
 //                 / `api user` ("user")
@@ -85,6 +86,22 @@ if ((a === 'issue' || a === 'pr') && b === 'comment') {
   wr('comments.json', all); log(`comment ${repo} ${n}`);
   out(`https://example.invalid/${n}#c\n`); process.exit(0);
 }
+// `pr edit --add-label/--remove-label` without --title edits the PR's labels in
+// prs.json and logs "pr-label <n> +l -l". A PR with labelFail fails the edit.
+if (a === 'pr' && b === 'edit' && flag('--title') === null && (flags('--add-label').length || flags('--remove-label').length)) {
+  const n = Number(argv[2]);
+  const repo = flag('--repo');
+  const prs = rd('prs.json', []);
+  const p = prs.find(x => x.number === n && (!x.repo || x.repo === repo));
+  if (!p) { process.stderr.write(`gh stub: no PR #${n} in ${repo}\n`); process.exit(1); }
+  if (p.labelFail) { process.stderr.write(`gh stub: label edit on ${repo}#${n} refused (labelFail)\n`); process.exit(1); }
+  const cur = new Set(p.labels || []);
+  for (const l of flags('--add-label')) cur.add(l);
+  for (const l of flags('--remove-label')) cur.delete(l);
+  p.labels = [...cur]; wr('prs.json', prs);
+  log(['pr-label', n, ...flags('--add-label').map(l => '+' + l), ...flags('--remove-label').map(l => '-' + l)].join(' '));
+  out(`https://example.invalid/pr/${n}\n`); process.exit(0);
+}
 if (a === 'pr' && b === 'edit') {
   const n = Number(argv[2]);
   const repo = flag('--repo');
@@ -139,6 +156,23 @@ if (a === 'pr' && b === 'merge') {
   p.state = 'MERGED'; p.mergeCommit = { oid: 'c'.repeat(37) + String(n).padStart(3, '0').slice(-3) };
   wr('prs.json', prs); log(`merge ${repo} ${n} ${rest}`);
   process.exit(0);
+}
+// `pr list --base <b>`: the open PRs on that base (baseRefName, default main),
+// with statusCheckRollup (the PR's own, default []), comments (from
+// comments.json, as {body}) and labels (as {name}). Logged to reads.log as
+// "pulls-for-review <repo> <base>".
+if (a === 'pr' && b === 'list' && flag('--base') !== null) {
+  const repo = flag('--repo');
+  const base = flag('--base');
+  fs.appendFileSync(path.join(DIR, 'reads.log'), `pulls-for-review ${repo} ${base}\n`);
+  const all = rd('comments.json', {});
+  const list = rd('prs.json', []).filter(p => (!p.repo || p.repo === repo) && String(p.state).toUpperCase() === 'OPEN' && (p.baseRefName || 'main') === base)
+    .map(p => ({ number: p.number, title: p.title, headRefName: p.headRefName, headRefOid: p.headRefOid,
+      statusCheckRollup: p.statusCheckRollup || [], comments: (all[`${repo}#${p.number}`] || []).map(c => ({ body: c.body })),
+      labels: (p.labels || []).map(name => ({ name })) }));
+  // A list of megabytes outruns one pipe buffer: exit once it is flushed.
+  process.stdout.write(JSON.stringify(list), () => process.exit(0));
+  return;
 }
 if (a === 'pr' && b === 'list') {
   const repo = flag('--repo');
