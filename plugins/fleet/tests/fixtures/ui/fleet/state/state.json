@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "sessions": {
+    "12": {
+      "issue": 12,
+      "id": "P1.2",
+      "worker": "a",
+      "mode": "local",
+      "status": "running",
+      "attempt": 1,
+      "tier": "default",
+      "branch": "feat/p1-2",
+      "worktree": "@ROOT@/worktrees/api-p1-2",
+      "sessionId": "00000000-0000-4000-8000-000000000012",
+      "pid": "@LIVE_PID@",
+      "procStart": null,
+      "logPath": "@ROOT@/state/logs/12-1.log",
+      "exitPath": "@ROOT@/state/logs/12-1.exit",
+      "startedAt": "2026-11-27T21:00:00.000Z"
+    },
+    "13": {
+      "issue": 13,
+      "id": "P1.3",
+      "worker": "b",
+      "mode": "local",
+      "status": "closed",
+      "outcome": "pr",
+      "attempt": 2,
+      "tier": "strongest",
+      "branch": "feat/p1-3",
+      "worktree": "@ROOT@/worktrees/web-p1-3",
+      "sessionId": "00000000-0000-4000-8000-000000000013",
+      "pid": null,
+      "procStart": null,
+      "logPath": "@ROOT@/state/logs/13-2.log",
+      "exitPath": "@ROOT@/state/logs/13-2.exit",
+      "startedAt": "2026-11-20T08:00:00.000Z",
+      "endedAt": "2026-11-20T12:30:00.000Z"
+    },
+    "20": {
+      "issue": 20,
+      "id": "P1.10",
+      "worker": "a",
+      "mode": "local",
+      "status": "closed",
+      "outcome": "exited",
+      "attempt": 1,
+      "tier": "default",
+      "branch": "feat/p1-10",
+      "worktree": "@ROOT@/worktrees/api-p1-10",
+      "sessionId": "00000000-0000-4000-8000-000000000020",
+      "pid": null,
+      "procStart": null,
+      "logPath": "@ROOT@/state/logs/20-1.log",
+      "exitPath": "@ROOT@/state/logs/20-1.exit",
+      "startedAt": "2026-11-26T08:00:00.000Z",
+      "endedAt": "2026-11-26T09:00:00.000Z"
+    }
+  },
+  "dispatches": {
+    "P1.1": [
+      { "n": 1, "tier": "default", "reason": null, "runId": "00000000-0000-4000-8000-000000000011", "ts": "2026-10-30T09:00:00.000Z" }
+    ],
+    "P1.2": [
+      { "n": 1, "tier": "default", "reason": null, "runId": "00000000-0000-4000-8000-000000000012", "ts": "2026-11-27T21:00:00.000Z" }
+    ],
+    "P1.3": [
+      { "n": 1, "tier": "default", "reason": null, "runId": "00000000-0000-4000-8000-000000000031", "ts": "2026-11-18T08:00:00.000Z" },
+      { "n": 2, "tier": "strongest", "reason": "no PR after a clean exit", "runId": "00000000-0000-4000-8000-000000000013", "ts": "2026-11-20T08:00:00.000Z" }
+    ]
+  },
+  "streak": 3,
+  "latched": { "at": "2026-11-28T08:00:00.000Z", "streak": 3, "reason": "3 consecutive cycles without movement" },
+  "lastCycleId": "20261128T080000Z-0005",
+  "unposted": []
+}

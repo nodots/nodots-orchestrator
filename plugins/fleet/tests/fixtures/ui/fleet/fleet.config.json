@@ -1,0 +1,15 @@
+{
+  "repo": "acme/host",
+  "epic": 1,
+  "targets": [
+    { "repo": "acme/api", "localPath": "./api", "defaultBranch": "main" },
+    { "repo": "acme/web", "localPath": "./web", "defaultBranch": "main" }
+  ],
+  "workers": {
+    "a": { "mode": "local" },
+    "b": { "mode": "local" },
+    "jack": { "mode": "external" }
+  },
+  "worktreesDir": "./worktrees",
+  "stateDir": "./state"
+}

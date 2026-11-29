@@ -215,7 +215,51 @@ assert_contains "$(load_routes "$(route_dir badpath a.js "module.exports=[{metho
 assert_contains "$(load_routes "$(route_dir nohandler a.js "module.exports=[{method:'GET',path:'/api/a',handler:'x'}]")")" "handler must be a function" "loadRoutes: a handler that is not a function throws"
 assert_contains "$(load_routes "$(route_dir dupsame a.js "module.exports=[$R_A,$R_A]")")" "GET /api/a is defined twice" "loadRoutes: a route defined twice in one file throws"
 assert_contains "$(load_routes "$(route_dir dupacross a.js "module.exports=[$R_A]" b.js "module.exports=[$R_A]")")" "GET /api/a is defined twice" "loadRoutes: a route defined in two files throws"
-assert_eq "loaded GET /api/health" "$(load_routes "$FLEET/src/ui/routes")" "loadRoutes: the shipped routes load"
+assert_contains "$(load_routes "$FLEET/src/ui/routes")" "loaded " "loadRoutes: the shipped routes load"
+assert_contains "$(load_routes "$FLEET/src/ui/routes")" "GET /api/health" "loadRoutes: the shipped routes include GET /api/health"
+
+# --- path parameters (U0.3-D1 on #270) ------------------------------------------------------
+R_P="{method:'GET',path:'/api/f/:id/x',handler:()=>({})}"
+assert_eq "loaded GET /api/f/:id/x" "$(load_routes "$(route_dir param a.js "module.exports=[$R_P]")")" "loadRoutes: a path with a :name segment loads"
+assert_contains "$(load_routes "$(route_dir dupparam a.js "module.exports=[$R_P,{method:'GET',path:'/api/f/:other/x',handler:()=>({})}]")")" "is defined twice" "loadRoutes: two patterns that differ only in a parameter's name are a duplicate"
+assert_contains "$(load_routes "$(route_dir badparam a.js "module.exports=[{method:'GET',path:'/api/f/:/x',handler:()=>({})}]")")" "parameter" "loadRoutes: a ':' segment with no name throws"
+assert_contains "$(load_routes "$(route_dir twiceparam a.js "module.exports=[{method:'GET',path:'/api/f/:id/:id',handler:()=>({})}]")")" "parameter" "loadRoutes: a parameter name used twice in one path throws"
+# route_probe <request path> ... -- start a server on routes that echo what they were given;
+# print "<status> <body>" per request, one per line.
+route_probe() {
+  node -e "
+    const http = require('http');
+    const { startServer } = require('$SERVER');
+    const echo = tag => ({ params, query }) => ({ tag, params, query: query ? Object.fromEntries(query) : null });
+    const routes = [
+      { method: 'GET', path: '/api/f/:id/x', handler: echo('pattern') },
+      { method: 'POST', path: '/api/f/:id/x', handler: echo('pattern-post') },
+      { method: 'GET', path: '/api/f/new/x', handler: echo('exact') },
+      { method: 'GET', path: '/api/plain', handler: echo('plain') },
+      { method: 'GET', path: '/api/a/:one/b/:two', handler: echo('two') },
+    ];
+    startServer({ port: 0, fleets: [], routes, token: 't'.repeat(64) }).then(async ({ server, port }) => {
+      for (const p of process.argv.slice(1)) {
+        const out = await new Promise(res => http.get({ host: '127.0.0.1', port, path: p, headers: { Authorization: 'Bearer ' + 't'.repeat(64) } }, r => {
+          let d = ''; r.on('data', c => d += c); r.on('end', () => res(r.statusCode + ' ' + d.trim()));
+        }));
+        console.log(out);
+      }
+      server.close();
+    });" "$@"
+}
+PROBE=$(route_probe /api/f/fleet-1/x '/api/f/a%20b/x?limit=2&refresh=1' /api/f/new/x /api/plain /api/a/1/b/2 /api/f//x /api/f/z/x/extra /api/f/z '/api/f/%E0%A4%A/x' '/api/f/%ZZ/nowhere')
+line() { printf '%s\n' "$PROBE" | sed -n "${1}p"; }
+assert_eq '200 {"tag":"pattern","params":{"id":"fleet-1"},"query":{}}' "$(line 1)" "a :id segment matches one path segment and reaches the handler as params.id"
+assert_eq '200 {"tag":"pattern","params":{"id":"a b"},"query":{"limit":"2","refresh":"1"}}' "$(line 2)" "a parameter is URL-decoded, and the query string reaches the handler as query"
+assert_eq '200 {"tag":"exact","params":{},"query":{}}' "$(line 3)" "an exact path wins over a pattern that also matches"
+assert_eq '200 {"tag":"plain","params":{},"query":{}}' "$(line 4)" "an exact path works as before, with empty params"
+assert_eq '200 {"tag":"two","params":{"one":"1","two":"2"},"query":{}}' "$(line 5)" "two parameters in one path"
+assert_eq '404' "$(line 6 | cut -d' ' -f1)" "an empty segment does not match a parameter: 404"
+assert_eq '404' "$(line 7 | cut -d' ' -f1)" "a parameter does not match across a /: 404"
+assert_eq '404' "$(line 8 | cut -d' ' -f1)" "a shorter path does not match a pattern: 404"
+assert_eq '400' "$(line 9 | cut -d' ' -f1)" "a parameter that is not valid percent-encoding: 400"
+assert_eq '404' "$(line 10 | cut -d' ' -f1)" "bad percent-encoding on a path no route serves: 404, not 400"
 
 ADDR=$(node -e "
   const { startServer } = require('$SERVER');

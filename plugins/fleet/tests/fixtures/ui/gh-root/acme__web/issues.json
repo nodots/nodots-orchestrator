@@ -1,0 +1,3 @@
+[
+  { "number": 601, "title": "acme/web's own issue", "state": "OPEN", "labels": [], "body": "An issue in a target repo, not a package." }
+]
