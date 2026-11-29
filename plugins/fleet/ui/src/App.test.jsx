@@ -81,6 +81,23 @@ test('the nav lists six views and each one renders', async () => {
   errors.mockRestore();
 });
 
+test('switching fleets never shows the old fleet\'s packages under the new fleet', async () => {
+  let release;
+  render(<App />);
+  await screen.findByRole('group', { name: 'Packages' });
+  fetchMock.mockImplementation(async (path) => {
+    if (path === '/api/fleets/two/packages') await new Promise(r => { release = r; });
+    return routes(path);
+  });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Fleet' }), { target: { value: 'two' } });
+  expect(screen.queryByRole('group', { name: 'Packages' })).toBeNull();
+  release();
+  expect(await within(await screen.findByRole('group', { name: 'Packages' })).findByText('1')).toBeTruthy();
+  await screen.findByRole('region', { name: 'Merged' });
+  // The Board mounts once for fleet two, on fleet two's packages: one sessions read.
+  expect(fetchMock.mock.calls.filter(([p]) => p === '/api/fleets/two/sessions')).toHaveLength(1);
+});
+
 test('a 401 shows the expired-session message', async () => {
   fetchMock.mockImplementation(async () => json(401, { error: 'unauthorized' }));
   render(<App />);

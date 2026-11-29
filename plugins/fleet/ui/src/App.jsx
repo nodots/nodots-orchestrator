@@ -52,7 +52,7 @@ function SummaryTiles({ packages }) {
 export default function App() {
   const [fleets, setFleets] = useState({ status: 'loading' });
   const [fleetId, setFleetId] = useState(null);
-  const [packages, setPackages] = useState({ status: 'idle' });
+  const [packages, setPackages] = useState({ status: 'loading', fleetId: null });
   const [viewId, setViewId] = useState(views[0].id);
 
   useEffect(() => {
@@ -71,27 +71,29 @@ export default function App() {
   useEffect(() => {
     if (fleetId === null) return undefined;
     let live = true;
-    setPackages({ status: 'loading' });
     get(`/api/fleets/${encodeURIComponent(fleetId)}/packages`).then(
-      data => { if (live) setPackages({ status: 'ok', data }); },
-      e => { if (live) setPackages({ status: 'error', error: e }); },
+      data => { if (live) setPackages({ status: 'ok', fleetId, data }); },
+      e => { if (live) setPackages({ status: 'error', fleetId, error: e }); },
     );
     return () => { live = false; };
   }, [fleetId]);
 
   const fleet = fleets.status === 'ok' ? fleets.list.find(f => f.id === fleetId) : null;
+  // Packages read for another fleet than the picked one are not this fleet's:
+  // until the picked fleet's read answers, it is loading.
+  const current = packages.fleetId === fleetId ? packages : { status: 'loading' };
   const view = views.find(v => v.id === viewId);
   const View = view.Component;
 
   let body;
   if (fleets.status === 'error') body = <Alert severity="error">{fleets.error.message}</Alert>;
   else if (fleets.status === 'ok' && fleets.list.length === 0) body = <Alert severity="error">fleet-ui loaded no fleet config</Alert>;
-  else if (packages.status === 'error') body = <Alert severity="error">{packages.error.message}</Alert>;
-  else if (packages.status === 'ok' && fleet) {
+  else if (current.status === 'error') body = <Alert severity="error">{current.error.message}</Alert>;
+  else if (current.status === 'ok' && fleet) {
     body = (
       <>
-        <SummaryTiles packages={packages.data} />
-        <View key={`${fleet.id}/${view.id}`} fleet={fleet} packages={packages.data} />
+        <SummaryTiles packages={current.data} />
+        <View key={`${fleet.id}/${view.id}`} fleet={fleet} packages={current.data} />
       </>
     );
   } else body = <CircularProgress aria-label="loading" />;
