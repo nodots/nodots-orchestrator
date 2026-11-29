@@ -20,8 +20,18 @@
 #    A glob that matches nothing fails. These tests stub the model; none may call one.
 #
 # REPO_ROOT overrides the tree under test; scripts/tests/test-sh.test.sh uses it.
+# TEST_SH_STOP_AFTER=static runs stages 1-4 only, then prints ALL PASS or FAILED and
+# exits as usual; scripts/tests/v0-gate.test.sh sets it for its seeded copies, whose
+# defects the static stages catch. Unset or empty runs every stage; any other value
+# exits 2 before any stage runs.
 set -uo pipefail
 shopt -s nullglob
+
+stop_after=${TEST_SH_STOP_AFTER:-}
+case "$stop_after" in
+  ""|static) ;;
+  *) echo "FAIL  TEST_SH_STOP_AFTER=$stop_after: the only value is static"; exit 2 ;;
+esac
 
 SELF_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "$0")/.." && pwd -P)}"
@@ -111,6 +121,12 @@ if ! REPO_ROOT="$REPO_ROOT" bash "$SELF_DIR/check-syntax.sh"; then status=1; fi
 
 echo "=== credentials in changed files ==="
 if ! REPO_ROOT="$REPO_ROOT" bash "$SELF_DIR/check-credentials.sh"; then status=1; fi
+
+if [ "$stop_after" = static ]; then
+  echo "STOPPED after static stages (TEST_SH_STOP_AFTER=static)"
+  if [ $status -eq 0 ]; then echo "ALL PASS"; else echo "FAILED"; fi
+  exit $status
+fi
 
 echo "=== fixture tests ==="
 tests=("$ASSETS"/tests/*.test.sh plugins/fleet/tests/*.test.sh scripts/tests/*.test.sh)

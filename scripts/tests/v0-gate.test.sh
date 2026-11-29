@@ -54,30 +54,38 @@ seed() {
   (cd "$1" && git add -- "$2" && git commit -q -m "seed $2")
 }
 
-run_in() { OUT=$(cd "$1" && BASE_REF=base bash scripts/test.sh 2>&1); RC=$?; }
+# run_in <tree> — a full run of the copy's test.sh, every stage.
+run_in() { OUT=$(cd "$1" && BASE_REF=base env -u TEST_SH_STOP_AFTER bash scripts/test.sh 2>&1); RC=$?; }
+# run_static_in <tree> — the static stages only. Each seeded defect is caught there,
+# so the seeded copies do not run every fixture and eval test again.
+run_static_in() { OUT=$(cd "$1" && BASE_REF=base TEST_SH_STOP_AFTER=static bash scripts/test.sh 2>&1); RC=$?; }
 
 T=$(copy clean)
 run_in "$T"
 assert_eq "0" "$RC" "clean copy: test.sh exits 0"
 assert_contains "$OUT" "ALL PASS" "clean copy: test.sh prints ALL PASS"
+assert_contains "$OUT" "=== fixture tests ===" "clean copy: test.sh is a full run"
 
 T=$(copy syntax-sh)
 seed "$T" plugins/v0-seed/broken.sh 'if then fi'
-run_in "$T"
+run_static_in "$T"
 assert_ne "0" "$RC" "seeded .sh syntax error: test.sh exits non-zero"
 assert_contains "$OUT" "FAIL  plugins/v0-seed/broken.sh (bash -n)" "seeded .sh syntax error: the file is named"
+assert_not_contains "$OUT" "=== fixture tests ===" "seeded .sh syntax error: the run stops before the fixture stage"
 
 T=$(copy syntax-js)
 seed "$T" plugins/v0-seed/broken.js 'function ( {'
-run_in "$T"
+run_static_in "$T"
 assert_ne "0" "$RC" "seeded .js syntax error: test.sh exits non-zero"
 assert_contains "$OUT" "FAIL  plugins/v0-seed/broken.js (node --check)" "seeded .js syntax error: the file is named"
+assert_not_contains "$OUT" "=== fixture tests ===" "seeded .js syntax error: the run stops before the fixture stage"
 
 T=$(copy credential)
 seed "$T" v0-seed/aws.env "id=$AWS_ID"
-run_in "$T"
+run_static_in "$T"
 assert_ne "0" "$RC" "seeded credential: test.sh exits non-zero"
 assert_contains "$OUT" "FAIL  v0-seed/aws.env" "seeded credential: the file is named"
 assert_not_contains "$OUT" "$AWS_ID" "seeded credential: the secret is not echoed"
+assert_not_contains "$OUT" "=== fixture tests ===" "seeded credential: the run stops before the fixture stage"
 
 finish

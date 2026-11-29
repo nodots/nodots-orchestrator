@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fixture test for scripts/test.sh: exits 0 on a healthy tree, non-zero on a
 # failing test, an empty glob, a hook copy that differs, or an installed hook
-# or contract under .claude/ that differs from the plugin's or is missing.
+# or contract under .claude/ that differs from the plugin's or is missing; and
+# TEST_SH_STOP_AFTER=static stops after the static stages.
 set -uo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 cd "$(dirname "$0")"
