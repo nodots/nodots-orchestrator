@@ -18,7 +18,8 @@
 - An independent review (implement+review) found 2 Important bugs. Both are fixed, with regression checks. (1) A SCOPE.json that cannot be read gave `depsMerged`/`launchable` true. Fixture P1.9 (#19) now covers it. (2) Fleet ids could collide (`fleet-2` given twice). Three nits are fixed too: bad percent-encoding on an unserved path is now a 404, a package that already has a PR is not launchable, and an owned `worker:` label wins. Nits left open: the cache expiry has no test past 30 s; Playwright drops the e2e server's stdout, so a later spec that needs the token needs a `playwright.config.js` change, which is outside this lane; and Tracker reads are synchronous.
 
 ## Next
-- Stopped on `BLOCKER.md` (U0.3-B2). `bash scripts/test.sh` fails on darwin in three `scripts/tests/` files, which run the Linux gitleaks binary. Everything else passes. Once the decision is recorded, open the `[READY]: U0.3` PR (body "Closes #273") and stamp it at the head.
+- U0.3-B2 was cleared by U-B1 (#270, posted on #273). On darwin, `bash scripts/test.sh` fails only in `check-secrets.test.sh` (4 of 20), `gate-h-hardening.test.sh` (3 of 27), and `v0-gate.test.sh` (2 of 11, through the nested run). All three fail on the Linux gitleaks binary. The other 218 test files pass, as do ui ci/browsers/lint/test/build/e2e and the four eval tests.
+- Attempt 3 opened the `[READY]: U0.3` PR and stamped it `ci-pending` at the head. What remains: CI `Fixture tests` and `standards` pass at the head, then review and merge. A push voids the stamp; re-run and re-stamp after one.
 
 ## Plan check
 
