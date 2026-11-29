@@ -9,12 +9,13 @@ description: Drive a fleet of autonomous worker agents against an agentic-work-p
 `fleet cycle` is one pass of the coordinator cycle in `coordination.md`:
 
 ```
-sync-cells.sh --apply  →  promote  →  assign-cells.sh --apply  →  launch  →  reap  →  report
+sync → promote → assign → reap → verify → review → rework → merge → ready → launch → report
 ```
 
-It writes two things to the tracker (`cell:queued` on promotion, and the
-`worker:<id>` labels through `assign-cells.sh`) plus one report comment on the
-epic per cycle. Everything else it reads fresh each pass. Locally it keeps one
+It writes to the tracker `cell:queued` on promotion, the `worker:<id>` labels
+through `assign-cells.sh`, and one report comment on the epic per cycle; with
+the matching config, also the stamps, comments and labels of the verify,
+review, progress-hold and ready stages (`README.md`). Everything else it reads fresh each pass. Locally it keeps one
 state file: which process runs which package, dispatch history, the
 no-movement streak.
 
@@ -242,6 +243,44 @@ Every cycle ends in exactly one outcome (the cycle contract):
     be read afterwards. The detail names which.
   - A PR held by the merge condition is not an alarm: the **Not merged**
     section names the first unmet condition, and the next cycle checks again.
+  - `label-foreign-actor`: with `coordinators` set, a package's
+    `agent-ready`, `cell:*` or `worker:*` label was applied by an account not
+    in that list (or by no known account). Fleet holds the package: no
+    promote, assign, launch, re-dispatch, review or merge. Read the issue
+    timeline. A worker account that labeled its own package has
+    self-promoted: remove the label and tell its operator. If the label is
+    right, remove it and apply it again from a coordinator account; the
+    latest `labeled` event is the one judged. Add a login to `coordinators`
+    only if that account is meant to coordinate.
+  - `label-actors-failed`: the package's timeline could not be read, so it is
+    held as if flagged. Fix the cause in the detail (auth, rate limit); the
+    next cycle reads it again.
+  - `login-failed`: with `coordinators` set, `gh api user` failed, so fleet
+    cannot tell its own label writes from another account's. Nothing ran
+    after the sync. Fix `gh` auth. `config-invalid` naming `coordinators`
+    means fleet's own login is not in the list: add it, or run fleet as a
+    coordinator account.
+  - `no-progress`: the progress check held a review-failed package whose
+    reworks stopped converging (`needs-decision`, `repeat` or
+    `not-converging`; the detail and the hold comment on the package issue
+    say which). `agent-ready` was removed, so nothing re-dispatches it. Read
+    the hold comment and the reviews, settle the cause (answer the question in
+    the package issue, re-cut the lane, split the package), then **add
+    `agent-ready` back**. The held package resumes on the next cycle: the hold
+    comment at that head records that a person overruled the check, and the
+    check runs again only when the PR has a new head.
+  - `progress-check-failed`: the package issue's comments could not be read;
+    the package is not re-dispatched this cycle. Fix the cause; the next cycle
+    checks again.
+  - `progress-write-failed`: removing `agent-ready` failed (the package is not
+    re-dispatched; the next cycle tries again), or the hold comment failed
+    after the label came off. In the second case read the reviews yourself;
+    adding `agent-ready` back runs the check again and it comments then.
+  - `ready-label-write-failed`: adding or removing `ready-for-review` on a PR
+    failed, and the cycle exits 1. Check that the label exists
+    (`fleet doctor`) and that fleet's account can label PRs; the next cycle
+    retries. `ready-list-failed`: a target's open PRs could not be listed, and
+    no label changed there this cycle.
   - `latched`: three consecutive cycles without movement (configurable). The
     runtime stops starting cycles. Read the last reports, then
     `fleet resume --reason "<what you concluded>"`.
@@ -278,6 +317,37 @@ the runtime will not relaunch them while the file exists. To resume one:
 A package that stops again with a new `BLOCKER.md` is parked again and needs a
 second decision; nothing escalates it for you.
 
+**Held** packages are waiting on you too: a package without `agent-ready`
+(removed by you, or by the progress check), one held for its label
+provenance, or one whose re-dispatch waits. A held package resumes when a
+coordinator re-adds `agent-ready`, or applies the flagged label again from a
+coordinator account; the re-dispatch it was owed goes ahead on the next cycle.
+
+## The reviewer's queue
+
+With `readyForReview: true`, each cycle labels `ready-for-review` the open PRs
+against a target's base ref on which fleet has nothing more to do, and takes
+the label off the others. That label is the reviewer's queue: a person reads
+`gh pr list --label ready-for-review`. A package PR is ready once it is
+verified and either a reviewer passed it, no reviewer could give a valid
+verdict at its head, or its review failed and the package is held. A PR that
+is not a package PR is ready once its CI is green. A `[WIP]` or `[BLOCKED]` PR,
+one with a live local worker, red or running CI, no `VERIFIED` stamp at its
+head, or rework pending is not. The README's Ready for review table has every
+rule.
+
+## External workers
+
+A worker with `mode: external` is assigned `worker:<id>` by the cycle and is
+never launched by it. Its operator, on the worker's machine and account, runs
+`fleet claim <issue> <id>` (`--dry-run` first to see the plan) to cut the
+branch, push the claim and start the session there, and
+`fleet claim --resume <issue> <id>` after its PR fails review or gets a
+`REWORK:` line. Here that shows as `review-redispatch-failed` for the PR, and
+the progress check still runs. Tell the operator to resume, or settle a
+`no-progress` hold first. A claim refusal is printed on the operator's side,
+not in your report.
+
 Parked packages count as no movement. A fleet with nothing but parked work
 latches after `noMovementLimit` cycles, and the latch reason names them; that
 is the runtime handing the queue back to you, not a fault.
@@ -299,7 +369,7 @@ latch, and binding a worker id to an account for `external` workers
 
 It does not launch, signal or read another account's session. Workers with
 `mode: external` are labeled and observed only; those accounts run
-`fleet claim` (Phase B) or dispatch by hand. `mode: cloud` is a seam that
+`fleet claim` and `fleet claim --resume`. `mode: cloud` is a seam that
 reports "not implemented" until the cloud spike is done. It never edits an
 issue body or a `SCOPE.json`, never hand-sets a `cell:*` label, and never
 reads `HANDOFF.md` to decide anything.
