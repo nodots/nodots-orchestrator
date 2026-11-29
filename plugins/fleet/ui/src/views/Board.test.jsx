@@ -1,0 +1,150 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import Board from './Board.jsx';
+
+const TOKEN = 'b'.repeat(64);
+
+// Rows in the shape GET /api/fleets/:id/packages returns (src/ui/model.js).
+function pkg(over) {
+  return {
+    id: 'X', issue: 1, title: 'X', state: 'OPEN', status: 'cell:queued', worker: null,
+    phase: null, branch: null, dependsOn: [], problems: [], pr: null, stamp: null,
+    merged: false, session: false, deps: [], depsMerged: true, launchable: false,
+    ...over,
+  };
+}
+
+const packages = {
+  fleet: 'fleet',
+  fetchedAt: '2026-11-28T08:00:00.000Z',
+  edges: [],
+  packages: [
+    pkg({
+      id: 'P1.1', issue: 11, title: 'P1.1 Base schema', state: 'CLOSED', status: 'cell:merged', worker: 'a', merged: true,
+      pr: { repo: 'acme/api', number: 101, head: '1'.repeat(40), state: 'MERGED', isDraft: false, url: 'https://example.invalid/acme/api/pull/101' },
+      stamp: { suite: 'api-ci-412', sha: '1'.repeat(40), current: true },
+    }),
+    pkg({
+      id: 'P1.2', issue: 12, title: 'P1.2 API layer', status: 'cell:active', worker: 'a', session: true,
+      deps: [{ branch: 'feat/p1-1', id: 'P1.1', issue: 11, merged: true }],
+    }),
+    pkg({
+      id: 'P1.3', issue: 13, title: 'P1.3 Web client', status: 'cell:awaiting-review', worker: 'b',
+      pr: { repo: 'acme/web', number: 201, head: '2'.repeat(40), state: 'OPEN', isDraft: false, url: 'https://example.invalid/acme/web/pull/201' },
+      stamp: { suite: 'web-ci-9', sha: '0'.repeat(40), current: false },
+    }),
+    pkg({
+      id: 'P1.5', issue: 15, title: 'P1.5 Reports', status: 'cell:queued', worker: 'a', depsMerged: false,
+      deps: [{ branch: 'feat/p1-2', id: 'P1.2', issue: 12, merged: false }],
+    }),
+    pkg({ id: 'P1.7', issue: 17, title: 'P1.7 Dashboard', status: 'cell:queued', worker: null }),
+    pkg({
+      id: 'P1.8', issue: 18, title: 'P1.8 Release', status: 'cell:blocked', worker: null,
+      pr: { repo: 'acme/web', number: 202, head: '8'.repeat(40), state: 'OPEN', isDraft: true, url: 'javascript:alert(1)' },
+    }),
+    pkg({ id: 'P1.9', issue: 19, title: 'P1.9 Broken scope', status: 'cell:queued', worker: 'a', depsMerged: false, problems: ['SCOPE.json block is not JSON'] }),
+    pkg({ id: 'Z1', issue: 40, title: 'Z1 Unlabeled', status: null, worker: 'a' }),
+    pkg({ id: 'Z2', issue: 41, title: 'Z2 Odd label', status: 'cell:sideways', worker: 'a' }),
+  ],
+};
+
+const sessions = {
+  sessions: [],
+  dispatches: {
+    'P1.1': [{ n: 1, tier: 'default' }],
+    'P1.2': [{ n: 1, tier: 'default' }],
+    'P1.3': [{ n: 1, tier: 'default' }, { n: 2, tier: 'strongest' }],
+  },
+};
+
+let fetchMock;
+beforeEach(() => {
+  sessionStorage.setItem('fleet-ui.token', TOKEN);
+  fetchMock = vi.fn(async (path) => {
+    if (path === '/api/fleets/fleet/sessions') return new Response(JSON.stringify(sessions), { status: 200 });
+    return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+});
+
+const column = name => screen.getByRole('region', { name });
+const card = (col, id) => within(column(col)).getByRole('article', { name: id });
+
+test('the four columns, in order', () => {
+  render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
+  const names = screen.getAllByRole('region').map(r => r.getAttribute('aria-label'));
+  expect(names.slice(0, 4)).toEqual(['Queued', 'Active', 'Awaiting review', 'Merged']);
+});
+
+test('each package sits in the column of its cell label; blocked sits in active, marked', () => {
+  render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
+  const ids = col => within(column(col)).queryAllByRole('article').map(a => a.getAttribute('aria-label'));
+  expect(ids('Queued')).toEqual(['P1.5', 'P1.7', 'P1.9']);
+  expect(ids('Active')).toEqual(['P1.2', 'P1.8']);
+  expect(ids('Awaiting review')).toEqual(['P1.3']);
+  expect(ids('Merged')).toEqual(['P1.1']);
+  expect(within(card('Active', 'P1.8')).getByText('blocked')).toBeTruthy();
+  expect(within(card('Active', 'P1.2')).queryByText('blocked')).toBeNull();
+});
+
+test('a package with no column label is listed, never dropped', () => {
+  render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
+  const other = column('No column');
+  expect(within(other).getByRole('article', { name: 'Z1' }).textContent).toContain('no cell: label');
+  expect(within(other).getByRole('article', { name: 'Z2' }).textContent).toContain('cell:sideways');
+});
+
+test('a card shows id, issue, title, worker, PR and stamp', () => {
+  render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
+  const c = within(card('Merged', 'P1.1'));
+  expect(c.getByText('P1.1')).toBeTruthy();
+  expect(c.getByText('#11')).toBeTruthy();
+  expect(c.getByText('P1.1 Base schema')).toBeTruthy();
+  expect(c.getByText('worker a')).toBeTruthy();
+  const link = c.getByRole('link', { name: 'acme/api#101' });
+  expect(link.getAttribute('href')).toBe('https://example.invalid/acme/api/pull/101');
+  expect(c.getByText('stamp api-ci-412 @ 1111111 (current)')).toBeTruthy();
+
+  const r = within(card('Awaiting review', 'P1.3'));
+  expect(r.getByText('stamp web-ci-9 @ 0000000 (stale)')).toBeTruthy();
+  expect(within(card('Queued', 'P1.7')).getByText('no worker')).toBeTruthy();
+  expect(within(card('Active', 'P1.2')).getByText('no PR')).toBeTruthy();
+  expect(within(card('Active', 'P1.2')).getByText('no stamp')).toBeTruthy();
+});
+
+test('a PR url that is not http(s) is not a link', () => {
+  render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
+  const c = within(card('Active', 'P1.8'));
+  expect(c.queryByRole('link')).toBeNull();
+  expect(c.getByText('acme/web#202 (draft)')).toBeTruthy();
+});
+
+test('tier and attempt come from the newest dispatch', async () => {
+  render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
+  expect(await within(card('Awaiting review', 'P1.3')).findByText('attempt 2 · tier strongest')).toBeTruthy();
+  expect(within(card('Active', 'P1.2')).getByText('attempt 1 · tier default')).toBeTruthy();
+  expect(within(card('Queued', 'P1.7')).getByText('not dispatched')).toBeTruthy();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+test('a card says what it waits on', () => {
+  render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
+  expect(within(card('Queued', 'P1.5')).getByText('waits on P1.2')).toBeTruthy();
+  expect(within(card('Queued', 'P1.7')).getByText('waits on a worker: label')).toBeTruthy();
+  expect(within(card('Queued', 'P1.9')).getByText('waits on SCOPE.json: SCOPE.json block is not JSON')).toBeTruthy();
+  expect(within(card('Awaiting review', 'P1.3')).getByText('waits on review')).toBeTruthy();
+  expect(within(card('Active', 'P1.2')).queryByText(/^waits on/)).toBeNull();
+});
+
+test('a sessions read that fails is shown, and the cards still render', async () => {
+  fetchMock.mockImplementation(async () => new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 }));
+  render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
+  expect(await screen.findByText('session expired: open the URL fleet-ui printed')).toBeTruthy();
+  expect(card('Merged', 'P1.1')).toBeTruthy();
+  expect(within(card('Merged', 'P1.1')).getByText('attempt unknown')).toBeTruthy();
+});
