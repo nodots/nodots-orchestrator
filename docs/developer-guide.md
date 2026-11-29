@@ -164,8 +164,24 @@ plus `harness.test.sh` and `v4-gate.test.sh`.
 The coordinator runtime. One `fleet cycle --apply` is one pass:
 
 ```
-lock → sync-cells.sh --apply → promote → assign-cells.sh --apply → launch → reap → report → unlock
+lock → sync-cells.sh --apply → promote → assign-cells.sh --apply → reap → verify → review → rework → merge → ready → launch → report → unlock
 ```
+
+| Stage | Runs | Does |
+|---|---|---|
+| sync | always | derives `cell:*` labels (`sync-cells.sh`) |
+| provenance | with `coordinators` | holds a package whose `agent-ready`, `cell:*` or `worker:*` came from another account, or whose timeline cannot be read (`label-foreign-actor`, `label-actors-failed`) |
+| promote | always | `cell:queued` once every `dependsOn` branch merged |
+| assign | always | `worker:<id>` within the WIP cap (`assign-cells.sh`) |
+| reap | always | classifies finished sessions |
+| verify | a target with `verify` | one verifier run in flight per target |
+| review | with `reviewers` | one reviewer in flight per `cell:awaiting-reviewer` PR |
+| progress hold | before a review failure is re-dispatched | removes `agent-ready` and comments when the reworks stop converging (`no-progress`); a coordinator re-adding `agent-ready` resumes the package |
+| rework | always | a person's `REWORK:` marker sends the worker back |
+| merge | a target with `autoMerge` | merges into the integration branch |
+| ready | `readyForReview: true` | labels `ready-for-review` the open PRs a person is the next step on |
+| launch | always | local workers only; external workers start with `fleet claim` |
+| report | always | one comment on the epic; the no-movement streak |
 
 No daemon. A coordinator session runs cycles, on an interval with `/loop`, and
 reads each report; each launch starts a detached `claude -p` worker session.
@@ -197,12 +213,13 @@ coordinator session.
 | `reap [--apply] [--json]` | with `--apply`: state | classify finished sessions only |
 | `status [--json]` | nothing | local state, streak, latch, sessions |
 | `resume --reason <text>` | state | clear the stop latch; the reason is recorded |
-| `doctor` | nothing | binaries, plugin scripts, worker contract, hooks and workspace trust in each target, labels, epic |
+| `doctor` | nothing | binaries, plugin scripts, worker contract, hooks and workspace trust in each target, labels, epic, label provenance |
+| `claim [--resume] [--dry-run] [--interactive] <issue> <worker>` | without `--dry-run`: a worktree, the scope commit and a push (none with `--resume`), a session log | an external worker starts on its assigned package; `--resume` restarts its rework on a PR that failed review |
 
 All take `--config <file>`; otherwise `FLEET_CONFIG`, otherwise
 `./fleet.config.json`.
 
-Exit codes: `0` ok · `1` a label write failed · `64` usage · `69` missing
+Exit codes: `0` ok · `1` a label write failed, or a claim refused · `64` usage · `69` missing
 binary · `70` internal · `75` collection truncated · `78` latched · `79` another
 cycle holds the lock.
 
@@ -230,6 +247,8 @@ the config file's directory. Validation is in `src/config.js`.
 | `maxCycleMinutes` | 30 | stale-lock threshold |
 | `externalStartTimeoutMinutes` | 240 | how long an `external` worker has to start |
 | `ciMaxAgeDays` | 14 | a target with no default-branch CI run inside this window is not launched onto |
+| `coordinators` | absent (`[]`) | GitHub logins trusted to apply `agent-ready`, `cell:*` and `worker:*`; fleet's own login must be one; absent turns the provenance check off |
+| `readyForReview` | `false` | label `ready-for-review` the open PRs a person is the next step on |
 | `approvalEnforcement` | `off` | `off`, `branch-protection` or `ruleset`; see `plugins/fleet/README.md` §Approval enforcement |
 | `models` | `{ cheapest: haiku, default: null, strongest: opus }` | tier to model; `null` means the session default |
 | `bins` | `gh`, `git`, `claude` | overridden by `GH_BIN`, `GIT_BIN`, `CLAUDE_BIN` |
@@ -238,7 +257,7 @@ the config file's directory. Validation is in `src/config.js`.
 
 | File | Responsibility |
 |---|---|
-| `bin/fleet.js` | CLI parsing and the six commands |
+| `bin/fleet.js` | CLI parsing and the commands |
 | `src/config.js` | load, validate, defaults; `approvalPayload`, `approvalGate` |
 | `src/cycle.js` | the pass; `EXIT` codes |
 | `src/scripts.js` | runs `sync-cells.sh` and `assign-cells.sh` |
@@ -251,6 +270,10 @@ the config file's directory. Validation is in `src/config.js`.
 | `src/report.js` | report JSON, render, idempotent post |
 | `src/exec.js` | argv-array process execution, detached spawn |
 | `src/trust.js` | workspace-trust check for `doctor` |
+| `src/provenance.js` | who applied each coordinator label; flags an account not in `coordinators` |
+| `src/progress.js` | the progress hold: `decide()` over a PR's review verdicts, `check()` holds |
+| `src/ready.js` | pure `classify()`: which open PRs wait on a person |
+| `src/claim.js` | `fleet claim` and `fleet claim --resume` |
 
 Worker logs: `<stateDir>/logs/<issue>-<attempt>.log`, the
 `claude -p --output-format json` result.

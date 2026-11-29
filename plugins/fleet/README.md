@@ -5,12 +5,16 @@ pass:
 
 ```
 fleet cycle --apply
-  lock → sync-cells.sh --apply → promote → assign-cells.sh --apply → reap → verify → review → launch → report → unlock
+  lock → sync-cells.sh --apply → promote → assign-cells.sh --apply → reap → verify → review → rework → merge → ready → launch → report → unlock
 ```
 
 - **sync** derives every `cell:*` label from branches, PRs and `BLOCKER.md`
   (the plugin's script; fleet reads its state through `--emit-state`). It runs
   with `--epic <epic>`, so only the config's epic's packages are derived.
+- **provenance**, right after sync, only with `coordinators` set (see
+  [Coordinators](#coordinators)): a package whose `agent-ready`, `cell:*` or
+  `worker:*` label was applied by another account is held out of every later
+  step.
 - **promote** adds `cell:queued` to an `agent-ready` package once every
   `dependsOn` branch has a merged PR.
 - **assign** hands the epic's queued packages to worker ids as `worker:<id>`
@@ -113,6 +117,17 @@ fleet cycle --apply
   `cell:awaiting-reviewer` PR gets one reviewer in flight, read-only in a fresh
   worktree at its head. A pass posts `REVIEWED: <name> @ <sha>`; a fail
   comments the findings and re-dispatches the worker.
+- **progress hold**, before a review failure is re-dispatched (`src/progress.js`;
+  see [The progress hold](#the-progress-hold)): a package whose reworks stop
+  converging loses `agent-ready` and is held for a person instead of sent back.
+- **rework** sends a worker back on a person's `REWORK:` marker; see
+  [Rework requested by a person](#rework-requested-by-a-person).
+- **merge** runs only for a target with `autoMerge`; see
+  [The merge stage](#the-merge-stage).
+- **ready**, after merge and before launch, only with `readyForReview: true`
+  (`src/ready.js`; see [Ready for review](#ready-for-review)): each open PR
+  against a target's base ref gets the `ready-for-review` label when a person
+  is its next step, and loses it otherwise.
 - **report** posts one Movement / Exhaustion / Alarm comment on the epic, with
   a marker so a re-post is a no-op, and keeps the no-movement streak that
   latches the fleet after `noMovementLimit` cycles. For a config with a verify
@@ -166,6 +181,252 @@ node "$PLUGIN/bin/fleet.js" resume --reason "reviewed the last three reports; qu
 
 `skills/fleet/SKILL.md` tells a coordinator Claude session how to drive it and
 what each alarm asks for.
+
+## Configuration
+
+`fleet.config.example.json` lists every key; `docs/developer-guide.md` has the
+full table and `src/config.js` the validation. The keys below decide which
+accounts fleet trusts and which PRs it hands to a person:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `coordinators` | absent (`[]`) | GitHub logins trusted to apply `agent-ready`, `cell:*` and `worker:*`. A package carrying one of those labels from any other account is held (see [Coordinators](#coordinators)). Absent or `[]` turns the check off: fleet trusts those labels from any account, and `fleet doctor` warns. Logins compare case-insensitively; a login listed twice, an empty one or a non-array is a config error. Fleet's own `gh` login must be in the list. |
+| `readyForReview` | `false` | each cycle labels `ready-for-review` the open PRs a person is the next step on, and takes the label off the others (see [Ready for review](#ready-for-review)). Off, the stage does not run and no label is written. |
+
+## Coordinators
+
+With `coordinators` set, each cycle reads, right after the sync, the timeline
+of every open package of the epic that carries `agent-ready`, a `cell:*` or a
+`worker:*` label (`src/provenance.js`). The latest `labeled` event of each
+such label names the account that applied it. A label is flagged when that
+account is not in `coordinators`, when no `labeled` event for it exists, or
+when the account was deleted. A coordinator who removes the label and applies
+it again clears the flag, because the latest event is the one judged.
+
+A flagged package raises `label-foreign-actor`. A package whose timeline cannot
+be read raises `label-actors-failed`: provenance that cannot be read is not
+trusted. Either way the package is held: fleet does not promote, assign,
+launch, re-dispatch, review or merge it. It stays in the counts. A held
+`cell:active` package still takes a WIP slot; a held `cell:queued` one does
+not. A verifier run or a reviewer already in flight for it is set aside, and
+its result is judged once a coordinator's labels are back. A re-dispatch it was
+owed is kept and goes ahead then.
+
+Sync, assign and promote write those labels as fleet's own `gh` login, so the
+cycle reads that login (`gh api user`) once, before promote. A login it cannot
+read raises `login-failed` (exit 70). A login not in `coordinators` raises
+`config-invalid` (exit 64), and nothing after the sync runs.
+
+`fleet doctor` has a label provenance section. With `coordinators` unset it
+prints a `WARN` that fleet trusts those labels from any account. With it set:
+
+- a `FAIL` when fleet's `gh` login is not in `coordinators`, or cannot be read;
+- one `FAIL` per open issue in the host repo, the epic's or not, whose timeline
+  cannot be read, and one per flagged label, naming the label and who applied
+  it. An issue outside the epic is marked `(outside epic #<n>)`;
+- otherwise one passing `label provenance` line: `<n> issues, all from
+  coordinators`.
+
+With `readyForReview` on, doctor also checks that the `ready-for-review` label
+exists in the host repo.
+
+## The progress hold
+
+Before the cycle re-dispatches a worker whose PR failed review, it judges
+whether the reworks still converge (`src/progress.js`). It reads the verdicts
+the review stage wrote for that PR under `<stateDir>/review/`, one per head,
+oldest first, and applies the first rule that matches to the latest one
+against the one before it:
+
+| Rule | Decision | When |
+|---|---|---|
+| `passed` | continue | the latest review passed |
+| `needs-decision` | hold | a finding asks for a decision the package does not make (for example "the issue does not say", "design decision", "outside this lane") |
+| `repeat` | hold | a finding repeats one from the previous review: the same file name and at least half the significant words of the claim, line numbers ignored |
+| `first-review` | continue | only one review so far |
+| `not-converging` | hold | three reviews or more, and the latest has as many findings as the one two reviews earlier, or more |
+| `converging` | continue | fewer findings than the previous review |
+| `flat` | continue | as many findings as the previous review |
+
+A hold removes `agent-ready` from the package issue, then comments on it once
+per head: `Held by the progress check at <sha>`, the rule, the findings per
+review and up to five of the findings that triggered it. It raises
+`no-progress`, and the package is reported under **Held**. A dry run writes
+nothing; the alarm says `would remove agent-ready`.
+
+To resume a held package, settle the cause (re-cut the package, answer the
+question in the issue, or split it), then add `agent-ready` back. The hold
+comment for that head tells the next cycle a person has overruled the check,
+so the worker is re-dispatched. The check runs again once the PR has a new
+head.
+
+The check runs on a reviewer's failure, not on a person's `REWORK:` marker: a
+person's request is their decision. It runs for a local worker before the
+`maxEscalations` cap is applied. For an external worker, which has no session
+record on this machine, it runs when the review fails, so the package is held
+before its operator runs `fleet claim --resume`.
+
+## Ready for review
+
+With `readyForReview: true`, the ready stage (`src/ready.js`) lists each
+target's open PRs against its base ref and gives each the first state that
+matches:
+
+| PR | Ready | State |
+|---|---|---|
+| title starts `[WIP]` or `[BLOCKED]` | no | `marked [WIP]` / `marked [BLOCKED]` |
+| a live fleet worker on this machine has its head branch | no | `worker running` |
+| not `[READY]`, no CI checks | yes | `not a package PR (no CI checks)` |
+| CI not green (green is every check `SUCCESS`, `SKIPPED` or `NEUTRAL`) | no | `CI red` / `CI running` |
+| not `[READY]` | yes | `not a package PR` |
+| no `VERIFIED` stamp at the head | no | `no VERIFIED stamp at <sha>` |
+| a `REVIEWED` stamp at the head | yes | `reviewer passed` |
+| a review failed at the head, and the package is held | yes | `review failed at <sha>; package held, fleet will not send it back` |
+| a review failed at the head | no | `rework pending` |
+| a reviewer gave no valid verdict at the head (`invalid`, `timeout`, `wrote`) | yes | `no valid review at head (<kind>); fleet will not review again` |
+| otherwise | no | `reviewer not finished at head` |
+
+A package is held when this cycle held it (provenance, the progress check),
+it has no `agent-ready`, it has been re-dispatched `maxEscalations` times, or
+its session waits on a hold a person clears. A wait for a WIP slot, a failed
+launch or the latch is not a hold.
+
+The stage adds `ready-for-review` to a ready PR that lacks it and removes it
+from any other PR that has it. A dry run writes nothing and reports
+`would-add` or `would-remove`. `ready-for-review` is the reviewer's queue: the
+PRs on which fleet has nothing more to do. An external worker's session runs
+on another machine, so its PR can be labeled ready while that worker is still
+pushing; its stamps decide the state.
+
+A failed label write raises `ready-label-write-failed` and the cycle exits 1;
+the write is retried next cycle. A target whose PR list cannot be read raises
+`ready-list-failed`, and no label there changes that cycle.
+
+## External workers
+
+A worker with `"mode": "external"` in `workers` runs on another machine or
+account. The cycle assigns it packages with `worker:<id>` but never launches
+it. Its operator starts each package with `fleet claim`:
+
+```
+fleet claim  [--resume] [--dry-run] [--interactive] <issue> <worker>
+             an external worker starts on the package assigned to it;
+             --resume restarts its rework on a PR that failed review
+```
+
+The operator runs it on the worker's machine, under the worker's own `gh`
+login, with a `fleet.config.json` naming the same host `repo`, the `targets`
+with `localPath` pointing at that machine's clones, and `<worker>` as
+`external`. `--config <file>` works as for every command.
+
+```bash
+node "$PLUGIN/bin/fleet.js" claim --dry-run 253 c          # print the plan and the prompt; write nothing
+node "$PLUGIN/bin/fleet.js" claim 253 c                    # cut, push, start claude -p detached
+node "$PLUGIN/bin/fleet.js" claim --interactive 253 c      # same, with claude in this terminal
+node "$PLUGIN/bin/fleet.js" claim --resume 253 c           # rework after a failed review or a REWORK line
+```
+
+A claim takes the launch path: the launch preflight (CI, identity, standards,
+hooks, instruction leak, integration branch), a worktree under `worktreesDir`
+cut from the base ref, the issue's `SCOPE.json` committed as `<ID>: scope`
+under the clone's `user.name` and `user.email`, and a plain push, which is the
+claim. Then:
+
+- by default, `claude -p` with the launch's flags, detached in the worktree.
+  Its log is `<stateDir>/claims/<slug>-<timestamp>.log`; the output names the
+  pid and the log;
+- with `--interactive`, `claude` in this terminal with the prompt as its
+  argument. Fleet exits with the session's status.
+
+The session runs with `FLEET_WORKER_ID`, `FLEET_ISSUE` and `FLEET_PACKAGE` set.
+Fleet keeps no session record for it and writes no label or comment. The next
+sync reads the pushed branch as `cell:active`.
+
+`--dry-run` prints the issue, worktree, branch, base, identity, session mode
+(`headless` or `interactive`), the lane and the prompt. It pushes nothing,
+cuts no worktree and starts no session. An unknown option is refused (exit
+64) rather than ignored, so a mistyped `--dry-run` never starts a real claim.
+A non-numeric issue or a missing worker also exits 64.
+
+A refusal exits 1, prints `fleet claim: claim-<stage>: <reason>`, and changes
+nothing: every check runs before the worktree exists.
+
+| Stage | Refused when |
+|---|---|
+| `worker-unknown` | `<worker>` is not in `workers` |
+| `worker-not-external` | `<worker>` is `local` or `cloud`; fleet launches it with `fleet cycle` |
+| `issue-unreadable` | the issue cannot be read |
+| `issue-closed` | the issue is not open |
+| `not-agent-ready` | the issue is not labeled `agent-ready` |
+| `not-assigned` | the issue is not labeled `worker:<worker>` |
+| `provenance-unreadable` | with `coordinators` set, the timeline cannot be read |
+| `label-foreign` | with `coordinators` set, `agent-ready` or `worker:<worker>` was applied by an account that is not a coordinator |
+| `scope-invalid` | the issue's `SCOPE.json` is missing or invalid |
+| `target` | the package names a repo that is not in `targets` |
+| `ls-remote` | the clone's origin cannot be read |
+| `branch-held` | the package branch is already on origin: another worker holds it, or this one resumes with `--resume` |
+| `worktree-exists` | the package worktree exists; a claim never adopts one |
+
+A launch preflight refusal is printed with its launch name, for example
+`fleet claim: launch-identity-missing: ...` or
+`launch-standards-missing: ...`; the next step is the one for the same launch
+alarm in `skills/fleet/SKILL.md`. A failure after the worktree is cut (a push
+rejected in the race window, or an interactive `claude` that does not start,
+`claim-session`) is not a refusal: the message says what was left in place.
+
+### Resuming rework
+
+The cycle re-dispatches only local workers. When an external worker's PR
+fails review, the review stage comments the findings and raises
+`review-redispatch-failed` (no session record on this machine), and the
+progress check runs (see [The progress hold](#the-progress-hold)). A person's
+`REWORK: <who> @ <full head sha>` line raises the same alarm. The operator
+then runs `fleet claim --resume <issue> <worker>`.
+
+`--resume` makes the same worker, issue and label checks as a claim. Every
+other check reads only: it never fetches. It finds the package's open PR,
+checks that the clone's `origin/<branch>` and origin both point at the PR
+head, and takes the reason from the latest comment at that head: a failed
+review (`Review by <name> failed at <sha>.`, with its first finding) or a
+`REWORK:` line. It then runs the launch preflight, checks out the pushed
+branch at the PR head in the package worktree (creating it, or reusing a clean
+one already on the branch), and starts the session as a claim does. It pushes
+nothing; the worker pushes to update the PR. The prompt names the open PR,
+says to read `HANDOFF.md` first when the branch has one, and quotes the reason
+as one line of data, not instructions.
+
+| Stage | Refused when |
+|---|---|
+| `nothing-to-resume` | the package branch is not on origin; claim it with `fleet claim <issue> <worker>` |
+| `pulls-unreadable` | the target's PRs cannot be listed |
+| `no-pr` | no open PR has the package branch as its head |
+| `pr-ambiguous` | more than one does; close all but one |
+| `head-moved` | the PR head, origin's branch and the clone's `origin/<branch>` disagree; fetch and try again |
+| `comments-unreadable` | the PR's comments cannot be read |
+| `nothing-to-address` | no failed review and no `REWORK:` line at the head |
+| `scope-missing` | `origin/<branch>` has no `.agentic/cells/<branch>/SCOPE.json`, so it is not a branch a claim or launch cut |
+| `worktree-unreadable` | the package worktree exists but git cannot read it |
+| `worktree-other-branch` | the package worktree is on another branch; move it aside |
+| `worktree-dirty` | the package worktree has uncommitted changes; commit or discard them |
+| `worktree-ahead`, `branch-ahead` | the worktree or the local branch has commits origin lacks; push or reconcile them |
+
+`--resume --dry-run` adds the PR, its head and the reason to the plan.
+
+## Alarms added for coordinators, the progress hold and readiness
+
+Each makes the cycle an alarm, even beside movement, except where noted.
+
+| Code | Means | Next step |
+|---|---|---|
+| `label-foreign-actor` | a package's `agent-ready`, `cell:*` or `worker:*` was applied by an account not in `coordinators`, or by no known account; the package is held | Read the issue timeline. If the label is wrong, remove it. If it is right, a coordinator removes it and applies it again. If the account should be trusted, add it to `coordinators`. |
+| `label-actors-failed` | a package's timeline could not be read; the package is held | Fix the cause in the detail (auth, rate limit, network). The next cycle reads it again. |
+| `login-failed` | with `coordinators` set, `gh api user` failed; nothing after the sync ran (exit 70) | Fix `gh` auth for the account fleet runs as. |
+| `config-invalid` | fleet's `gh` login is not in `coordinators` (exit 64) | Add that login to `coordinators`, or run fleet as a coordinator account. |
+| `no-progress` | the progress check held a review-failed package; `agent-ready` removed and the hold commented on the issue | Read the hold comment and the reviews. Settle the cause in the package issue, then add `agent-ready` back. |
+| `progress-check-failed` | the package issue's comments could not be read, so the check could not tell whether a person overruled a hold; the package is not re-dispatched | Fix the cause in the detail; the next cycle checks again. |
+| `progress-write-failed` | removing `agent-ready` failed (not re-dispatched), or the hold comment failed after `agent-ready` was removed | For the label: fix the write; the next cycle tries again. For the comment: read the reviews yourself; adding `agent-ready` back runs the check again, and it comments then. |
+| `ready-label-write-failed` | adding or removing `ready-for-review` failed; the cycle exits 1. Not an alarm by itself beside movement. | Fix the write (auth, a missing label: `fleet doctor`). The next cycle retries. |
+| `ready-list-failed` | a target's open PRs could not be listed; no `ready-for-review` label changed there. Not an alarm by itself beside movement. | Fix the cause in the detail; the next cycle lists again. |
 
 ## Installing the worker files
 
@@ -517,7 +778,7 @@ Where a mechanism is unavailable:
 ## Layout
 
 ```
-bin/fleet.js        CLI: cycle, launch, reap, status, resume, doctor, daemon, standards init, install
+bin/fleet.js        CLI: cycle, launch, reap, status, resume, doctor, daemon, standards init, install, claim
 src/config.js       fleet.config.json, defaults, GH_BIN/GIT_BIN/CLAUDE_BIN seams
 src/exec.js         argv-array process execution, detached spawn, liveness
 src/scripts.js      runs sync-cells.sh and assign-cells.sh, parses their rows
@@ -533,6 +794,10 @@ src/store.js        atomic state file, cycle lock
 src/report.js       report JSON, rendering, idempotent post
 src/standards.js    drafts a target's .claude/standards.json from its clone
 src/install.js      a target's worker files against the base ref: install branch, doctor drift
+src/provenance.js   who applied each coordinator label; flags any account not in coordinators
+src/progress.js     the progress hold: whether a review-failed package's reworks still converge
+src/ready.js        pure classify(): which open PRs wait on a person (ready-for-review)
+src/claim.js        fleet claim and fleet claim --resume for an external worker
 src/cycle.js        the pass
 tests/*.test.sh     fixture tests (bash + node builtins; gh and claude stubbed, git real)
 ```
@@ -548,5 +813,6 @@ scripts, a stateful `gh` stub and a scripted `claude` stub. CI runs all of them.
 
 ## Not yet
 
-`mode: cloud` (workers on `claude --cloud`) and `fleet claim` for external
-accounts are Phase B; both are seams that report "not implemented" today.
+`mode: cloud` (workers on `claude --cloud`) is a seam that reports "not
+implemented" today. External accounts start their packages with
+[`fleet claim`](#external-workers).
