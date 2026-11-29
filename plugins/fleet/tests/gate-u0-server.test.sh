@@ -6,7 +6,9 @@
 #      server.address() show the listening socket on 127.0.0.1 only.
 #   2. /api/health, /api/fleets/:id/packages and /api/fleets/:id/alarms are 401
 #      without the token, 421 with Host: attacker.test, 200 with both right.
-#   3. /api/fleets/:id/packages is byte-equal to fixtures/uv0/packages.expected.json.
+#   3. /api/fleets/:id/packages is byte-equal to fixtures/uv0/packages.expected.json,
+#      with fetchedAt and the Node 22 " (line <n> column <n>)" suffix of a
+#      problems[] string normalized.
 #   4. With FLEET_UI_DIST at a `npm --prefix plugins/fleet/ui run build` output in
 #      a temp directory, GET / is 200 and HTML.
 #
@@ -107,6 +109,28 @@ node -e "const fs = require('fs'); fs.writeFileSync(process.argv[2], fs.readFile
   "$TMP/packages.raw" "$TMP/packages.json" "$FETCHED_RE"
 assert_eq "$(($(wc -c < "$TMP/packages.raw") - 24 + 12))" "$(wc -c < "$TMP/packages.json" | tr -d ' ')" "3: only the fetchedAt value is replaced (24 bytes for 12)"
 assert_not_contains "$(cat "$TMP/packages.json")" "$TMP" "3: the body holds no path of this run's temp directory"
+# A problems[] string carries the JSON.parse error text as thrown. Node 22 appends
+# " (line <n> column <n>)" to it and Node 20 does not, so that suffix is stripped
+# from problems[] strings, and only there; the expected file holds the text without
+# it. Each changed string is re-serialized and swapped in place, so every other byte
+# is still compared as served. Prints how many strings it changed.
+LINECOL_N=$(node -e "
+  const fs = require('fs');
+  const raw = fs.readFileSync(process.argv[1], 'utf8');
+  const re = / \(line [0-9]+ column [0-9]+\)$/;
+  let out = raw, n = 0;
+  for (const p of JSON.parse(raw).packages || []) for (const s of p.problems || []) {
+    if (!re.test(s)) continue;
+    const from = JSON.stringify(s), to = JSON.stringify(s.replace(re, ''));
+    if (!out.includes(from)) throw new Error('problems string not found in the body: ' + from);
+    out = out.replace(from, () => to); n++;
+  }
+  fs.writeFileSync(process.argv[1], out, 'utf8');
+  console.log(n);" "$TMP/packages.json" 2>&1)
+case "$LINECOL_N" in
+  0|1) _pass "3: the problems[] (line <n> column <n>) suffix is normalized ($LINECOL_N string)" ;;
+  *) _fail "3: the problems[] (line <n> column <n>) suffix is normalized" "expected 0 (Node 20) or 1 (Node 22) strings, got [$LINECOL_N]" ;;
+esac
 [ -n "${UV0_ACTUAL_OUT:-}" ] && cp "$TMP/packages.json" "$UV0_ACTUAL_OUT"
 if cmp -s "$EXPECTED" "$TMP/packages.json"; then
   _pass "3: /api/fleets/$ID/packages is byte-equal to fixtures/uv0/packages.expected.json"
