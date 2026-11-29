@@ -1,0 +1,48 @@
+{
+  "feature": "uv0-ui-server-gate",
+  "project": "nodots-orchestrator",
+  "branch": "test/uv0-ui-server-gate",
+  "allowedPaths": [
+    "plugins/fleet/tests/gate-u0-server.test.sh",
+    "plugins/fleet/tests/fixtures/uv0/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/cycle.js",
+    "plugins/fleet/src/launch.js",
+    "plugins/fleet/src/config.js",
+    "plugins/fleet/src/tracker.js",
+    "plugins/fleet/src/report.js",
+    "plugins/fleet/src/reap.js",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/tests/stubs/**",
+    "plugins/fleet/ui/package.json",
+    "plugins/fleet/ui/package-lock.json",
+    "plugins/fleet/ui/dist/**",
+    "plugins/fleet/ui/src/App.jsx",
+    "plugins/fleet/ui/src/views/index.js",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**",
+    "plugins/fleet/src/**",
+    "plugins/fleet/ui/**"
+  ],
+  "dependsOn": [
+    "feat/u0-1-ui-toolchain",
+    "feat/u0-2-ui-server",
+    "feat/u0-3-ui-read-api"
+  ],
+  "estimatedScope": "one gate test and its expected output",
+  "execution": {
+    "model": "strongest",
+    "pattern": "gate-verify",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}
