@@ -1,28 +1,21 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import CssBaseline from '@mui/material/CssBaseline';
-import Typography from '@mui/material/Typography';
-import { ThemeProvider, createTheme } from '@mui/material/styles';
-
-export const theme = createTheme();
-
-export function App() {
-  return (
-    <ThemeProvider theme={theme}>
-      <CssBaseline />
-      <Typography variant="h4" component="h1">
-        Fleet
-      </Typography>
-    </ThemeProvider>
-  );
-}
+// api.js moves the session token out of the address bar when it loads, before
+// anything renders.
+import './api.js';
+import { CacheProvider } from '@emotion/react';
+import App from './App.jsx';
+import { createStyleCache } from './styleCache.js';
 
 const container = document.getElementById('root');
 if (!container) {
   throw new Error('fleet ui: index.html has no #root element to mount into');
 }
+const styleCache = createStyleCache(document);
 createRoot(container).render(
   <StrictMode>
-    <App />
+    <CacheProvider value={styleCache}>
+      <App />
+    </CacheProvider>
   </StrictMode>,
 );
