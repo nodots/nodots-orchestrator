@@ -36,6 +36,25 @@
       "exitPath": "@ROOT@/state/logs/13-2.exit",
       "startedAt": "2026-11-20T08:00:00.000Z",
       "endedAt": "2026-11-20T12:30:00.000Z"
+    },
+    "20": {
+      "issue": 20,
+      "id": "P1.10",
+      "worker": "a",
+      "mode": "local",
+      "status": "closed",
+      "outcome": "exited",
+      "attempt": 1,
+      "tier": "default",
+      "branch": "feat/p1-10",
+      "worktree": "@ROOT@/worktrees/api-p1-10",
+      "sessionId": "00000000-0000-4000-8000-000000000020",
+      "pid": null,
+      "procStart": null,
+      "logPath": "@ROOT@/state/logs/20-1.log",
+      "exitPath": "@ROOT@/state/logs/20-1.exit",
+      "startedAt": "2026-11-26T08:00:00.000Z",
+      "endedAt": "2026-11-26T09:00:00.000Z"
     }
   },
   "dispatches": {

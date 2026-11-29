@@ -70,6 +70,27 @@
     "body": "**Part of** #1 · **Phase 3 · Release** · **Repo:** `acme/api`\n\n### Goal\nQueued for an owned worker with no session, but its SCOPE.json block is not JSON: its dependencies are unknown, so it is not launchable.\n\n### SCOPE.json\n```json\n{\"feature\": \"p1-9\", \"branch\": \"feat/p1-9\", \"dependsOn\": [\"feat/p1-1\"\n```\n"
   },
   {
+    "number": 20,
+    "title": "P1.10 Audit log",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:queued", "worker:a"],
+    "body": "**Part of** #1 · **Phase 3 · Release** · **Repo:** `acme/api`\n\n### Goal\nOpen, queued for owned worker a, no PR, its dependency merged, but it has a session in state.json: the session alone keeps it from being launchable.\n\n### SCOPE.json\n```json\n{\"feature\": \"p1-10\", \"branch\": \"feat/p1-10\", \"allowedPaths\": [\"src/audit/**\"], \"dependsOn\": [\"feat/p1-1\"], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 21,
+    "title": "P1.11 Export",
+    "state": "CLOSED",
+    "labels": ["agent-ready", "cell:queued", "worker:a"],
+    "body": "**Part of** #1 · **Phase 3 · Release** · **Repo:** `acme/api`\n\n### Goal\nQueued for owned worker a, no session, no PR, its dependency merged, but the issue is closed: being closed alone keeps it from being launchable.\n\n### SCOPE.json\n```json\n{\"feature\": \"p1-11\", \"branch\": \"feat/p1-11\", \"allowedPaths\": [\"src/export/**\"], \"dependsOn\": [\"feat/p1-1\"], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 22,
+    "title": "P1.12 Rate limits",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:blocked", "worker:b"],
+    "body": "**Part of** #1 · **Phase 3 · Release** · **Repo:** `acme/api`\n\n### Goal\nOpen, for owned worker b, no session, no PR, its dependency merged, but labeled cell:blocked, not cell:queued: the status alone keeps it from being launchable.\n\n### SCOPE.json\n```json\n{\"feature\": \"p1-12\", \"branch\": \"feat/p1-12\", \"allowedPaths\": [\"src/limits/**\"], \"dependsOn\": [\"feat/p1-1\"], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
     "number": 30,
     "title": "Q9.1 Another program",
     "state": "OPEN",
