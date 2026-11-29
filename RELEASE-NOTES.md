@@ -1,5 +1,47 @@
 # Release notes
 
+## agentic-work-packages 1.8.0, fleet 0.6.0 (2026-11-29)
+
+Program X, closed by its gate XV1 (#303), and program E Phase 0, closed by EV0 (#235). Platform support is unchanged: `fleet` runs on macOS and Linux only.
+
+### What is in this release
+
+Since agentic-work-packages 1.7.1 and fleet 0.5.2:
+
+- **Only a coordinator labels packages (program X, Phase 0).**
+  - `require-coordinator.js` (`PreToolUse`, `Bash`) is a new default hook. In a session with `FLEET_WORKER_ID` set, it refuses a command that files an issue, writes `agent-ready`, `cell:*` or `worker:*`, or edits an issue body or title (#256, #261).
+  - `coordinators` in the fleet config lists the GitHub logins trusted to apply those labels. Each cycle reads the timeline of every labeled package; a label from any other account raises `label-foreign-actor` and holds the package. A timeline that cannot be read raises `label-actors-failed` and holds it too (#255, #262, #269). Fleet's own `gh` login must be in the list.
+  - `fleet doctor` lists the packages a non-coordinator account labeled (#263).
+  - A verdict with prose around its JSON is parsed, and a finding at line 0 is accepted (#257).
+- **External-worker tooling (program X, Phase 1).**
+  - `fleet claim <issue> <worker>` starts an external worker on the package assigned to it, on its own machine and `gh` login (#298). `fleet claim --resume` restarts its rework on a PR that failed review (#299).
+  - The progress hold: before a review-failed package is re-dispatched, the cycle judges whether its reworks still converge. A package that stops converging loses `agent-ready`, gets a hold comment and raises `no-progress` (#296).
+  - `readyForReview: true` labels the open PRs a person is the next step on `ready-for-review`, and takes the label off the others (#300).
+  - `require-fleet-worker.js` (`PreToolUse`, `Edit|Write`) is an opt-in hook. In a session without `FLEET_WORKER_ID`, it refuses a write of a `SCOPE.json` lane file and any write on a branch that has a lane (#295).
+  - The fleet README, skill and developer guide cover coordinators, claim, resume, the progress hold and ready-for-review (#302).
+- **Worker files (program H).** `fleet install --target <owner/repo>` writes a target's hook copies, worker contract and hook registrations on a branch, and `fleet doctor` reports drift (#230). It copies every hook the settings snippet registers (#267).
+- **Standards enforced in CI (program E, Phase 0).**
+  - A plugin declared in `.claude/standards.json` must be enabled in the tracked `.claude/settings.json` (#231).
+  - `run-checks.js` runs the base branch's manifest checks against the head (#227).
+  - `standards-checks.yml`, `run-checks.js` and `check-standards.js` are committed into each repo and run on every PR. On a PR, the base branch's runner and validator judge it (#233). The workflow does not leak `BASE_REF` into the checks (#237).
+
+### Upgrade notes
+
+- **Installed hook copies** in a target repository need `require-coordinator.js` and its `PreToolUse` `Bash` registration. Run `fleet install --target <owner/repo> --apply`, or copy it from the plugin's `hooks/` and merge `assets/settings-snippet.json`.
+- **`coordinators` and `readyForReview` are opt-in.** A config without them behaves as in 0.5.2, and `fleet doctor` prints a `WARN` that labels are trusted from any account.
+- **With `coordinators` set**, include fleet's own `gh` login, or the cycle stops with `config-invalid` (exit 64).
+- **With `readyForReview` on**, create the `ready-for-review` label in the host repo; `fleet doctor` checks it.
+- **External workers** run `fleet claim` with a config naming the same host `repo` and the worker as `"mode": "external"`.
+- **The standards workflow** is opt-in per repo: commit the three files from `assets/` byte-identical.
+
+### Known issues
+
+- **The stamp check does not re-run when the stamp comment is posted** (#232). Re-run it with `gh run rerun`.
+- **Fleet does not re-dispatch a PR whose CI is red after a passing review**, and a closed PR or session blocks a relaunch (#265).
+- **`bash scripts/test.sh` ends `FAILED` on macOS** (`check-secrets`, `gate-h-hardening`, `v0-gate`): the gitleaks pin is `linux_x64` (#226).
+- **`fleet-ui` is in progress** (program U, #270). `bin/fleet-ui.js` and its read API are in the tree; the views are not, so it is not for use yet.
+- **Windows hosts** for `fleet` (#148).
+
 ## fleet 0.5.2 (2026-11-19)
 
 agentic-work-packages is unchanged at 1.7.1.
