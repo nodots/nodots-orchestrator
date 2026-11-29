@@ -32,6 +32,23 @@ Sources read for every statement: `src/claim.js`, `src/provenance.js`,
 `src/config.js:44-47,189-213`, `bin/fleet.js:132-161,318-342`,
 `tests/claim.test.sh`, `hooks/require-fleet-worker.js` header, `fleet --help`.
 
+## Rework after the coordinator review at 19988f2
+
+All four findings are fixed in `plugins/fleet/README.md`:
+
+- Important: the `flat` row now reads "as many findings as the previous
+  review, or more (short of `not-converging`)". `src/progress.js:72-73` makes
+  `flat` the fall-through after `converging`.
+- `claim-session` is no longer called "not a refusal". `src/claim.js:116` calls
+  `refuse('session')`, and `bin/fleet.js:148` prints `claim-<stage>` and
+  exits 1. A push rejected after the cut comes back from `prepareWorktree`
+  with its launch stage.
+- The `--resume` table gains `worktree` (`claim.js:239`) and
+  `scope-missing` (after checkout) (`claim.js:240`). In both, the worktree is
+  kept.
+- The preflight list adds the lane's base (`scope-base-mismatch`) and trust,
+  in `launch.js:527-531` order.
+
 ## Notes
 
 - The issue's line refs (`developer-guide.md:167`, `:244`) are the cycle line

@@ -246,7 +246,7 @@ against the one before it:
 | `first-review` | continue | only one review so far |
 | `not-converging` | hold | three reviews or more, and the latest has as many findings as the one two reviews earlier, or more |
 | `converging` | continue | fewer findings than the previous review |
-| `flat` | continue | as many findings as the previous review |
+| `flat` | continue | as many findings as the previous review, or more (short of `not-converging`) |
 
 A hold removes `agent-ready` from the package issue, then comments on it once
 per head: `Held by the progress check at <sha>`, the rule, the findings per
@@ -326,8 +326,8 @@ node "$PLUGIN/bin/fleet.js" claim --interactive 253 c      # same, with claude i
 node "$PLUGIN/bin/fleet.js" claim --resume 253 c           # rework after a failed review or a REWORK line
 ```
 
-A claim takes the launch path: the launch preflight (CI, identity, standards,
-hooks, instruction leak, integration branch), a worktree under `worktreesDir`
+A claim takes the launch path: the launch preflight (the lane's base, trust,
+identity, CI, integration branch, standards, hooks, instruction leak), a worktree under `worktreesDir`
 cut from the base ref, the issue's `SCOPE.json` committed as `<ID>: scope`
 under the clone's `user.name` and `user.email`, and a plain push, which is the
 claim. Then:
@@ -370,9 +370,11 @@ nothing: every check runs before the worktree exists.
 A launch preflight refusal is printed with its launch name, for example
 `fleet claim: launch-identity-missing: ...` or
 `launch-standards-missing: ...`; the next step is the one for the same launch
-alarm in `skills/fleet/SKILL.md`. A failure after the worktree is cut (a push
-rejected in the race window, or an interactive `claude` that does not start,
-`claim-session`) is not a refusal: the message says what was left in place.
+alarm in `skills/fleet/SKILL.md`. A failure after the worktree is cut also
+exits 1, but it does change something, and the message says what was left in
+place: a push rejected in the race window is printed with its launch name,
+and an interactive `claude` that does not start is refused as
+`fleet claim: claim-session: ...`.
 
 ### Resuming rework
 
@@ -409,6 +411,8 @@ as one line of data, not instructions.
 | `worktree-other-branch` | the package worktree is on another branch; move it aside |
 | `worktree-dirty` | the package worktree has uncommitted changes; commit or discard them |
 | `worktree-ahead`, `branch-ahead` | the worktree or the local branch has commits origin lacks; push or reconcile them |
+| `worktree` | after checkout, the worktree is not at the PR head; the worktree is kept and no session starts |
+| `scope-missing` (after checkout) | the checked-out worktree has no `.agentic/cells/<branch>/SCOPE.json`; the worktree is kept and no session starts |
 
 `--resume --dry-run` adds the PR, its head and the reason to the plan.
 
