@@ -157,6 +157,10 @@ test('selecting a package lists its unmerged dependencies as "Blocked by"', asyn
   // P1.2's one dependency, P1.1, is merged: nothing blocks it.
   await graph.getByRole('button', { name: 'P1.2', exact: true }).click();
   await expect(page.getByRole('complementary', { name: 'P1.2' })).toContainText('Blocked by: nothing');
+
+  // P1.9's SCOPE.json cannot be read: what blocks it is unknown.
+  await graph.getByRole('button', { name: 'P1.9', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: 'P1.9' })).toContainText('Blocked by: unknown');
   expect(errors).toEqual([]);
 });
 

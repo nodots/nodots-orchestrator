@@ -115,6 +115,23 @@ export function lit(g, id) {
   return new Set([id, ...g.upstreamOf(id), ...g.downstreamOf(id)]);
 }
 
+// litEdges(g, id) -> the set of edges, as `${from}\n${to}`, on a chain through
+// id: both ends upstream of id or id itself, or both downstream or id itself.
+// An edge from upstream straight to downstream skips id and is not lit. null
+// for no hover.
+export function litEdges(g, id) {
+  if (id === null || id === undefined) return null;
+  const up = g.upstreamOf(id);
+  const down = g.downstreamOf(id);
+  const out = new Set();
+  for (const e of g.edges) {
+    if ((up.has(e.from) && (e.to === id || up.has(e.to))) || (down.has(e.to) && (e.from === id || down.has(e.from)))) {
+      out.add(`${e.from}\n${e.to}`);
+    }
+  }
+  return out;
+}
+
 export const NODE_W = 150;
 export const NODE_H = 46;
 const COL_GAP = 64;

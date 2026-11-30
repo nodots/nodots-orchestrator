@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
-import { buildGraph, criticalPath, layout, lit } from '../src/components/graph/graph.js';
+import { buildGraph, criticalPath, layout, lit, litEdges } from '../src/components/graph/graph.js';
 
 const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'tests', 'fixtures', 'ui');
 const read = rel => JSON.parse(readFileSync(join(fixtureDir, rel), 'utf8'));
@@ -110,6 +110,16 @@ test('hovering lights the package, everything upstream and everything downstream
   const g = buildGraph(packages, edges);
   expect([...lit(g, 'P1.5')].sort()).toEqual(['P1.1', 'P1.2', 'P1.5', 'P1.7', 'P1.8']);
   expect(lit(g, null)).toBeNull();
+});
+
+test('a hover lights the edges on a chain through the package, not one that skips it', () => {
+  // A -> X -> B, and A -> B straight: hovering X lights A -> X and X -> B only.
+  const g = buildGraph([row('A'), row('X'), row('B'), row('Y')], [
+    { from: 'A', to: 'X' }, { from: 'X', to: 'B' }, { from: 'A', to: 'B' }, { from: 'A', to: 'Y' },
+  ]);
+  expect([...litEdges(g, 'X')].sort()).toEqual(['A\nX', 'X\nB']);
+  expect([...litEdges(g, 'B')].sort()).toEqual(['A\nB', 'A\nX', 'X\nB']);
+  expect(litEdges(g, null)).toBeNull();
 });
 
 test('layout: x by depth, one band per phase in first-seen order, no two boxes overlap', () => {

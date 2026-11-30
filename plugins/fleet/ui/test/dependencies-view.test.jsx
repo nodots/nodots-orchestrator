@@ -101,6 +101,30 @@ test('a package whose SCOPE.json cannot be read says its dependencies are unknow
   fireEvent.keyDown(node('E'), { key: 'Enter' });
   const panel = within(screen.getByRole('complementary', { name: 'E' }));
   expect(panel.getByText('Dependencies unknown: SCOPE.json block is not valid JSON')).toBeTruthy();
+  expect(panel.getByText('Blocked by: unknown')).toBeTruthy();
+  expect(panel.queryByText('Blocked by: nothing')).toBeNull();
+});
+
+test('a second click on the selected package clears the selection', () => {
+  view();
+  fireEvent.click(node('B'));
+  expect(node('B').getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(node('B'));
+  expect(node('B').getAttribute('aria-pressed')).toBe('false');
+  expect(screen.queryByRole('complementary', { name: 'B' })).toBeNull();
+});
+
+test('a hover over C does not light A -> D, which skips C', () => {
+  view();
+  fireEvent.mouseEnter(node('C'));
+  expect(edge('A', 'C').getAttribute('data-lit')).toBe('true');
+  expect(edge('C', 'D').getAttribute('data-lit')).toBe('true');
+  expect(edge('A', 'D').getAttribute('data-lit')).toBe('false');
+});
+
+test('a fleet with no packages says so', () => {
+  render(<Dependencies fleet={{ id: 'fleet' }} packages={{ ...packages, packages: [], edges: [] }} />);
+  expect(screen.getByText('Critical path: none, the fleet has no packages')).toBeTruthy();
 });
 
 test('the launchable package is marked as the next to dispatch', () => {

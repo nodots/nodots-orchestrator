@@ -7,7 +7,8 @@ import { edgePath } from './graph.js';
 //
 // An edge is solid when its dependency is merged, dashed otherwise. The
 // critical path is red. A hover lights the hovered package, everything upstream
-// and everything downstream, and dims the rest.
+// and everything downstream, and dims the rest. A click selects a package, and
+// a second click on it clears the selection.
 
 const flag = (set, id) => (set ? String(set.has(id)) : undefined);
 
@@ -15,7 +16,7 @@ function short(text, n) {
   return text.length > n ? `${text.slice(0, n - 1)}…` : text;
 }
 
-export default function DependencyGraph({ graph, box, critical, lit, selected, onHover, onSelect }) {
+export default function DependencyGraph({ graph, box, critical, lit, litEdges, selected, onHover, onSelect }) {
   const theme = useTheme();
   const red = theme.palette.error.main;
   const onCritical = new Set(critical);
@@ -49,7 +50,7 @@ export default function DependencyGraph({ graph, box, critical, lit, selected, o
       {graph.edges.map(e => {
         const isCritical = criticalEdge.has(`${e.from}\n${e.to}`);
         const merged = graph.byId.get(e.from).merged;
-        const edgeLit = lit ? lit.has(e.from) && lit.has(e.to) : null;
+        const edgeLit = litEdges ? litEdges.has(`${e.from}\n${e.to}`) : null;
         return (
           <path
             key={`${e.from}->${e.to}`}

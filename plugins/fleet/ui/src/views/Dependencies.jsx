@@ -5,7 +5,7 @@ import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import DependencyGraph from '../components/graph/DependencyGraph.jsx';
 import SidePanel from '../components/graph/SidePanel.jsx';
-import { buildGraph, criticalPath, layout, lit } from '../components/graph/graph.js';
+import { buildGraph, criticalPath, layout, lit, litEdges } from '../components/graph/graph.js';
 
 // The Dependencies view: what blocks what, from the packages and edges of GET
 // /api/fleets/:id/packages. Packages are laid out by depth in phase bands; the
@@ -19,6 +19,12 @@ function model(packages) {
   } catch (error) {
     return { error };
   }
+}
+
+function criticalText(m) {
+  if (m.critical.length) return `Critical path: ${m.critical.join(' → ')}`;
+  if (m.graph.packages.length === 0) return 'Critical path: none, the fleet has no packages';
+  return 'Critical path: none, every package is merged';
 }
 
 export default function Dependencies({ packages }) {
@@ -39,7 +45,7 @@ export default function Dependencies({ packages }) {
     <Box>
       <Typography variant="h5" component="h2" sx={{ mb: 1 }}>Dependencies</Typography>
       <Typography variant="body2" sx={{ mb: 0.5 }} color={m.critical.length ? 'error.main' : 'text.secondary'}>
-        {m.critical.length ? `Critical path: ${m.critical.join(' → ')}` : 'Critical path: none, every package is merged'}
+        {criticalText(m)}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
         Solid edge: the dependency is merged. Dashed: it is not. Red: the critical path. Green box: launchable.
@@ -51,9 +57,10 @@ export default function Dependencies({ packages }) {
             box={m.box}
             critical={m.critical}
             lit={lit(m.graph, hovered)}
+            litEdges={litEdges(m.graph, hovered)}
             selected={selected}
             onHover={setHovered}
-            onSelect={setSelected}
+            onSelect={id => setSelected(s => (s === id ? null : id))}
           />
         </Box>
         <Paper variant="outlined" sx={{ p: 2, width: 280, flexShrink: 0 }}>
