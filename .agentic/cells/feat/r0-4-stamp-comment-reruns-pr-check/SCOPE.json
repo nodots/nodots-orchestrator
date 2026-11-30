@@ -1,0 +1,30 @@
+{
+  "feature": "r0-4-stamp-comment-reruns-pr-check",
+  "project": "nodots-orchestrator",
+  "branch": "feat/r0-4-stamp-comment-reruns-pr-check",
+  "allowedPaths": [
+    ".github/workflows/stamp-check.yml",
+    "scripts/stamp-rerun.js",
+    "scripts/tests/stamp-rerun.test.sh"
+  ],
+  "forbiddenPaths": [
+    ".github/workflows/ci.yml",
+    ".github/workflows/evals.yml",
+    "scripts/check-stamp.js",
+    "scripts/test.sh",
+    "scripts/tests/check-stamp.test.sh",
+    "plugins/**",
+    ".claude/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    "docs/**"
+  ],
+  "dependsOn": [],
+  "estimatedScope": "one small selector script and its test, one new job in stamp-check.yml",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+review",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}

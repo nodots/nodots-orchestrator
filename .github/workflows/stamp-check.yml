@@ -14,8 +14,9 @@ permissions:
 jobs:
   stamp:
     name: READY PRs carry a current VERIFIED stamp
-    # issue_comment fires for issues too; only PR comments matter.
-    if: github.event_name == 'pull_request' || github.event.issue.pull_request
+    # A comment-triggered run lands on the default branch, not the PR head, so
+    # it means nothing for the PR. rerun-on-comment re-runs this job instead.
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -57,3 +58,69 @@ jobs:
 
       - name: Check the stamp
         run: node scripts/check-stamp.js "$RUNNER_TEMP/pr.json"
+
+  rerun-on-comment:
+    name: Re-run the PR's stamp check on a comment
+    # issue_comment fires for issues too; only PR comments matter. The re-run
+    # repeats the PR's pull_request run, which reads the comments again and
+    # reports on the PR head under the stamp job's name.
+    if: github.event_name == 'issue_comment' && github.event.issue.pull_request
+    # One at a time per PR, so two close comments do not re-run the same run twice.
+    concurrency:
+      group: stamp-rerun-${{ github.event.issue.number }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+    steps:
+      # The default branch's copy of the selector; no code from the PR runs here.
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Re-run the stamp check on the PR head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          HEAD_SHA=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
+          pick() {
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow "Stamp check" \
+              --event pull_request --commit "$HEAD_SHA" --limit 100 \
+              --json databaseId,event,headSha,status,conclusion,createdAt > "$RUNNER_TEMP/runs.json" || return 1
+            node scripts/stamp-rerun.js "$RUNNER_TEMP/runs.json" "$HEAD_SHA"
+          }
+          PICK=$(pick)
+          echo "stamp-rerun: PR #$PR_NUMBER head $HEAD_SHA: $PICK"
+          case "$PICK" in
+            none)
+              echo "stamp-rerun: PR #$PR_NUMBER has no pull_request Stamp check run on head $HEAD_SHA" >&2
+              exit 1 ;;
+            "wait "*)
+              # Poll every 30 s, for at most 15 minutes. Follow the newest run on
+              # the head: a newer one can start while this one is waited on.
+              for _ in $(seq 30); do
+                sleep 30
+                PICK=$(pick)
+                case "$PICK" in "wait "*) ;; *) break ;; esac
+              done
+              case "$PICK" in
+                "rerun "*) ;;
+                "wait "*)
+                  echo "stamp-rerun: run ${PICK#wait } did not complete within 15 minutes" >&2
+                  exit 1 ;;
+                *)
+                  echo "stamp-rerun: PR #$PR_NUMBER head $HEAD_SHA: run waited on is gone ($PICK)" >&2
+                  exit 1 ;;
+              esac ;;
+            "rerun "*) ;;
+            *)
+              echo "stamp-rerun: unexpected selector output: $PICK" >&2
+              exit 1 ;;
+          esac
+          RUN_ID=${PICK#rerun }
+          gh run rerun "$RUN_ID" --repo "$GITHUB_REPOSITORY"
+          echo "stamp-rerun: re-ran $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
