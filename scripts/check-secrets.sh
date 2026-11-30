@@ -6,11 +6,21 @@
 # request with the PR's base and head. scripts/check-credentials.sh stays the
 # fast local check; it reads only the files changed in the working tree.
 #
-# Pinned: gitleaks 8.30.1, archive gitleaks_8.30.1_linux_x64.tar.gz. The SHA-256
-# below is the one in the release asset gitleaks_8.30.1_checksums.txt, read at
-# the source by the coordinator on 2026-11-16 (decision H0.1-net on #182). A
-# mismatch is a hard failure and nothing in the archive runs. To move the pin,
-# change the version and the checksum together, both read from the release.
+# Pinned: gitleaks 8.30.1, one archive per supported platform, keyed by
+# `uname -s`-`uname -m`:
+#   Linux-x86_64   gitleaks_8.30.1_linux_x64.tar.gz
+#   Darwin-arm64   gitleaks_8.30.1_darwin_arm64.tar.gz
+#   Darwin-x86_64  gitleaks_8.30.1_darwin_x64.tar.gz
+# Each SHA-256 in pin_for below is the one in the release asset
+# gitleaks_8.30.1_checksums.txt, read at the source by the coordinator: the
+# Linux one on 2026-11-16 (decision H0.1-net on #182), the two Darwin ones on
+# 2026-11-17 (#226). Any other host fails. A mismatch is a hard failure and
+# nothing in the archive runs, so an archive for another platform is never
+# scanned with. To move a pin, change the version and every checksum together,
+# all read from the release.
+#
+# The checksum is computed with sha256sum, or with `shasum -a 256` where
+# sha256sum is absent (stock macOS). A host with neither fails.
 #
 # What gitleaks does not catch: a secret with no rule in .gitleaks.toml or the
 # gitleaks defaults, including a password or key with no known prefix and too
@@ -21,22 +31,58 @@
 # Output names each finding's commit, file and rule, never the secret. Exits 1
 # on any finding and on any failure to scan.
 #
+# `bash scripts/check-secrets.sh --pin` prints "<archive> <sha256>" for this
+# host and exits, so the tests download the archive this script will accept.
+#
 # GITLEAKS_ARCHIVE  a local copy of the archive to use instead of downloading.
-#                   The SHA-256 check applies to it the same way. A path that
-#                   does not exist fails; it does not fall back to a download.
+#                   It is checked against this host's SHA-256 the same way. A
+#                   path that does not exist fails; it does not fall back to a
+#                   download.
 # REPO_ROOT         the repository to scan (default: the current directory).
 set -uo pipefail
 
 PINNED_VERSION=8.30.1
-PINNED_ARCHIVE="gitleaks_${PINNED_VERSION}_linux_x64.tar.gz"
-PINNED_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+SUPPORTED="Linux-x86_64, Darwin-arm64, Darwin-x86_64"
+
+# pin_for <uname -s>-<uname -m> — prints "<archive> <sha256>"; returns 1 for any other host.
+pin_for() {
+  case "$1" in
+    Linux-x86_64)  echo "gitleaks_${PINNED_VERSION}_linux_x64.tar.gz 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb" ;;
+    Darwin-arm64)  echo "gitleaks_${PINNED_VERSION}_darwin_arm64.tar.gz b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5" ;;
+    Darwin-x86_64) echo "gitleaks_${PINNED_VERSION}_darwin_x64.tar.gz dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709" ;;
+    *) return 1 ;;
+  esac
+}
+
+HOST="$(uname -s)-$(uname -m)"
+if ! pin=$(pin_for "$HOST"); then
+  echo "FAIL  No gitleaks archive is pinned for this host, $HOST. Supported: $SUPPORTED."
+  exit 1
+fi
+PINNED_ARCHIVE=${pin% *}
+PINNED_SHA256=${pin#* }
 URL="https://github.com/gitleaks/gitleaks/releases/download/v$PINNED_VERSION/$PINNED_ARCHIVE"
+
+if [ "$#" -eq 1 ] && [ "$1" = "--pin" ]; then
+  echo "$pin"
+  exit 0
+fi
 
 SELF_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 CONFIG="$SELF_DIR/../.gitleaks.toml"
 
 if [ $# -ne 2 ]; then
   echo "usage: bash scripts/check-secrets.sh <base> <head>" >&2
+  echo "       bash scripts/check-secrets.sh --pin" >&2
+  exit 1
+fi
+
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256() { sha256sum "$1"; }
+elif command -v shasum >/dev/null 2>&1; then
+  sha256() { shasum -a 256 "$1"; }
+else
+  echo "FAIL  Neither sha256sum nor shasum is on PATH; cannot check the gitleaks archive."
   exit 1
 fi
 base_ref=$1
@@ -64,10 +110,6 @@ if [ -n "${GITLEAKS_ARCHIVE:-}" ]; then
   fi
   archive=$GITLEAKS_ARCHIVE
 else
-  if [ "$(uname -s)-$(uname -m)" != "Linux-x86_64" ]; then
-    echo "FAIL  The pinned archive is $PINNED_ARCHIVE; this host is $(uname -s)-$(uname -m). Set GITLEAKS_ARCHIVE."
-    exit 1
-  fi
   archive="$TMP/$PINNED_ARCHIVE"
   if ! curl -fsSL --max-time 120 -o "$archive" "$URL"; then
     echo "FAIL  Could not download $URL."
@@ -75,7 +117,7 @@ else
   fi
 fi
 
-actual=$(sha256sum "$archive" | cut -d' ' -f1)
+actual=$(sha256 "$archive" | cut -d' ' -f1)
 if [ "$actual" != "$PINNED_SHA256" ]; then
   echo "FAIL  SHA-256 mismatch for $archive: expected $PINNED_SHA256, got $actual. Not scanning."
   exit 1

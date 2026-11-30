@@ -52,18 +52,23 @@ repo() {
 
 # --- 1. Secret ---------------------------------------------------------------
 PINNED_VERSION=8.30.1
-URL="https://github.com/gitleaks/gitleaks/releases/download/v$PINNED_VERSION/gitleaks_${PINNED_VERSION}_linux_x64.tar.gz"
+# The host's archive, from the script's own pin table.
+PIN=$(bash "$SECRETS" --pin 2>&1); RC=$?
+assert_eq "0" "$RC" "1: check-secrets.sh pins an archive for this host ($PIN)"
+HOST_ARCHIVE=${PIN%% *}
+URL="https://github.com/gitleaks/gitleaks/releases/download/v$PINNED_VERSION/$HOST_ARCHIVE"
 ARCHIVE=""
 if [ -n "${GITLEAKS_ARCHIVE:-}" ] && [ -f "$GITLEAKS_ARCHIVE" ]; then
   ARCHIVE="$GITLEAKS_ARCHIVE"
-elif curl -fsSL --max-time 60 -o "$TMP/gitleaks.tar.gz" "$URL" 2>/dev/null; then
+elif [ "$RC" -eq 0 ] && curl -fsSL --max-time 60 -o "$TMP/gitleaks.tar.gz" "$URL" 2>/dev/null; then
   ARCHIVE="$TMP/gitleaks.tar.gz"
 fi
 assert_nonempty "$ARCHIVE" "1: the gitleaks $PINNED_VERSION archive is at hand (GITLEAKS_ARCHIVE, or a download)"
 
 if [ -n "$ARCHIVE" ]; then
   # A GitHub token shape, joined at runtime from a hash.
-  FAKE_PAT="gh""p_$(printf 'hv gate fixture' | sha256sum | cut -c1-36)"
+  if command -v sha256sum >/dev/null; then SUM="sha256sum"; else SUM="shasum -a 256"; fi
+  FAKE_PAT="gh""p_$(printf 'hv gate fixture' | $SUM | cut -c1-36)"
   S="$TMP/secret"
   repo "$S"
   echo "TOKEN=$FAKE_PAT" > "$S/deploy.env"
