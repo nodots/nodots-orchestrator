@@ -17,6 +17,7 @@ const { run, isAlive } = require('../../exec');
 
 const TAIL_LINES = 200;
 const CHUNK = 64 * 1024;
+const MAX_BYTES = 1024 * 1024;
 const LIVE = ['launching', 'running', 'parked'];
 
 // The worker's session: one that is live or parked first, else the newest started.
@@ -28,7 +29,8 @@ function sessionOf(state, worker) {
 }
 
 // The last n lines of a file, read from its end in chunks, so a long log is not
-// read whole. { exists: false, lines: null } when the file is absent.
+// read whole; at most MAX_BYTES of it, so a log of a few very long lines is
+// cut too. { exists: false, lines: null } when the file is absent.
 function tail(file, n = TAIL_LINES) {
   let fd;
   try { fd = fs.openSync(file, 'r'); }
@@ -36,17 +38,19 @@ function tail(file, n = TAIL_LINES) {
   try {
     const size = fs.fstatSync(fd).size;
     let pos = size;
-    let buf = Buffer.alloc(0);
-    const newlines = b => { let c = 0; for (const x of b) if (x === 10) c++; return c; };
+    const chunks = [];
+    let newlines = 0;
     // n + 1 newlines (one may end the file) settle the last n lines.
-    while (pos > 0 && newlines(buf) <= n) {
+    while (pos > 0 && newlines <= n && size - pos < MAX_BYTES) {
       const len = Math.min(CHUNK, pos);
       pos -= len;
       const chunk = Buffer.alloc(len);
-      fs.readSync(fd, chunk, 0, len, pos);
-      buf = Buffer.concat([chunk, buf]);
+      const got = fs.readSync(fd, chunk, 0, len, pos);
+      if (got !== len) throw new Error(`log ${file} changed while it was read: ${got} of ${len} bytes at ${pos}`);
+      for (let i = 0; i < len; i++) if (chunk[i] === 10) newlines++;
+      chunks.unshift(chunk);
     }
-    const all = buf.toString('utf8').split('\n');
+    const all = Buffer.concat(chunks).toString('utf8').split('\n');
     if (all[all.length - 1] === '') all.pop();
     // Read from the middle of the file, the first piece is a partial line.
     if (pos > 0) all.shift();
@@ -58,7 +62,8 @@ function tail(file, n = TAIL_LINES) {
 
 function worktreeOf(git, dir) {
   if (!fs.existsSync(dir)) return { path: dir, exists: false };
-  const g = args => run(git, ['-C', dir, ...args], { timeoutMs: 30000 });
+  // The worktree is the worker's: its repo config may not name a command for git to run here.
+  const g = args => run(git, ['-c', 'core.fsmonitor=false', '-C', dir, ...args], { timeoutMs: 30000 });
   const fail = (what, r) => `git ${what} failed in ${dir}: ${r.error || r.stderr.trim() || `exit ${r.status}`}`;
   const out = { path: dir, exists: true, branch: null, status: null, lastCommit: null, errors: [] };
   const branch = g(['rev-parse', '--abbrev-ref', 'HEAD']);

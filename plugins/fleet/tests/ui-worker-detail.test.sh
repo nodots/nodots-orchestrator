@@ -59,6 +59,21 @@ printf 'x\n' > "$WT/tracked.txt"; git -C "$WT" add tracked.txt
 A=$(get "$W/a")
 assert_eq "200 line 51 line 250" "$(printf '%s' "$A" | js '[b.log.lines.length, b.log.lines[0], b.log.lines[199]].join(" ")')" "a long log: the last 200 lines"
 assert_eq "true" "$(printf '%s' "$A" | js 'b.log.truncated')" "a long log is marked truncated"
+# Over several 64 KB chunks: 400 lines of about 1 KB each, the first piece read a partial line.
+node -e "const p = 'x'.repeat(1000); for (let i = 1; i <= 400; i++) console.log('long ' + i + ' ' + p)" > "$LOG"
+A=$(get "$W/a")
+assert_eq "200 long 201 long 400 true" "$(printf '%s' "$A" | js '[b.log.lines.length, b.log.lines[0].split(" ").slice(0, 2).join(" "), b.log.lines[199].split(" ").slice(0, 2).join(" "), b.log.truncated].join(" ")')" \
+  "a log over several chunks: the last 200 whole lines"
+assert_eq "true" "$(printf '%s' "$A" | js 'b.log.lines.every(l => l.length === l.split(" ")[0].length + 1 + l.split(" ")[1].length + 1 + 1000)')" "no line is a partial one"
+# A log of a few very long lines: the read stops at 1 MB.
+node -e "for (let i = 0; i < 3; i++) console.log('y'.repeat(2 * 1024 * 1024))" > "$LOG"
+SIZE=$(get "$W/a" | wc -c | tr -d ' ')
+assert_eq "true" "$([ "$SIZE" -lt 1200000 ] && echo true || echo "false ($SIZE bytes)")" "a log of 6 MB in three lines: the response stays under 1.2 MB"
+assert_eq "true" "$(get "$W/a" | js 'b.log.truncated')" "and it is marked truncated"
+printf 'last\n' > "$LOG"
+assert_eq '["last"]' "$(get "$W/a" | js 'b.log.lines')" "a one-line log: its line"
+: > "$LOG"
+assert_eq '[] false' "$(get "$W/a" | js 'JSON.stringify(b.log.lines) + " " + b.log.truncated')" "an empty log: no lines, not truncated"
 assert_eq '["A  tracked.txt","?? new.txt"]' "$(printf '%s' "$A" | js 'b.worktree.status')" "git status --porcelain of the worktree, one entry per line"
 
 # --- a local worker whose newest session is closed -------------------------------------------

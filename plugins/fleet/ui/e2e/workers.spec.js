@@ -128,6 +128,8 @@ test('the log tail shows the fixture log\'s last lines, and the worktree its sta
   const panel = page.getByRole('region', { name: 'worker a detail' });
   await expect(panel).toBeVisible();
   await expect(panel.getByTestId('log-tail')).toHaveText(logLines.join('\n'));
+  // toHaveText normalizes whitespace; the line breaks are checked on the raw text.
+  expect(await panel.getByTestId('log-tail').evaluate(el => el.textContent)).toBe(logLines.join('\n'));
   await expect(panel).toContainText(/worktrees\/api-p1-2 on feat\/p1-2/);
   await expect(panel).toContainText(/last commit [0-9a-f]{7} fixture: acme\/api/);
   await expect(panel).toContainText('worktree clean');
