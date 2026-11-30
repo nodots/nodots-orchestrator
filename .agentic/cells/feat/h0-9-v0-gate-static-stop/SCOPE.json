@@ -1,0 +1,33 @@
+{
+  "feature": "h0-9-v0-gate-static-stop",
+  "project": "nodots-orchestrator",
+  "branch": "feat/h0-9-v0-gate-static-stop",
+  "allowedPaths": [
+    "scripts/test.sh",
+    "scripts/tests/v0-gate.test.sh",
+    "scripts/tests/test-sh.test.sh"
+  ],
+  "forbiddenPaths": [
+    "scripts/check-secrets.sh",
+    "scripts/check-syntax.sh",
+    "scripts/check-credentials.sh",
+    "scripts/tests/check-secrets.test.sh",
+    "scripts/tests/gate-h-hardening.test.sh",
+    ".github/**",
+    ".claude/**",
+    "plugins/**",
+    "evals/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    "docs/**",
+    "CLAUDE.md"
+  ],
+  "dependsOn": [],
+  "estimatedScope": "one env var in test.sh, the three seeded v0-gate runs use it, test-sh cases",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}
