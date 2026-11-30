@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fixture test for scripts/test.sh: exits 0 on a healthy tree, non-zero on a
 # failing test, an empty glob, a hook copy that differs, or an installed hook
-# or contract under .claude/ that differs from the plugin's or is missing.
+# or contract under .claude/ that differs from the plugin's or is missing; and
+# TEST_SH_STOP_AFTER=static stops after the static stages.
 set -uo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 cd "$(dirname "$0")"
@@ -251,6 +252,45 @@ T=$(fixture ui-nested-probe)
 printf '#!/usr/bin/env bash\necho "probe nested=${FLEET_TEST_SH_NESTED:-unset}"\nexit 1\n' > "$T/plugins/fleet/tests/probe.test.sh"
 OUT=$(env -u FLEET_TEST_SH_NESTED REPO_ROOT="$T" bash "$SCRIPT" 2>&1)
 assert_contains "$OUT" "probe nested=1" "scripts/test.sh marks the fixture tests it runs as nested"
+
+# --- TEST_SH_STOP_AFTER: "static" stops after the static stages ---
+run_stop_in() { OUT=$(TEST_SH_STOP_AFTER="$2" REPO_ROOT="$1" bash "$SCRIPT" 2>&1); RC=$?; }
+
+T=$(fixture stop-static-clean)
+run_stop_in "$T" static
+assert_eq "0" "$RC" "TEST_SH_STOP_AFTER=static on a clean tree exits 0"
+assert_contains "$OUT" "STOPPED after static stages (TEST_SH_STOP_AFTER=static)" "TEST_SH_STOP_AFTER=static prints the STOPPED line"
+assert_contains "$OUT" "ALL PASS" "TEST_SH_STOP_AFTER=static on a clean tree prints ALL PASS"
+assert_contains "$OUT" "=== credentials in changed files ===" "TEST_SH_STOP_AFTER=static runs the credential stage"
+assert_not_contains "$OUT" "=== fixture tests ===" "TEST_SH_STOP_AFTER=static does not run the fixture stage"
+assert_not_contains "$OUT" "=== eval tests" "TEST_SH_STOP_AFTER=static does not run the eval stage"
+
+T=$(fixture stop-static-syntax)
+mkdir -p "$T/plugins/seed"
+echo 'if then fi' > "$T/plugins/seed/broken.sh"
+run_stop_in "$T" static
+assert_ne "0" "$RC" "TEST_SH_STOP_AFTER=static with a seeded syntax error exits non-zero"
+assert_contains "$OUT" "FAIL  plugins/seed/broken.sh (bash -n)" "TEST_SH_STOP_AFTER=static names the seeded file"
+assert_contains "$OUT" "FAILED" "TEST_SH_STOP_AFTER=static with a seeded syntax error prints FAILED"
+assert_not_contains "$OUT" "=== fixture tests ===" "TEST_SH_STOP_AFTER=static with a failure does not run the fixture stage"
+
+T=$(fixture stop-unknown)
+run_stop_in "$T" fixtures
+assert_eq "2" "$RC" "an unknown TEST_SH_STOP_AFTER exits 2"
+assert_contains "$OUT" "FAIL  TEST_SH_STOP_AFTER=fixtures: the only value is static" "an unknown TEST_SH_STOP_AFTER is named"
+assert_not_contains "$OUT" "===" "an unknown TEST_SH_STOP_AFTER runs no stage"
+
+T=$(fixture stop-unset)
+OUT=$(env -u TEST_SH_STOP_AFTER REPO_ROOT="$T" bash "$SCRIPT" 2>&1); RC=$?
+assert_eq "0" "$RC" "TEST_SH_STOP_AFTER unset exits 0"
+assert_contains "$OUT" "=== fixture tests ===" "TEST_SH_STOP_AFTER unset runs the fixture stage"
+assert_contains "$OUT" "=== eval tests" "TEST_SH_STOP_AFTER unset runs the eval stage"
+assert_not_contains "$OUT" "STOPPED" "TEST_SH_STOP_AFTER unset prints no STOPPED line"
+
+T=$(fixture stop-empty)
+run_stop_in "$T" ""
+assert_eq "0" "$RC" "an empty TEST_SH_STOP_AFTER exits 0"
+assert_contains "$OUT" "=== fixture tests ===" "an empty TEST_SH_STOP_AFTER runs the fixture stage"
 
 for a in workflows/standards-checks.yml scripts/run-checks.js scripts/check-standards.js; do
   T=$(fixture "standards-asset-missing-$(basename "$a")")
