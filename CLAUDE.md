@@ -10,6 +10,8 @@ One command runs everything CI runs, including the node tests under `evals/`. It
 bash scripts/test.sh
 ```
 
+Run it from the worktree root in that form. A worker session refused `cd <worktree> && bash scripts/test.sh` and `bash <absolute path>/scripts/test.sh`; neither matches the allow rule `Bash(bash scripts/*)`.
+
 Healthy output ends like this (tail of a real run; one `PASS` line per test file):
 
 ```
