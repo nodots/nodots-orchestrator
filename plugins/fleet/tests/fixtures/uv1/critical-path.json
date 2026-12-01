@@ -1,0 +1,4 @@
+{
+  "description": "UV1 gate: the critical path the Dependencies view must draw for the ui fixture fleet (tests/fixtures/ui/), worked out by hand from the fixture issues' dependsOn. P1.1 is merged, so no chain counts it; P1.9's SCOPE.json is not JSON, so it has no edges. The longest unmerged chain is P1.2 -> P1.5 -> P1.7 -> P1.8.",
+  "chain": ["P1.2", "P1.5", "P1.7", "P1.8"]
+}
