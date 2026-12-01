@@ -115,6 +115,17 @@ function reap(cfg, state, pulls, now = Date.now(), blockerOnBranch = null) {
     // untrusted, push rejected) is asked for again, so a package is never
     // stranded behind a one-time failure.
     if (session.status === 'retry' && session.retry) {
+      // A package whose PR merged while it was held is closed. An open PR
+      // does not end the retry: a review or verify failure re-dispatches
+      // onto its own open PR.
+      const pr = prFor(session, pulls);
+      if (pr && String(pr.state).toUpperCase() === 'MERGED') {
+        const c = classify(session, { pr });
+        session.status = 'closed'; session.outcome = c.outcome; session.endedAt = new Date(now).toISOString();
+        delete session.retry;
+        reaped.push({ issue: session.issue, id: session.id, attempt: session.attempt, tier: session.tier, ...c });
+        continue;
+      }
       requests.push({ session, next: session.retry.next, reason: session.retry.reason, retry: true });
       continue;
     }

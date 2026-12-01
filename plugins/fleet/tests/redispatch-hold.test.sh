@@ -98,4 +98,19 @@ wait_exit 12-2 && _pass "attempt 2 ran" || _fail "attempt 2 ran" "no exit file 1
 wait_for_file "$TMP/claude-log/T1.3.2.argv"
 assert_contains "$(cat "$TMP/claude-log/T1.3.2.argv")" "opus" "attempt 2 runs at the strongest tier"
 
+# --- E. a held package whose PR merged is closed, not held --------------------
+set_ready remove
+fleet cycle --apply --json >/dev/null 2>&1
+assert_eq "retry" "$(status12)" "attempt 2 is held for retry"
+node -e "
+const fs = require('fs'); const f = '$TMP/gh/prs.json';
+const prs = JSON.parse(fs.readFileSync(f, 'utf8'));
+prs.push({ number: 40, title: 'T1.3', body: '', state: 'MERGED', headRefName: 'feat/t1-3-silent', headRefOid: 'x', isDraft: false, url: 'u', repo: 'acme/api' });
+fs.writeFileSync(f, JSON.stringify(prs));"
+OUT=$(fleet cycle --apply --json 2>/dev/null)
+assert_not_contains "$OUT" 'held: no agent-ready label' "a package with a merged PR is not held"
+assert_eq "closed" "$(status12)" "the held session is closed"
+assert_eq "pr" "$(node -e "console.log(require('$TMP/state/state.json').sessions[12].outcome)")" "its outcome is pr"
+assert_eq "undefined" "$(node -e "console.log(require('$TMP/state/state.json').sessions[12].retry)")" "its retry record is gone"
+
 finish
