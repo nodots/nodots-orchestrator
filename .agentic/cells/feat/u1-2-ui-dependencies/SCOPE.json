@@ -1,0 +1,48 @@
+{
+  "feature": "u1-2-ui-dependencies",
+  "project": "nodots-orchestrator",
+  "branch": "feat/u1-2-ui-dependencies",
+  "allowedPaths": [
+    "plugins/fleet/ui/src/views/Dependencies.jsx",
+    "plugins/fleet/ui/src/components/graph/**",
+    "plugins/fleet/ui/test/dependencies*",
+    "plugins/fleet/ui/e2e/dependencies.spec.js"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/cycle.js",
+    "plugins/fleet/src/launch.js",
+    "plugins/fleet/src/config.js",
+    "plugins/fleet/src/tracker.js",
+    "plugins/fleet/src/report.js",
+    "plugins/fleet/src/reap.js",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/tests/stubs/**",
+    "plugins/fleet/ui/package.json",
+    "plugins/fleet/ui/package-lock.json",
+    "plugins/fleet/ui/dist/**",
+    "plugins/fleet/ui/src/App.jsx",
+    "plugins/fleet/ui/src/views/index.js",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**",
+    "plugins/fleet/src/**"
+  ],
+  "dependsOn": [
+    "feat/u1-1-ui-shell-board"
+  ],
+  "estimatedScope": "one view",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+review",
+    "window": "default; autocompact on",
+    "agents": []
+  },
+  "baseBranch": "u/integration"
+}
