@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import CircularProgress from '@mui/material/CircularProgress';
 import List from '@mui/material/List';
@@ -10,12 +11,17 @@ import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { get } from '../api.js';
+import { get, send } from '../api.js';
 
 // The Config view: what the fleet is configured to do, from
 // GET /api/fleets/:id/config ({ file, raw, loaded }), and whether `fleet doctor`
-// passes, from GET /api/fleets/:id/doctor. Read-only: every field is disabled
-// until U2.4 makes the form editable.
+// passes, from GET /api/fleets/:id/doctor. Read-only until Edit (U2.4): then the
+// form and the JSON tab edit a draft of the file's own JSON (raw), and Save & run
+// doctor sends it as PUT /api/fleets/:id/config, which validates it, backs the
+// file up, writes it and answers doctor's run on it. Discard drops the draft.
+// A key the file lacks shows its default; editing it adds it to the file. Keys
+// derived from others, and bins and pluginRoot (the server refuses a change to
+// them), stay read-only.
 
 // Each top-level key of the loaded config in one section. A key no section
 // names is shown under Other, so every key is shown.
@@ -52,9 +58,59 @@ function at(obj, path) {
   return { value: cur };
 }
 
+// Keys loadConfig computes from others, and keys that name the code fleet runs.
+const DERIVED = new Set(['workerIds', 'ownedIds', 'skillRoot', 'scriptsDir', 'contractPath']);
+const LOCKED = new Set(['bins', 'pluginRoot']);
+
+const topKey = path => path.match(/^[^.[]+/)[0];
+
+// setAt(obj, path, value) -> a copy of obj with value at the leaf path, the
+// lists and maps on the way made as the path's next part asks.
+export function setAt(obj, path, value) {
+  const parts = path.match(/[^.[\]]+/g);
+  const out = structuredClone(obj);
+  let cur = out;
+  parts.forEach((part, i) => {
+    if (i === parts.length - 1) { cur[part] = value; return; }
+    if (cur[part] === null || typeof cur[part] !== 'object') cur[part] = /^\d+$/.test(parts[i + 1]) ? [] : {};
+    cur = cur[part];
+  });
+  return out;
+}
+
+// The value a field's text stands for: text where the value it replaces is a
+// string; else the text as JSON (a number, a boolean, a list), or the text
+// itself when it is not JSON, for the server's validator to name.
+export function parseField(t, was) {
+  if (typeof was === 'string') return t;
+  try { return JSON.parse(t); } catch { return t; }
+}
+
 // A field says what the file has at its path when that is not the loaded
 // value: absent (a default or a derived key), or written otherwise (a relative path).
-function Field({ path, value, raw }) {
+// Editing, it holds the draft's value, else the loaded one.
+function Field({ path, value, raw, edit }) {
+  if (edit) {
+    const d = at(edit.draft, path);
+    const shown = d.absent ? value : d.value;
+    let helper = null;
+    if (DERIVED.has(topKey(path))) helper = 'derived from other keys';
+    else if (LOCKED.has(topKey(path))) helper = 'names the code fleet runs: edit the file by hand';
+    else if (d.absent) helper = 'not in the file: the default';
+    else if (JSON.stringify(d.value) !== JSON.stringify(value) && !at(edit.loaded, path).absent) helper = `loaded as: ${text(value)}`;
+    return (
+      <TextField
+        disabled={DERIVED.has(topKey(path)) || LOCKED.has(topKey(path)) || edit.saving}
+        size="small"
+        fullWidth
+        id={`config-${path}`}
+        label={path}
+        value={edit.texts[path] ?? text(shown) ?? ''}
+        onChange={e => edit.change(path, e.target.value)}
+        helperText={helper}
+      />
+    );
+  }
   const r = at(raw, path);
   let helper = null;
   if (r.absent) helper = 'not in the file';
@@ -72,22 +128,50 @@ function Field({ path, value, raw }) {
   );
 }
 
-function Section({ title, keys, loaded, raw, children }) {
-  const fields = keys.flatMap(k => (k in loaded ? leaves(loaded[k], k) : []));
+// Editing, a key the file has is shown as the file has it (its relative paths,
+// its own list of coordinators); a key it lacks, as loaded.
+function Section({ title, keys, loaded, raw, edit, children }) {
+  const fields = keys.flatMap(k => {
+    if (edit && k in edit.draft) return leaves(edit.draft[k], k).map(([p]) => [p, at(loaded, p).value]);
+    return k in loaded ? leaves(loaded[k], k) : [];
+  });
   return (
     <Box component="section" aria-label={title} sx={{ mb: 3 }}>
       <Typography variant="h6" component="h3" sx={{ mb: 1 }}>{title}</Typography>
       {children}
       {fields.length > 0 && (
         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 2 }}>
-          {fields.map(([path, value]) => <Field key={path} path={path} value={value} raw={raw} />)}
+          {fields.map(([path, value]) => <Field key={path} path={path} value={value} raw={raw} edit={edit} />)}
         </Box>
       )}
     </Box>
   );
 }
 
-function ConfigForm({ config }) {
+function AddCoordinator({ edit }) {
+  const [login, setLogin] = useState('');
+  const add = () => {
+    if (!login.trim()) return;
+    edit.addCoordinator(login.trim());
+    setLogin('');
+  };
+  return (
+    <Box sx={{ display: 'flex', gap: 1, mb: 2, alignItems: 'center' }}>
+      <TextField
+        size="small"
+        id="config-new-coordinator"
+        label="New coordinator"
+        value={login}
+        disabled={edit.saving}
+        onChange={e => setLogin(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
+      />
+      <Button variant="outlined" onClick={add} disabled={edit.saving || !login.trim()}>Add coordinator</Button>
+    </Box>
+  );
+}
+
+function ConfigForm({ config, edit }) {
   const { raw, loaded } = config;
   const named = new Set(SECTIONS.flatMap(([, keys]) => keys));
   const other = Object.keys(loaded).filter(k => !named.has(k));
@@ -95,15 +179,16 @@ function ConfigForm({ config }) {
   return (
     <Box component="form" aria-label="Config" onSubmit={e => e.preventDefault()}>
       {SECTIONS.map(([title, keys]) => (
-        <Section key={title} title={title} keys={keys} loaded={loaded} raw={raw}>
+        <Section key={title} title={title} keys={keys} loaded={loaded} raw={raw} edit={edit}>
           {title === 'Coordinators' && noCoordinators && (
             <Alert severity="warning" sx={{ mb: 2 }}>
               coordinators is not set: fleet trusts agent-ready, cell:* and worker:* from any account, and fleet doctor warns. Name the coordinators&apos; GitHub logins to turn the label provenance check on.
             </Alert>
           )}
+          {title === 'Coordinators' && edit && <AddCoordinator edit={edit} />}
         </Section>
       ))}
-      {other.length > 0 && <Section title="Other" keys={other} loaded={loaded} raw={raw} />}
+      {other.length > 0 && <Section title="Other" keys={other} loaded={loaded} raw={raw} edit={edit} />}
     </Box>
   );
 }
@@ -157,9 +242,10 @@ function DoctorPanel({ state }) {
   );
 }
 
-// state of one GET: { status: 'loading' | 'ok' | 'error', result, error }.
+// state of one GET: [{ status: 'loading' | 'ok' | 'error', result, error }, setState, reload].
 function useGet(path) {
   const [state, setState] = useState({ status: 'loading' });
+  const [version, setVersion] = useState(0);
   useEffect(() => {
     let live = true;
     setState({ status: 'loading' });
@@ -168,33 +254,142 @@ function useGet(path) {
       error => { if (live) setState({ status: 'error', error }); },
     );
     return () => { live = false; };
-  }, [path]);
-  return state;
+  }, [path, version]);
+  const reload = useCallback(() => setVersion(v => v + 1), []);
+  return [state, setState, reload];
 }
+
+const parseJson = t => {
+  try { return { value: JSON.parse(t) }; }
+  catch (e) { return { error: `the JSON does not parse: ${e.message}` }; }
+};
 
 export default function Config({ fleet }) {
   const base = `/api/fleets/${encodeURIComponent(fleet.id)}`;
-  const config = useGet(`${base}/config`);
-  const doctor = useGet(`${base}/doctor`);
+  const [config, , reloadConfig] = useGet(`${base}/config`);
+  const [doctor, setDoctor] = useGet(`${base}/doctor`);
   const [tab, setTab] = useState('form');
+  // Editing: draft is the file's JSON as changed, texts each form field's text
+  // as typed, jsonText the JSON tab's text. draft is null when not editing.
+  const [draft, setDraft] = useState(null);
+  const [texts, setTexts] = useState({});
+  const [jsonText, setJsonText] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState(null);
+
+  const editing = draft !== null && config.status === 'ok';
+
+  function startEdit() {
+    setDraft(structuredClone(config.result.raw));
+    setTexts({});
+    setJsonText(JSON.stringify(config.result.raw, null, 2));
+    setNotice(null);
+  }
+
+  function discard() {
+    setDraft(null);
+    setTexts({});
+    setNotice(null);
+  }
+
+  function changeTab(v) {
+    if (editing && v === 'json') setJsonText(JSON.stringify(draft, null, 2));
+    if (editing && tab === 'json' && v === 'form') {
+      const p = parseJson(jsonText);
+      if (p.error) { setNotice({ severity: 'error', text: p.error }); return; }
+      if (p.value === null || typeof p.value !== 'object' || Array.isArray(p.value)) {
+        setNotice({ severity: 'error', text: 'the JSON must be an object, as the file is' });
+        return;
+      }
+      setDraft(p.value);
+      setTexts({});
+      setNotice(null);
+    }
+    setTab(v);
+  }
+
+  async function save() {
+    let body = draft;
+    if (tab === 'json') {
+      const p = parseJson(jsonText);
+      if (p.error) { setNotice({ severity: 'error', text: p.error }); return; }
+      body = p.value;
+    }
+    setSaving(true);
+    setNotice(null);
+    try {
+      const r = await send('PUT', `${base}/config`, body);
+      if (r.doctor) setDoctor({ status: 'ok', result: r.doctor });
+      else setDoctor({ status: 'error', error: new Error(`saved, but doctor did not run: ${r.doctorError}`) });
+      setNotice({ severity: 'success', text: `saved; the old file is at ${r.backup}` });
+      setDraft(null);
+      setTexts({});
+      if (tab === 'json') setTab('form');
+      reloadConfig();
+    } catch (e) {
+      setNotice({ severity: 'error', text: e.message });
+    } finally {
+      setSaving(false);
+    }
+  }
 
   let body;
   if (config.status === 'loading') body = <CircularProgress aria-label="config loading" />;
   else if (config.status === 'error') body = <Alert severity="error">{config.error.message}</Alert>;
   else {
+    const { raw, loaded } = config.result;
+    // A field's text stands for a value of the type the file (else the default) has there.
+    const edit = editing && {
+      draft, texts, loaded, saving,
+      change(path, t) {
+        const r = at(raw, path);
+        const l = at(loaded, path);
+        const was = !r.absent ? r.value : !l.absent ? l.value : '';
+        setTexts(cur => ({ ...cur, [path]: t }));
+        setDraft(cur => setAt(cur, path, parseField(t, was)));
+      },
+      addCoordinator(login) {
+        setDraft(cur => ({ ...cur, coordinators: [...(Array.isArray(cur.coordinators) ? cur.coordinators : []), login] }));
+      },
+    };
     body = (
       <>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{config.result.file}</Typography>
-        <Tabs value={tab} onChange={(e, v) => setTab(v)} sx={{ mb: 2 }}>
-          <Tab label="Form" value="form" />
-          <Tab label="JSON" value="json" />
-        </Tabs>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2, flexWrap: 'wrap' }}>
+          <Tabs value={tab} onChange={(e, v) => changeTab(v)} sx={{ flexGrow: 1 }}>
+            <Tab label="Form" value="form" />
+            <Tab label="JSON" value="json" />
+          </Tabs>
+          {editing
+            ? (
+              <>
+                <Button variant="outlined" onClick={discard} disabled={saving}>Discard</Button>
+                <Button variant="contained" onClick={save} disabled={saving}>Save &amp; run doctor</Button>
+              </>
+            )
+            : <Button variant="outlined" onClick={startEdit}>Edit</Button>}
+        </Box>
         {tab === 'form'
-          ? <ConfigForm config={config.result} />
+          ? <ConfigForm config={config.result} edit={edit} />
           : (
             <>
-              <JsonBlock label="File" value={config.result.raw} />
-              <JsonBlock label="Loaded" value={config.result.loaded} />
+              {editing
+                ? (
+                  <TextField
+                    id="config-file-json"
+                    label="File JSON"
+                    multiline
+                    fullWidth
+                    minRows={12}
+                    value={jsonText}
+                    disabled={saving}
+                    onChange={e => setJsonText(e.target.value)}
+                    sx={{ mb: 3 }}
+                    InputProps={{ sx: { fontFamily: 'monospace', fontSize: 13 } }}
+                  />
+                )
+                : <JsonBlock label="File" value={raw} />}
+              <JsonBlock label="Loaded" value={loaded} />
             </>
           )}
       </>
@@ -205,6 +400,8 @@ export default function Config({ fleet }) {
     <Box>
       <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Config</Typography>
       <DoctorPanel state={doctor} />
+      {saving && <CircularProgress size={24} aria-label="saving" sx={{ mb: 2 }} />}
+      {notice && <Alert severity={notice.severity} sx={{ mb: 2 }}>{notice.text}</Alert>}
       {body}
     </Box>
   );
