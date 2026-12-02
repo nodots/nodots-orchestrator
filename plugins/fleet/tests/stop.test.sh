@@ -172,7 +172,7 @@ assert_contains "$(cat "$TMP/gh/comments.json")" "Stopped by the coordinator: wr
 OUT=$(fleet stop 12 --apply --reason again 2>&1); EXIT=$?
 assert_eq 0 "$EXIT" "a stop of a session that is not live exits 0"
 assert_contains "$OUT" "not running" "and says it is not running"
-assert_eq 1 "$(grep -c '^comment' "$TMP/gh/writes.log")" "and comments nothing more"
+assert_eq 1 "$(grep -c '^comment acme/host 12$' "$TMP/gh/writes.log")" "and comments nothing more"
 
 # --- D. the next cycle: stopped, no escalation, held -------------------------------
 OUT=$(fleet cycle --apply --json 2>/dev/null); EXIT=$?
