@@ -6,11 +6,12 @@ import Typography from '@mui/material/Typography';
 import DependencyGraph from '../components/graph/DependencyGraph.jsx';
 import SidePanel from '../components/graph/SidePanel.jsx';
 import { buildGraph, criticalPath, layout, lit, litEdges } from '../components/graph/graph.js';
+import { DispatchButton } from './Board.jsx';
 
 // The Dependencies view: what blocks what, from the packages and edges of GET
 // /api/fleets/:id/packages. Packages are laid out by depth in phase bands; the
 // critical path (the longest chain of unmerged packages) is red; a launchable
-// package is the next to dispatch.
+// package is the next to dispatch, and the side panel offers Dispatch for it.
 
 function model(packages) {
   try {
@@ -27,7 +28,7 @@ function criticalText(m) {
   return 'Critical path: none, every package is merged';
 }
 
-export default function Dependencies({ packages }) {
+export default function Dependencies({ fleet, packages }) {
   const m = useMemo(() => model(packages), [packages]);
   const [hovered, setHovered] = useState(null);
   const [selected, setSelected] = useState(null);
@@ -65,6 +66,7 @@ export default function Dependencies({ packages }) {
         </Box>
         <Paper variant="outlined" sx={{ p: 2, width: 280, flexShrink: 0 }}>
           <SidePanel graph={m.graph} id={selected} />
+          {selected !== null && <DispatchButton key={selected} fleet={fleet} p={m.graph.byId.get(selected)} />}
         </Paper>
       </Box>
     </Box>

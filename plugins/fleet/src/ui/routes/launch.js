@@ -8,6 +8,7 @@
 //
 // Refused before anything runs or is logged:
 //   400  the body has no issue that is a positive integer
+//   409  another action is running on the fleet (checked before any tracker read)
 //   404  the issue is not a package of the fleet's epic
 //   409  the package is not launchable in the read model (model.js), with why
 //
@@ -15,7 +16,7 @@
 // synchronous and runExclusive takes the fleet before its first await, so no
 // other action can start between the check and the launch.
 const { model, httpError } = require('../model');
-const { runExclusive, runFleet } = require('../actions');
+const { runExclusive, runFleet, running } = require('../actions');
 
 function issueOf(json) {
   const n = json && typeof json === 'object' && !Array.isArray(json) ? json.issue : undefined;
@@ -28,7 +29,7 @@ function issueOf(json) {
 function whyNot(p, ownedIds) {
   const out = [];
   if (p.state !== 'OPEN') out.push(`the issue is ${p.state}`);
-  if (p.status !== 'cell:queued') out.push(`it is labeled ${p.status || 'with no cell: label'}, not cell:queued`);
+  if (p.status !== 'cell:queued') out.push(p.status ? `it is labeled ${p.status}, not cell:queued` : 'it has no cell: label');
   if (p.worker === null) out.push('it has no worker: label');
   else if (!ownedIds.includes(p.worker)) out.push(`worker ${p.worker} is not an owned worker`);
   if (p.session) out.push('it has a session');
@@ -46,7 +47,10 @@ module.exports = [
     handler: ({ fleets, params, json }) => {
       const fleet = model.fleetById(fleets, params.id);
       const issue = issueOf(json);
-      const p = model.packages(fleet, { refresh: true }).packages.find(r => r.issue === issue);
+      // While another action runs, its 409 answers, with no tracker read.
+      const cur = running(fleet);
+      if (cur) throw httpError(409, `fleet ${fleet.id}: ${cur.action} is running (started ${cur.at}); one action at a time`);
+      const p =model.packages(fleet, { refresh: true }).packages.find(r => r.issue === issue);
       if (!p) throw httpError(404, `#${issue} is not a package of epic #${fleet.config.epic}`);
       if (!p.launchable) throw httpError(409, `${p.id} (#${issue}) is not launchable: ${whyNot(p, fleet.config.ownedIds).join('; ')}`);
       return runExclusive(fleet, 'launch', () => runFleet(fleet, ['launch', String(issue), '--apply']));

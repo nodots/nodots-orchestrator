@@ -109,10 +109,14 @@ echo 2000 > "$STUB_SLEEP_FILE"
 post /api/fleets/fleet/actions/cycle > "$TMP/c1" & C1=$!
 sleep 0.5
 R=$(post "$L" '{"issue":14}')
+# Busy is checked before the read model: a package that is not launchable gets
+# the busy 409 too, with no tracker read while the cycle runs.
+R2=$(post "$L" '{"issue":15}')
 wait "$C1"
 echo 0 > "$STUB_SLEEP_FILE"
 assert_eq "200 409" "$(status "$(cat "$TMP/c1")") $(status "$R")" "single-flight: a launch while a cycle runs is 409"
 assert_contains "$(body "$R" | js 'b.error')" "cycle is running" "single-flight: the 409 names the running action"
+assert_contains "$(body "$R2" | js 'b.error')" "cycle is running" "single-flight: busy is checked before the read model"
 assert_eq "2 2" "$(lines "$STUB_CALLS") $(lines "$LOG")" "single-flight: the refused launch runs nothing"
 
 assert_eq "405" "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$BASE$L")" "a GET on launch is a 405"
