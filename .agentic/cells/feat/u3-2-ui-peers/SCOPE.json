@@ -1,0 +1,50 @@
+{
+  "feature": "u3-2-ui-peers",
+  "project": "nodots-orchestrator",
+  "branch": "feat/u3-2-ui-peers",
+  "allowedPaths": [
+    "plugins/fleet/bin/fleet-ui.js",
+    "plugins/fleet/src/ui/peers.js",
+    "plugins/fleet/src/ui/model.js",
+    "plugins/fleet/src/ui/actions.js",
+    "plugins/fleet/tests/ui-peers.test.sh",
+    "plugins/fleet/tests/fixtures/ui-peer/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/cycle.js",
+    "plugins/fleet/src/launch.js",
+    "plugins/fleet/src/config.js",
+    "plugins/fleet/src/tracker.js",
+    "plugins/fleet/src/report.js",
+    "plugins/fleet/src/reap.js",
+    "plugins/fleet/tests/stubs/**",
+    "plugins/fleet/ui/package.json",
+    "plugins/fleet/ui/package-lock.json",
+    "plugins/fleet/ui/dist/**",
+    "plugins/fleet/ui/src/App.jsx",
+    "plugins/fleet/ui/src/views/index.js",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**",
+    "plugins/fleet/bin/fleet.js",
+    "plugins/fleet/ui/**"
+  ],
+  "dependsOn": [
+    "feat/u3-1-cycle-summary-json"
+  ],
+  "estimatedScope": "one peer reader, one flag",
+  "execution": {
+    "model": "strongest",
+    "pattern": "implement+review",
+    "window": "default; autocompact on",
+    "agents": []
+  },
+  "baseBranch": "u/integration"
+}

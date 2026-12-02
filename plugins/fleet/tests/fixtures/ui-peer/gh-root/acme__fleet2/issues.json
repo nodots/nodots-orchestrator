@@ -1,0 +1,37 @@
+[
+  {
+    "number": 5,
+    "title": "Fixture epic: the peer fleet",
+    "state": "OPEN",
+    "labels": [{ "name": "epic" }],
+    "body": "The epic. It has no **Part of** line, so it is not a package."
+  },
+  {
+    "number": 51,
+    "title": "Q1.1 Store",
+    "state": "CLOSED",
+    "labels": [{ "name": "agent-ready" }, { "name": "cell:merged" }, { "name": "worker:a" }],
+    "body": "**Part of** #5 · **Phase 1 · Core** · **Repo:** `acme/svc`\n\n### SCOPE.json\n```json\n{\"feature\": \"q1-1\", \"branch\": \"feat/q1-1\", \"allowedPaths\": [\"src/store/**\"], \"dependsOn\": [], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 52,
+    "title": "Q1.2 Reader",
+    "state": "OPEN",
+    "labels": [{ "name": "agent-ready" }, { "name": "cell:queued" }, { "name": "worker:a" }],
+    "body": "**Part of** #5 · **Phase 1 · Core** · **Repo:** `acme/svc`\n\n### SCOPE.json\n```json\n{\"feature\": \"q1-2\", \"branch\": \"feat/q1-2\", \"allowedPaths\": [\"src/reader/**\"], \"dependsOn\": [\"feat/q1-1\"], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 53,
+    "title": "Q2.1 Another epic's package",
+    "state": "OPEN",
+    "labels": [{ "name": "agent-ready" }, { "name": "cell:queued" }, { "name": "worker:a" }],
+    "body": "**Part of** #6 · **Phase 2 · Elsewhere** · **Repo:** `acme/svc`\n\n### SCOPE.json\n```json\n{\"feature\": \"q2-1\", \"branch\": \"feat/q2-1\", \"allowedPaths\": [\"src/x/**\"], \"dependsOn\": [], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 54,
+    "title": "Q1.4 Hosted",
+    "state": "OPEN",
+    "labels": [{ "name": "agent-ready" }, { "name": "cell:active" }, { "name": "worker:b" }],
+    "body": "**Part of** #5 · **Phase 1 · Core** · **Repo:** `acme/fleet2`\n\n### SCOPE.json\n```json\n{\"feature\": \"q1-4\", \"branch\": \"feat/q1-4\", \"allowedPaths\": [\"docs/**\"], \"dependsOn\": [], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  }
+]

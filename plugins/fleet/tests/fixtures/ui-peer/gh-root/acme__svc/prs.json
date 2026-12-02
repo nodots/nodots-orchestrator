@@ -1,0 +1,4 @@
+[
+  { "number": 301, "title": "[READY]: Q1.1", "body": "Closes #51", "state": "MERGED", "headRefName": "feat/q1-1", "headRefOid": "3333333333333333333333333333333333333333", "isDraft": false, "url": "https://github.example/acme/svc/pull/301" },
+  { "number": 302, "title": "Unrelated", "body": "", "state": "OPEN", "headRefName": "chore/deps", "headRefOid": "3030303030303030303030303030303030303030", "isDraft": false, "url": "https://github.example/acme/svc/pull/302" }
+]
