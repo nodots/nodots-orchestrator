@@ -139,6 +139,13 @@ NEW2=$(edit 'c.coordinators = ["octo", "hubot"]')
 R=$(put "$NEW2")
 assert_eq "200 2 2" "$(status "$R") $(backups) $(lines "$LOG")" "a second save: 200, a second backup, a second log line"
 
+# The server runs on what was saved, not on the config it started with.
+R=$(put "$(edit 'c.epic = 2')")
+assert_eq "200" "$(status "$R")" "a save of epic 2: 200"
+assert_eq "2" "$(body "$(req GET /api/fleets)" | js '(b.fleets || b)[0].epic')" "after a save, the server's fleet is the saved config (epic 2)"
+R=$(put "$(edit 'c.epic = 1')")
+assert_eq "200 4 4" "$(status "$R") $(backups) $(lines "$LOG")" "epic back to 1: 200, a fourth backup, a fourth log line"
+
 # --- a save while a cycle runs: 409, nothing written --------------------------------------
 SUM1=$(sum "$CFG")
 echo 2000 > "$STUB_SLEEP_FILE"
@@ -151,8 +158,8 @@ wait "$C1"
 echo 0 > "$STUB_SLEEP_FILE"
 assert_eq "200" "$(tail -n 1 "$TMP/c1")" "the cycle itself: 200"
 assert_eq "$SUM1" "$(sum "$CFG")" "while a cycle runs: the file is byte-unchanged"
-assert_eq "2" "$(backups)" "while a cycle runs: no backup"
-assert_eq "3" "$(lines "$LOG")" "while a cycle runs: the save logs nothing (the cycle's line only)"
+assert_eq "4" "$(backups)" "while a cycle runs: no backup"
+assert_eq "5" "$(lines "$LOG")" "while a cycle runs: the save logs nothing (the cycle's line only)"
 
 R=$(req PUT /api/fleets/nope/config "$NEW")
 assert_eq "404" "$(status "$R")" "an unknown fleet: 404"

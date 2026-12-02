@@ -14,12 +14,14 @@
 //   4. the file is copied to <file>.bak-<timestamp>,
 //   5. the body is written as sent (no default filled, no path resolved) with
 //      store.atomicWrite, keeping the file's mode,
-//   6. doctor runs on the saved file; doctor is its result, as GET
+//   6. the server's fleet takes the saved config (loadConfig), and the read
+//      model's tracker cache is dropped,
+//   7. doctor runs on the saved file; doctor is its result, as GET
 //      /api/fleets/:id/doctor answers it, or doctorError when it could not start.
 const fs = require('fs');
 const path = require('path');
 const { isDeepStrictEqual } = require('util');
-const { validate } = require('../../config');
+const { validate, loadConfig } = require('../../config');
 const { atomicWrite } = require('../../store');
 const { model, httpError } = require('../model');
 const { runExclusive } = require('../actions');
@@ -53,11 +55,15 @@ function check(file, body) {
   }
 }
 
-async function save(file, body) {
+async function save(entry, body) {
+  const { file } = entry;
   const backup = `${file}.bak-${new Date().toISOString().replace(/[:.]/g, '-')}`;
   // COPYFILE_EXCL: a backup is never overwritten, even by one of the same name.
   fs.copyFileSync(file, backup, fs.constants.COPYFILE_EXCL);
   atomicWrite(file, JSON.stringify(body, null, 2) + '\n', fs.statSync(backup).mode & 0o777);
+  // The server runs on the saved config from here on, as a restart would load it.
+  entry.config = loadConfig(file);
+  model.drop();
   const args = ['doctor', '--config', file];
   let result;
   try { result = await doctor(file); }
@@ -73,7 +79,9 @@ module.exports = [
     handler: ({ fleets, params, json }) => {
       const fleet = model.fleetById(fleets, params.id);
       check(fleet.file, json);
-      return runExclusive(fleet, 'config-save', () => save(fleet.file, json));
+      // fleetById answers a copy; the save updates the server's own entry.
+      const entry = fleets.find(f => f.file === fleet.file);
+      return runExclusive(fleet, 'config-save', () => save(entry, json));
     },
   },
 ];
