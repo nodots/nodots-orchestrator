@@ -22,12 +22,20 @@
  *     Killed (SIGKILL) at maxCycleMinutes. stdout that parses as JSON is the
  *     report, and its cycleId is the run's; any other stdout has no report.
  *     exit is the exit code, null when the child was killed by a signal.
+ *
+ * A peer (peers.js) is read-only from GitHub (U-D5): runExclusive, runFleet
+ * and running throw a 403 for one, and run and log nothing.
  */
 
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { httpError } = require('./model');
+const { isPeer } = require('./peers');
+
+function refusePeer(fleet) {
+  if (isPeer(fleet)) throw httpError(403, `fleet ${fleet.id || fleet.file} is a peer, read-only from GitHub (${fleet.peer.spec}); its actions are run on its own machine`);
+}
 
 const DEFAULT_FLEET_BIN = path.resolve(__dirname, '..', '..', 'bin', 'fleet.js');
 const LOG_NAME = 'ui-actions.jsonl';
@@ -99,6 +107,7 @@ function createActionRunner({ now = () => Date.now(), timeoutMs = fleet => fleet
   const busy = new Map();   // config file -> { action, at }
 
   async function runExclusive(fleet, name, fn) {
+    refusePeer(fleet);
     const cur = busy.get(fleet.file);
     if (cur) throw httpError(409, `fleet ${fleet.id || fleet.file}: ${cur.action} is running (started ${cur.at}); one action at a time`);
     const at = new Date(now()).toISOString();
@@ -133,9 +142,9 @@ function createActionRunner({ now = () => Date.now(), timeoutMs = fleet => fleet
     }
   }
 
-  function runFleet(fleet, args) { return spawnFleet(fleet, args, timeoutMs(fleet)); }
+  async function runFleet(fleet, args) { refusePeer(fleet); return spawnFleet(fleet, args, timeoutMs(fleet)); }
 
-  function running(fleet) { return busy.get(fleet.file) || null; }
+  function running(fleet) { refusePeer(fleet); return busy.get(fleet.file) || null; }
 
   return { runExclusive, runFleet, running };
 }
