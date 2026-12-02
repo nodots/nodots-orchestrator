@@ -45,12 +45,12 @@ test('the registry holds six views, Board first', () => {
   expect(new Set(views.map(v => v.id)).size).toBe(6);
 });
 
-test('the app bar has the title, a fleet picker and disabled Dry run and Run cycle', async () => {
+test('the app bar has the title, a fleet picker, and Dry run and Run cycle enabled once a fleet is loaded', async () => {
   render(<App />);
   expect(screen.getByRole('heading', { name: 'Fleet', level: 1 })).toBeTruthy();
   expect(await screen.findByRole('combobox', { name: 'Fleet' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Dry run' }).disabled).toBe(true);
-  expect(screen.getByRole('button', { name: 'Run cycle' }).disabled).toBe(true);
+  expect(screen.getByRole('button', { name: 'Dry run' }).disabled).toBe(false);
+  expect(screen.getByRole('button', { name: 'Run cycle' }).disabled).toBe(false);
 });
 
 test('summary tiles count the packages', async () => {

@@ -151,8 +151,8 @@ test('the nav lists six views, and each renders without error', async ({ page })
     await nav.getByRole('button', { name }).click();
     await expect(page.getByRole('heading', { name, level: 2 })).toBeVisible();
   }
-  await expect(page.getByRole('button', { name: 'Dry run' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Run cycle' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Dry run' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Run cycle' })).toBeEnabled();
   expect(errors).toEqual([]);
 });
 
