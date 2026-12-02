@@ -11,6 +11,8 @@
  *     { at, action, args, exit, cycleId?, stdoutTail }, taken from fn's result,
  *     plus timedOut when set; a fn that throws is logged with exit null and its
  *     error, then the error is rethrown. A refused (409) request logs nothing.
+ *     A line that cannot be written is reported on stderr and as logError on
+ *     the result (or the error), never in place of it.
  *
  *   runFleet(fleet, args) -> Promise<{ args, exit, signal, timedOut, truncated,
  *                                      cycleId?, report, stdoutTail, stderrTail }>
@@ -101,11 +103,22 @@ function createActionRunner({ now = () => Date.now(), timeoutMs = fleet => fleet
     if (cur) throw httpError(409, `fleet ${fleet.id || fleet.file}: ${cur.action} is running (started ${cur.at}); one action at a time`);
     const at = new Date(now()).toISOString();
     busy.set(fleet.file, { action: name, at });
+    // A log that cannot be written never replaces what the action did: the
+    // failure is logged to stderr and returned as logError beside it.
+    const log = entry => {
+      try { appendLog(fleet.config.stateDir, entry); return null; }
+      catch (e) {
+        const msg = `${LOG_NAME} in ${fleet.config.stateDir} not written: ${e.message}`;
+        process.stderr.write(`fleet-ui: ${name} on ${fleet.id || fleet.file}: ${msg}; the entry was ${JSON.stringify(entry)}\n`);
+        return msg;
+      }
+    };
     try {
       let result;
       try { result = await fn(); }
       catch (e) {
-        appendLog(fleet.config.stateDir, { at, action: name, args: null, exit: null, stdoutTail: '', error: e && e.message || String(e) });
+        const logError = log({ at, action: name, args: null, exit: null, stdoutTail: '', error: e && e.message || String(e) });
+        if (logError && e && typeof e === 'object') e.logError = logError;
         throw e;
       }
       const r = result || {};
@@ -113,8 +126,8 @@ function createActionRunner({ now = () => Date.now(), timeoutMs = fleet => fleet
       if (r.cycleId !== undefined) entry.cycleId = r.cycleId;
       entry.stdoutTail = typeof r.stdoutTail === 'string' ? r.stdoutTail : '';
       if (r.timedOut) entry.timedOut = true;
-      appendLog(fleet.config.stateDir, entry);
-      return result;
+      const logError = log(entry);
+      return logError && result && typeof result === 'object' ? { ...result, logError } : result;
     } finally {
       busy.delete(fleet.file);
     }

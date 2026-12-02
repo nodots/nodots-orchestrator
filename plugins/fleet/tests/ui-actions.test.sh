@@ -181,6 +181,27 @@ assert_eq "disk full 0" "$OUT" "runner: an action that throws rethrows and frees
 assert_eq "$((N + 2))" "$(lines "$LOG")" "runner: a throwing action is logged too"
 assert_eq "config-save null disk full" "$(tail -n 2 "$LOG" | head -n 1 | js '[b.action, String(b.exit), b.error].join(" ")')" "runner: its line carries the error"
 
+# A log that cannot be written: the run's own result (or error) still answers,
+# with the log failure beside it, and the fleet is free for the next action.
+mkdir -p "$TMP/bad-state/ui-actions.jsonl"
+OUT=$(FLEET_UI_FLEET_BIN="$STUB" node -e "
+  const { createActionRunner } = require('$ACTIONS');
+  const { loadConfig } = require('$FLEET/src/config');
+  const cfg = { ...loadConfig('$CFG'), stateDir: '$TMP/bad-state' };
+  const fleet = { id: 'fleet', file: '$CFG', config: cfg };
+  const r = createActionRunner();
+  (async () => {
+    const out = [];
+    const x = await r.runExclusive(fleet, 'cycle', () => r.runFleet(fleet, ['cycle', '--apply', '--json']));
+    out.push(x.exit, x.cycleId, /ui-actions.jsonl/.test(x.logError));
+    try { await r.runExclusive(fleet, 'cycle', async () => { const e = new Error('could not be started'); e.status = 502; throw e; }); }
+    catch (e) { out.push(e.status, e.message, /ui-actions.jsonl/.test(e.logError)); }
+    out.push(r.running(fleet));
+    console.log(out.join(' '));
+  })().catch(e => console.log('error: ' + e.message));
+" 2>/dev/null)
+assert_eq "0 20261201T000000Z-ab12 true 502 could not be started true " "$OUT" "runner: a log that cannot be written keeps the run's result or error, names the log failure, frees the fleet"
+
 OUT=$(FLEET_UI_FLEET_BIN="$TMP/no-such-fleet.js" node -e "
   const { createActionRunner } = require('$ACTIONS');
   const { loadConfig } = require('$FLEET/src/config');

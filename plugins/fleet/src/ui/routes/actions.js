@@ -3,7 +3,8 @@
 // The UI's actions (U2.1), each the fleet command run as a child (U-D4) through
 // the action runner: one per fleet at a time (409 naming the running one), each
 // logged to <stateDir>/ui-actions.jsonl. Each answers the run's result:
-// { args, exit, signal, timedOut, truncated, cycleId?, report, stdoutTail, stderrTail }.
+// { args, exit, signal, timedOut, truncated, cycleId?, report, stdoutTail, stderrTail },
+// and logError when its log line could not be written.
 //
 //   POST /api/fleets/:id/actions/dry-run  fleet cycle --json
 //   POST /api/fleets/:id/actions/cycle    fleet cycle --apply --json
