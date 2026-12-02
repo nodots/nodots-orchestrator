@@ -1,0 +1,8 @@
+{
+  "dry-run": ["cycle", "--json", "--config", "@CONFIG@"],
+  "cycle": ["cycle", "--apply", "--json", "--config", "@CONFIG@"],
+  "resume": ["resume", "--reason", "UV2 gate: latch checked", "--config", "@CONFIG@"],
+  "launch": ["launch", "14", "--apply", "--config", "@CONFIG@"],
+  "stop": ["stop", "12", "--apply", "--reason", "UV2 gate: stop P1.2", "--config", "@CONFIG@"],
+  "config-save": ["doctor", "--config", "@CONFIG@"]
+}
