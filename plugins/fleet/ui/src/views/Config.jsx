@@ -12,6 +12,7 @@ import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { get, send } from '../api.js';
+import { PeerNote, fleetLabel } from '../components/FleetGroup.jsx';
 
 // The Config view: what the fleet is configured to do, from
 // GET /api/fleets/:id/config ({ file, raw, loaded }), and whether `fleet doctor`
@@ -264,7 +265,61 @@ const parseJson = t => {
   catch (e) { return { error: `the JSON does not parse: ${e.message}` }; }
 };
 
-export default function Config({ fleet }) {
+// A peer's config is on its own machine: what is known here is what --peer
+// named (U3.2), shown read-only.
+function PeerConfig({ fleet }) {
+  const rows = [
+    ['Repo', fleet.repo],
+    ['Epic', `#${fleet.epic}`],
+    ['Account', fleet.account || '(gh\'s own login)'],
+    ['Coordinators', fleet.coordinators ? fleet.coordinators.join(', ') : '(the account\'s own login)'],
+    ['--peer', fleet.file.replace(/^peer:/, '')],
+  ];
+  return (
+    <Box component="section" aria-label={`config ${fleet.id}`}>
+      <PeerNote>{`${fleet.id} is a peer, read-only from GitHub: its config is on its own machine, and is not edited here.`}</PeerNote>
+      <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', columnGap: 2, rowGap: 0.5, m: 0 }}>
+        {rows.map(([k, v]) => [
+          <Typography key={`${k}-k`} component="dt" variant="body2" color="text.secondary">{k}</Typography>,
+          <Typography key={`${k}-v`} component="dd" variant="body2" sx={{ m: 0, fontFamily: 'monospace' }}>{v}</Typography>,
+        ])}
+      </Box>
+    </Box>
+  );
+}
+
+// One fleet's config. With all (the shell's "All fleets" entries), a picker
+// switches between the fleets; a peer's is read-only.
+export default function Config({ fleet, all }) {
+  const fleets = all ? all.map(e => e.fleet) : [fleet];
+  const [shownId, setShownId] = useState(fleets[0].id);
+  const shown = fleets.find(f => f.id === shownId) || fleets[0];
+  const picker = all && (
+    <TextField
+      select
+      size="small"
+      id="config-fleet"
+      label="Config of"
+      value={shown.id}
+      onChange={e => setShownId(e.target.value)}
+      SelectProps={{ native: true }}
+      sx={{ mb: 2, minWidth: 240 }}
+    >
+      {fleets.map(f => <option key={f.id} value={f.id}>{fleetLabel(f)}</option>)}
+    </TextField>
+  );
+  if (!shown.peer) return <FleetConfig key={shown.id} fleet={shown} picker={picker} />;
+  return (
+    <Box>
+      <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Config</Typography>
+      {picker}
+      <PeerConfig fleet={shown} />
+    </Box>
+  );
+}
+Config.allFleets = true;
+
+function FleetConfig({ fleet, picker }) {
   const base = `/api/fleets/${encodeURIComponent(fleet.id)}`;
   const [config, , reloadConfig] = useGet(`${base}/config`);
   const [doctor, setDoctor] = useGet(`${base}/doctor`);
@@ -399,6 +454,7 @@ export default function Config({ fleet }) {
   return (
     <Box>
       <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Config</Typography>
+      {picker}
       <DoctorPanel state={doctor} />
       {saving && <CircularProgress size={24} aria-label="saving" sx={{ mb: 2 }} />}
       {notice && <Alert severity={notice.severity} sx={{ mb: 2 }}>{notice.text}</Alert>}

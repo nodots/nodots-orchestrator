@@ -16,6 +16,7 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { get, send } from '../api.js';
+import FleetGroup, { PeerNote } from '../components/FleetGroup.jsx';
 
 // The Workers view: one card per configured worker (fleet.workers, in config
 // order). A worker's session, the fleet's session timeout, its log tail and its
@@ -285,7 +286,64 @@ function DetailPanel({ detail }) {
   );
 }
 
-export default function Workers({ fleet, packages }) {
+// A peer's workers: the worker labels on its packages, in package order. Its
+// sessions are on its own machine, so a card shows the open packages labeled
+// for the worker, from GitHub, and no button.
+export function peerWorkers(packages) {
+  const ids = [];
+  for (const p of packages) if (p.worker && !ids.includes(p.worker)) ids.push(p.worker);
+  return ids.map(id => ({ id, open: openPackages(id, packages) }));
+}
+
+function PeerWorkers({ packages }) {
+  const workers = peerWorkers(packages.packages);
+  return (
+    <>
+      <PeerNote />
+      {workers.length === 0 && <Typography color="text.secondary">no package of this peer is labeled for a worker</Typography>}
+      <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap', rowGap: 2, alignItems: 'flex-start' }}>
+        {workers.map(w => (
+          <Card key={w.id} component="article" aria-label={`worker ${w.id}`} variant="outlined" sx={{ width: 320 }}>
+            <CardContent sx={{ '&:last-child': { pb: 2 } }}>
+              <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                <Typography variant="subtitle1" component="h3">{`Worker ${w.id}`}</Typography>
+                <Chip size="small" variant="outlined" label="peer" />
+                <Chip size="small" color={STATE_COLOR[w.open.length ? 'assigned' : 'idle']} label={w.open.length ? 'assigned' : 'idle'} />
+              </Stack>
+              {w.open.length === 0 && <Typography variant="body2" color="text.secondary">no open package</Typography>}
+              <Stack spacing={1}>
+                {w.open.map(p => (
+                  <Box key={p.issue}>
+                    <Typography variant="body2">{packageLine(p.id, p.issue, p.title)}</Typography>
+                    <Typography variant="body2">{p.branch ? `branch ${p.branch}` : 'no branch'}</Typography>
+                    <PullRequest pr={p.pr} />
+                  </Box>
+                ))}
+              </Stack>
+            </CardContent>
+          </Card>
+        ))}
+      </Stack>
+    </>
+  );
+}
+
+// One fleet's workers, or with all (the shell's "All fleets" entries) every
+// fleet's, grouped by fleet. A peer's have no button.
+export default function Workers({ fleet, packages, all }) {
+  const one = (f, data) => (f.peer ? <PeerWorkers packages={data} /> : <FleetWorkers fleet={f} packages={data} />);
+  return (
+    <Box>
+      <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Workers</Typography>
+      {all
+        ? all.map(entry => <FleetGroup key={entry.fleet.id} entry={entry}>{data => one(entry.fleet, data)}</FleetGroup>)
+        : one(fleet, packages)}
+    </Box>
+  );
+}
+Workers.allFleets = true;
+
+function FleetWorkers({ fleet, packages }) {
   const workers = Object.entries(fleet.workers || {});
   const [dispatchState, setDispatchState] = useState({ status: 'loading' });
   const [details, setDetails] = useState({});
@@ -339,7 +397,6 @@ export default function Workers({ fleet, packages }) {
 
   return (
     <Box>
-      <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Workers</Typography>
       {dispatchState.status === 'error' && <Alert severity="error" sx={{ mb: 2 }}>{dispatchState.error.message}</Alert>}
       {workers.length === 0 && <Typography color="text.secondary">this fleet configures no worker</Typography>}
       <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap', rowGap: 2, alignItems: 'flex-start' }}>

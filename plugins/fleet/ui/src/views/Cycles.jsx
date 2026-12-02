@@ -11,6 +11,7 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { get } from '../api.js';
+import FleetGroup, { PeerNote } from '../components/FleetGroup.jsx';
 
 // The Cycles view: the cycle records in <stateDir>/cycles/, from
 // GET /api/fleets/:id/cycles (newest first, src/ui/model.js). A counts chart
@@ -211,7 +212,68 @@ function Detail({ r }) {
   );
 }
 
-export default function Cycles({ fleet }) {
+// summaryLines(s) -> [{ title, lines }]: the sections of a peer's cycle summary
+// (U3.1): its alarms and its launches, each section shown when it has lines.
+export function summaryLines(s) {
+  const out = [];
+  const alarms = list(s.alarms).map(a => `${a.code}${issueRef(a.issue)}${a.detail ? `: ${a.detail}` : ''}`);
+  const launched = list(s.launched).map(l => `${l.id}${issueRef(l.issue)} → worker:${l.worker}`);
+  if (alarms.length) out.push({ title: 'Alarms', lines: alarms });
+  if (launched.length) out.push({ title: 'Launched', lines: launched });
+  return out;
+}
+
+// A peer's cycles: its records are on its own machine, so the newest cycle
+// summary its coordinators posted on its epic (U3.1, read by peers.js) stands
+// for them. Read-only.
+function PeerCycles({ packages }) {
+  const s = packages.summary;
+  let body;
+  if (packages.summaryError) body = <Alert severity="error">{packages.summaryError}</Alert>;
+  else if (!s) body = <Typography color="text.secondary">{`No cycle summary from its coordinators (${(packages.coordinators || []).join(', ')}).`}</Typography>;
+  else {
+    const counts = countLines(s.counts);
+    body = (
+      <Paper component="section" aria-label={`Cycle ${s.cycleId}`} variant="outlined" sx={{ p: 2, maxWidth: 640 }}>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+          <Typography variant="h6" component="h4">{s.cycleId}</Typography>
+          <Chip size="small" label={s.outcome || 'no outcome'} />
+        </Stack>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          {`${s.at} · streak ${s.streak}${s.latched ? ' · latched' : ''}${s.comment ? ` · posted by ${s.comment.author}` : ''}`}
+        </Typography>
+        <Box component="section" aria-label="Counts" sx={{ mb: 2 }}>
+          <Typography variant="subtitle2" component="h5">Counts</Typography>
+          <Typography variant="body2">{counts.length ? counts.join(' · ') : 'no counts in this summary'}</Typography>
+        </Box>
+        {summaryLines(s).map(sec => <Section key={sec.title} title={sec.title} lines={sec.lines} />)}
+      </Paper>
+    );
+  }
+  return (
+    <>
+      <PeerNote>A peer, read-only from GitHub: its cycle records are on its own machine. This is the newest cycle summary its coordinators posted.</PeerNote>
+      {body}
+    </>
+  );
+}
+
+// One fleet's cycles, or with all (the shell's "All fleets" entries) every
+// fleet's, grouped by fleet.
+export default function Cycles({ fleet, packages, all }) {
+  const one = (f, data) => (f.peer ? <PeerCycles packages={data} /> : <FleetCycles fleet={f} />);
+  return (
+    <Box>
+      <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Cycles</Typography>
+      {all
+        ? all.map(entry => <FleetGroup key={entry.fleet.id} entry={entry}>{data => one(entry.fleet, data)}</FleetGroup>)
+        : one(fleet, packages)}
+    </Box>
+  );
+}
+Cycles.allFleets = true;
+
+function FleetCycles({ fleet }) {
   const [state, setState] = useState({ status: 'loading' });
   const [outcome, setOutcome] = useState('all');
   const [selected, setSelected] = useState(null);
@@ -272,10 +334,5 @@ export default function Cycles({ fleet }) {
     );
   }
 
-  return (
-    <Box>
-      <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Cycles</Typography>
-      {body}
-    </Box>
-  );
+  return body;
 }

@@ -18,6 +18,7 @@ import Typography from '@mui/material/Typography';
 import { get } from '../api.js';
 import { KINDS, entryOf, kindOf } from '../alarm-codes.js';
 import ActionButton from '../components/actions/ActionButton.jsx';
+import FleetGroup, { PeerNote } from '../components/FleetGroup.jsx';
 
 // The Alarms view: what needs the coordinator. Alarms come from
 // GET /api/fleets/:id/alarms (open: in the newest cycle record; resolved: in an
@@ -149,7 +150,79 @@ function Parked({ list }) {
   );
 }
 
-export default function Alarms({ fleet, packages }) {
+// A peer's alarms: those of the newest cycle summary its coordinators posted
+// on its epic (U3.1, read by peers.js). Read-only: no Resume, and a code is
+// text, not a button.
+function PeerAlarms({ packages }) {
+  const s = packages.summary;
+  const byIssue = new Map(packages.packages.map(p => [p.issue, p]));
+  let body;
+  if (packages.summaryError) body = <Alert severity="error">{packages.summaryError}</Alert>;
+  else if (!s) body = <Typography variant="body2" color="text.secondary">{`No cycle summary from its coordinators (${(packages.coordinators || []).join(', ')}).`}</Typography>;
+  else {
+    const list = Array.isArray(s.alarms) ? s.alarms : [];
+    body = (
+      <>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+          {`From cycle ${s.cycleId}${s.comment ? `, posted ${s.comment.at} by ${s.comment.author}` : ''}`}
+        </Typography>
+        {s.latched
+          ? <Alert severity="error" sx={{ mb: 1 }}>{`Latched${s.latched.reason ? `: ${s.latched.reason}` : ''}`}</Alert>
+          : <Typography variant="body2">Not latched</Typography>}
+        <Typography variant="body2" sx={{ mb: 1 }}>{`Streak: ${s.streak}`}</Typography>
+        {list.length === 0
+          ? <Typography variant="body2" color="text.secondary">No alarms.</Typography>
+          : (
+            <Table size="small" aria-label="Alarms">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Code</TableCell>
+                  <TableCell>Kind</TableCell>
+                  <TableCell>Package</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {list.map(a => {
+                  const kind = kindOf(a.code);
+                  return (
+                    <TableRow key={keyOf(a.code, a.issue)} data-code={a.code}>
+                      <TableCell>{a.code}</TableCell>
+                      <TableCell><Chip size="small" color={KIND_COLOR[kind]} label={KINDS[kind]} /></TableCell>
+                      <TableCell>{packageText(a.issue, byIssue)}</TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+      </>
+    );
+  }
+  return (
+    <>
+      <PeerNote />
+      {body}
+    </>
+  );
+}
+
+// One fleet's alarms, or with all (the shell's "All fleets" entries) every
+// fleet's, grouped by fleet. A peer's have no Resume.
+export default function Alarms({ fleet, packages, all }) {
+  if (!all && !fleet.peer) return <FleetAlarms fleet={fleet} packages={packages} heading />;
+  const one = (f, data) => (f.peer ? <PeerAlarms packages={data} /> : <FleetAlarms fleet={f} packages={data} />);
+  return (
+    <Box>
+      <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Alarms</Typography>
+      {all
+        ? all.map(entry => <FleetGroup key={entry.fleet.id} entry={entry}>{data => one(entry.fleet, data)}</FleetGroup>)
+        : one(fleet, packages)}
+    </Box>
+  );
+}
+Alarms.allFleets = true;
+
+function FleetAlarms({ fleet, packages, heading = false }) {
   const [state, setState] = useState({ status: 'loading' });
   const [tab, setTab] = useState('open');
   const [kind, setKind] = useState('all');
@@ -222,7 +295,9 @@ export default function Alarms({ fleet, packages }) {
       {/* Resume sits outside the body: a reload shows the spinner, and the
           dialog with the result stays open through it. */}
       <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 2 }}>
-        <Typography variant="h5" component="h2" sx={{ flexGrow: 1 }}>Alarms</Typography>
+        {heading
+          ? <Typography variant="h5" component="h2" sx={{ flexGrow: 1 }}>Alarms</Typography>
+          : <Box sx={{ flexGrow: 1 }} />}
         <ActionButton fleetId={fleet.id} action="resume" onDone={() => setReload(n => n + 1)} buttonProps={{ variant: 'outlined' }} />
       </Stack>
       {body}

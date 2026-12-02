@@ -15,6 +15,7 @@ import Typography from '@mui/material/Typography';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import { get } from './api.js';
 import ActionButton from './components/actions/ActionButton.jsx';
+import FleetGroup, { ALL_FLEETS } from './components/FleetGroup.jsx';
 import { countPackages } from './columns.js';
 import { views } from './views/index.js';
 
@@ -49,6 +50,8 @@ function SummaryTiles({ packages }) {
   );
 }
 
+const packagesPath = id => `/api/fleets/${encodeURIComponent(id)}/packages`;
+
 export default function App() {
   const [fleets, setFleets] = useState({ status: 'loading' });
   const [fleetId, setFleetId] = useState(null);
@@ -56,6 +59,7 @@ export default function App() {
   const [viewId, setViewId] = useState(views[0].id);
   // Bumped when an action finishes, so the packages are read again.
   const [reload, setReload] = useState(0);
+  const all = fleetId === ALL_FLEETS;
 
   useEffect(() => {
     let live = true;
@@ -70,15 +74,24 @@ export default function App() {
     return () => { live = false; };
   }, []);
 
+  // One fleet: its packages. All fleets: every fleet's, each its own answer or
+  // error, so a fleet that fails hides no other.
   useEffect(() => {
-    if (fleetId === null) return undefined;
+    if (fleetId === null || (all && fleets.status !== 'ok')) return undefined;
     let live = true;
-    get(`/api/fleets/${encodeURIComponent(fleetId)}/packages`).then(
-      data => { if (live) setPackages({ status: 'ok', fleetId, data }); },
-      e => { if (live) setPackages({ status: 'error', fleetId, error: e }); },
-    );
+    if (all) {
+      Promise.all(fleets.list.map(fleet => get(packagesPath(fleet.id)).then(
+        data => ({ fleet, status: 'ok', data }),
+        error => ({ fleet, status: 'error', error }),
+      ))).then(entries => { if (live) setPackages({ status: 'ok', fleetId, entries }); });
+    } else {
+      get(packagesPath(fleetId)).then(
+        data => { if (live) setPackages({ status: 'ok', fleetId, data }); },
+        e => { if (live) setPackages({ status: 'error', fleetId, error: e }); },
+      );
+    }
     return () => { live = false; };
-  }, [fleetId, reload]);
+  }, [fleetId, all, fleets, reload]);
 
   const fleet = fleets.status === 'ok' ? fleets.list.find(f => f.id === fleetId) : null;
   // Packages read for another fleet than the picked one are not this fleet's:
@@ -91,7 +104,22 @@ export default function App() {
   if (fleets.status === 'error') body = <Alert severity="error">{fleets.error.message}</Alert>;
   else if (fleets.status === 'ok' && fleets.list.length === 0) body = <Alert severity="error">fleet-ui loaded no fleet config</Alert>;
   else if (current.status === 'error') body = <Alert severity="error">{current.error.message}</Alert>;
-  else if (current.status === 'ok' && fleet) {
+  else if (current.status === 'ok' && all) {
+    const loaded = current.entries.filter(e => e.status === 'ok');
+    body = (
+      <>
+        <SummaryTiles packages={{ packages: loaded.flatMap(e => e.data.packages) }} />
+        {/* A view that shows every fleet itself takes them all; any other is shown once per fleet. */}
+        {View.allFleets
+          ? <View key={`${ALL_FLEETS}/${view.id}/${reload}`} all={current.entries} />
+          : current.entries.map(entry => (
+            <FleetGroup key={`${entry.fleet.id}/${view.id}/${reload}`} entry={entry}>
+              {data => <View fleet={entry.fleet} packages={data} />}
+            </FleetGroup>
+          ))}
+      </>
+    );
+  } else if (current.status === 'ok' && fleet) {
     body = (
       <>
         <SummaryTiles packages={current.data} />
@@ -121,10 +149,12 @@ export default function App() {
               {fleets.list.map(f => (
                 <option key={f.id} value={f.id}>{`${f.id} (${f.repo} #${f.epic})`}</option>
               ))}
+              <option value={ALL_FLEETS}>All fleets</option>
             </TextField>
           )}
-          {/* U2.1's actions, enabled once a fleet is loaded. */}
-          {['dry-run', 'cycle'].map(action => (
+          {/* U2.1's actions, enabled once a fleet is loaded. A peer's run on
+              its own machine, and All fleets is no one fleet: neither has them. */}
+          {!all && !(fleet && fleet.peer) && ['dry-run', 'cycle'].map(action => (
             <ActionButton
               key={action}
               action={action}
