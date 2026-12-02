@@ -19,6 +19,14 @@ const scope = require('./scope');
 
 const KINDS = new Set(['tracked-task', 'human-decision', 'external', 'foreign-lease', 'not-before']);
 
+// Any process left in the group session.pid leads (spawnDetached makes every
+// worker's wrapper a group leader). The group only, never the pid alone: once
+// the leader is gone its pid may belong to a process fleet does not own.
+function groupAlive(pid) {
+  if (!pid) return false;
+  try { process.kill(-pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
 function readExit(exitPath) {
   try { const t = fs.readFileSync(exitPath, 'utf8').trim(); return t === '' ? null : Number(t); } catch { return null; }
 }
@@ -153,7 +161,10 @@ function reap(cfg, state, pulls, now = Date.now(), blockerOnBranch = null) {
     }
     if (!['launching', 'running'].includes(session.status)) continue;
 
-    const alive = session.pid && isAlive(session.pid) && (!session.procStart || processStart(session.pid) === session.procStart);
+    const leaderAlive = session.pid && isAlive(session.pid) && (!session.procStart || processStart(session.pid) === session.procStart);
+    // A stop's SIGTERM takes the wrapper first; a worker left in its group
+    // until the SIGKILL is still live, and still holds its WIP slot.
+    const alive = leaderAlive || (session.stopRequested && groupAlive(session.pid));
     if (alive) {
       const age = now - Date.parse(session.startedAt);
       if (age > timeoutMs) {
@@ -206,4 +217,4 @@ function reap(cfg, state, pulls, now = Date.now(), blockerOnBranch = null) {
   return { live, reaped, requests };
 }
 
-module.exports = { reap, classify, blockerFor, prFor, readExit, KINDS };
+module.exports = { reap, classify, blockerFor, prFor, readExit, groupAlive, KINDS };

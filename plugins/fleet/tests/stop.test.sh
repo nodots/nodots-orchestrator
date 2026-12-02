@@ -59,6 +59,24 @@ console.log(out.reaped.map(x => `${x.outcome}/${x.next}/${x.reason}`).join(' '),
 JS
 )
 assert_eq "stopped/relaunch/stopped relaunch/stopped closed stopped null" "$OUT" "reap closes a stopped session, asks for a relaunch, records no vanishing"
+# A group whose leader is gone and whose member lives on, as a worker that
+# ignores the stop's SIGTERM leaves it until the SIGKILL.
+setsid bash -c 'sleep 300 > /dev/null 2>&1 & echo $$ > "$1"' _ "$TMP/orphan.pgid" < /dev/null > /dev/null 2>&1
+for _ in $(seq 1 50); do [ -s "$TMP/orphan.pgid" ] && break; sleep 0.1; done
+OPG=$(cat "$TMP/orphan.pgid")
+GROUPS_TO_KILL+=("$OPG")
+sleep 0.2
+OUT=$(node - "$SRC" "$TMP" "$OPG" <<'JS'
+const [src, T, pg] = process.argv.slice(2);
+const r = require(src);
+const mk = stop => ({ issue: 12, id: 'T1.3', branch: 'b', status: 'running', pid: Number(pg), attempt: 1, tier: 'default', worktree: T + '/nowt', logPath: T + '/none.log', exitPath: T + '/none.exit', startedAt: new Date().toISOString(), ...(stop ? { stopRequested: { at: new Date().toISOString(), reason: 'x' } } : {}) });
+const cfg = { sessionTimeoutMinutes: 60, killGraceSeconds: 60 };
+const a = r.reap(cfg, { sessions: { 12: mk(true) } }, []);
+const b = r.reap(cfg, { sessions: { 12: mk(false) } }, []);
+console.log(a.live.length, a.reaped.length, b.live.length, b.reaped.length);
+JS
+)
+assert_eq "1 0 0 1" "$OUT" "a stopped session whose leader is gone but whose group lives is still live; an unstopped one is judged by its leader, as before"
 
 # --- the fixture fleet -------------------------------------------------------------
 git init -q --bare -b main "$TMP/remote.git"

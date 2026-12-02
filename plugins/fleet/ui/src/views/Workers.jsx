@@ -38,12 +38,13 @@ function openPackages(worker, packages) {
   return packages.filter(p => p.worker === worker && p.state === 'OPEN' && !p.merged);
 }
 
-// stopped: a session a coordinator stopped (stopRequested), until a relaunch
-// replaces it. running: a session launching or running. parked: a session
-// parked on a BLOCKER.md. assigned: no such session, and an open package
-// labeled for it. idle: none of these.
+// stopped: a session a coordinator stopped (stopRequested) whose process is
+// gone, until a relaunch replaces it; one still alive (a stop that failed) is
+// running. running: a session launching or running. parked: a session parked
+// on a BLOCKER.md. assigned: no such session, and an open package labeled for
+// it. idle: none of these.
 export function workerState(worker, session, packages) {
-  if (session && session.stopRequested) return 'stopped';
+  if (session && session.stopRequested && !(LIVE.includes(session.status) && session.alive)) return 'stopped';
   if (session && LIVE.includes(session.status)) return 'running';
   if (session && session.status === 'parked') return 'parked';
   if (openPackages(worker, packages).length) return 'assigned';
@@ -204,7 +205,7 @@ function WorkerCard({ id, mode, detailState, dispatchState, packages, now, onSho
         <SessionBlock detail={detail} dispatchState={dispatchState} packages={packages} now={now} />
         <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
           <Button size="small" onClick={onShow}>Show log and worktree</Button>
-          {LIVE.includes(session.status) && session.alive && !session.stopRequested && (
+          {LIVE.includes(session.status) && session.alive && (
             <Button size="small" color="error" onClick={onStop}>Stop</Button>
           )}
         </Stack>

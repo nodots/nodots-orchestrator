@@ -49,9 +49,18 @@ const card = id => within(screen.getByRole('article', { name: `worker ${id}` }))
 const stopCalls = () => fetchMock.mock.calls.filter(([p]) => p === '/api/fleets/fleet/actions/stop');
 
 test('a stopped session is stopped, before any other state', () => {
-  expect(workerState('a', session({ stopRequested: { at: 'x', reason: 'y' } }), [])).toBe('stopped');
+  expect(workerState('a', session({ alive: false, stopRequested: { at: 'x', reason: 'y' } }), [])).toBe('stopped');
   expect(workerState('a', session({ status: 'retry', stopRequested: { at: 'x', reason: 'y' } }), [])).toBe('stopped');
   expect(workerState('a', session(), [])).toBe('running');
+  // A stop that failed leaves the process alive: it is still running, and Stop can be tried again.
+  expect(workerState('a', session({ alive: true, stopRequested: { at: 'x', reason: 'y' } }), [])).toBe('running');
+});
+
+test('a session whose stop failed keeps its Stop button', async () => {
+  details.a = detail('a', session({ stopRequested: { at: 'x', reason: 'y' } }));
+  render(<Workers fleet={fleet} packages={packages} />);
+  expect(await card('a').findByRole('button', { name: 'Stop' })).toBeTruthy();
+  expect(card('a').getByText('running')).toBeTruthy();
 });
 
 test('stopNote: the summary line on success, the exit and the line on failure', () => {

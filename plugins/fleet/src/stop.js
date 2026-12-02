@@ -23,10 +23,12 @@
  *      passed with any process of the group still alive.
  *
  * Exit: 0 stopped, or not running · 1 a tracker write failed · 70 the group
- * outlived SIGKILL, or could not be signalled · 79 another cycle holds the lock.
+ * outlived SIGKILL, or could not be signalled, or the state could not be
+ * saved · 79 another cycle holds the lock.
  */
 
-const { isAlive, processStart, signal } = require('./exec');
+const { isAlive, processStart } = require('./exec');
+const { groupAlive } = require('./reap');
 const { EXIT } = require('./cycle');
 
 const HOLD_LABEL = 'agent-ready';
@@ -36,10 +38,11 @@ const NO_REASON = 'no reason given';
 
 const sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-// Any process in the group led by pid; the pid alone when it leads no group.
-function groupAlive(pid) {
-  try { process.kill(-pid, 0); return true; } catch (e) { if (e.code === 'EPERM') return true; }
-  return isAlive(pid);
+// The group only (reap.js groupAlive): the session's pid is checked as ours
+// under the lock, but by the time a signal goes, the worker may have exited and
+// its pid been reused by a process fleet does not own.
+function signalGroup(pid, sig) {
+  try { process.kill(-pid, sig); return true; } catch { return false; }
 }
 
 // Polls until the group is gone or ms pass; true when it is gone.
@@ -92,7 +95,11 @@ function stop(cfg, { issue, apply = false, reason }, { store, tracker, now = () 
     }
     report.held = `${HOLD_LABEL} removed; add it back to release ${s.id}`;
     s.stopRequested = { at: new Date(now()).toISOString(), reason: why };
-    store.save(state);
+    try { store.save(state); }
+    catch (e) {
+      report.error = `state not saved (${e.message}), so nothing was signalled; ${HOLD_LABEL} is already off ${cfg.repo}#${issue}: add it back, or run the stop again`;
+      return done(EXIT.internal, report.error);
+    }
     report.stopRequested = s.stopRequested;
   } finally {
     store.unlock();
@@ -106,7 +113,7 @@ function stop(cfg, { issue, apply = false, reason }, { store, tracker, now = () 
 
   report.signals = [];
   const send = sig => {
-    const ok = signal(s.pid, sig);
+    const ok = signalGroup(s.pid, sig);
     report.signals.push({ signal: sig, at: new Date(now()).toISOString(), ok });
     return ok;
   };
@@ -125,4 +132,4 @@ function stop(cfg, { issue, apply = false, reason }, { store, tracker, now = () 
   return { exit, summary: problems.length ? `${what}; ${problems.join('; ')}` : what, report };
 }
 
-module.exports = { stop, groupAlive, HOLD_LABEL };
+module.exports = { stop, HOLD_LABEL };
