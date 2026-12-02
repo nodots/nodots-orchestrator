@@ -19,6 +19,14 @@ const scope = require('./scope');
 
 const KINDS = new Set(['tracked-task', 'human-decision', 'external', 'foreign-lease', 'not-before']);
 
+// Any process left in the group session.pid leads (spawnDetached makes every
+// worker's wrapper a group leader). The group only, never the pid alone: once
+// the leader is gone its pid may belong to a process fleet does not own.
+function groupAlive(pid) {
+  if (!pid) return false;
+  try { process.kill(-pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
 function readExit(exitPath) {
   try { const t = fs.readFileSync(exitPath, 'utf8').trim(); return t === '' ? null : Number(t); } catch { return null; }
 }
@@ -55,7 +63,7 @@ function prFor(session, pulls) {
 }
 
 // classify(session, facts) -> { outcome, detail, next }
-//   outcome: pr | parked | escalate | relaunch | vanished
+//   outcome: pr | parked | stopped | escalate | relaunch | vanished
 //   next:    'escalate' | 'relaunch' | null
 // Pure: facts = { exitCode, blocker, pr, logEmpty, livedMs, lastWriteMs, logBytes }
 //   livedMs:     launch to now, the most the process can have lived
@@ -68,6 +76,14 @@ function prFor(session, pulls) {
 // a supervisor killing its control group, a reboot. A timeout kill also takes
 // the wrapper (signal() targets the process group), so a session reap killed
 // on timeout is classified by the timeout row, not here.
+//
+// stopped: a coordinator ran `fleet stop` (src/stop.js), which records
+// stopRequested before it signals. The kill is not the worker's failure, so it
+// is a relaunch, not an escalation; and it comes before the vanished, timeout
+// and exit rows, because the group kill takes the wrapper and leaves no exit
+// file. The stop removed agent-ready, so the cycle holds the relaunch until a
+// coordinator puts the label back. A PR or a BLOCKER.md the worker left first
+// still wins.
 function classify(session, facts) {
   if (facts.pr) {
     const draft = facts.pr.isDraft ? ' (draft)' : '';
@@ -79,6 +95,10 @@ function classify(session, facts) {
       return { outcome: 'parked', detail: `BLOCKER.md kind=${facts.blocker.kind}${facts.blocker.ask ? `: ${facts.blocker.ask}` : ''}`, next: null, alarm: past ? `BLOCKER kind=${facts.blocker.kind} date ${facts.blocker.notBefore} has passed` : null, kind: facts.blocker.kind };
     }
     return { outcome: 'escalate', detail: `BLOCKER.md without a recognized Kind (${facts.blocker.kind || 'none'})`, next: 'escalate', reason: 'blocker:none' };
+  }
+  if (session.stopRequested) {
+    const s = session.stopRequested;
+    return { outcome: 'stopped', detail: `stopped by the coordinator at ${s.at}: ${s.reason}`, next: 'relaunch', reason: 'stopped' };
   }
   if (session.status === 'running' && session.pid && !session.killedAt && facts.exitCode === null) {
     const livedSeconds = Math.max(0, Math.round((facts.livedMs || 0) / 1000));
@@ -141,7 +161,10 @@ function reap(cfg, state, pulls, now = Date.now(), blockerOnBranch = null) {
     }
     if (!['launching', 'running'].includes(session.status)) continue;
 
-    const alive = session.pid && isAlive(session.pid) && (!session.procStart || processStart(session.pid) === session.procStart);
+    const leaderAlive = session.pid && isAlive(session.pid) && (!session.procStart || processStart(session.pid) === session.procStart);
+    // A stop's SIGTERM takes the wrapper first; a worker left in its group
+    // until the SIGKILL is still live, and still holds its WIP slot.
+    const alive = leaderAlive || (session.stopRequested && groupAlive(session.pid));
     if (alive) {
       const age = now - Date.parse(session.startedAt);
       if (age > timeoutMs) {
@@ -194,4 +217,4 @@ function reap(cfg, state, pulls, now = Date.now(), blockerOnBranch = null) {
   return { live, reaped, requests };
 }
 
-module.exports = { reap, classify, blockerFor, prFor, readExit, KINDS };
+module.exports = { reap, classify, blockerFor, prFor, readExit, groupAlive, KINDS };
