@@ -182,6 +182,43 @@ node "$PLUGIN/bin/fleet.js" resume --reason "reviewed the last three reports; qu
 `skills/fleet/SKILL.md` tells a coordinator Claude session how to drive it and
 what each alarm asks for.
 
+## The fleet UI
+
+`fleet ui` serves the fleet UI to the person at this machine. It is
+`bin/fleet-ui.js` with its arguments passed through unchanged, so
+`fleet ui --help` prints the same usage as `node bin/fleet-ui.js --help`.
+
+```bash
+node "$PLUGIN/bin/fleet.js" ui                                  # ./fleet.config.json, a free port
+node "$PLUGIN/bin/fleet.js" ui --config fleet.config.json --port 8080
+node "$PLUGIN/bin/fleet.js" ui --peer owner/other-fleet#270@their-login
+```
+
+- **Start.** It binds `127.0.0.1` only and prints one URL on stdout:
+  `http://127.0.0.1:<port>/#token=<token>`. `--port 0`, the default, picks a
+  free port. Config is each `--config`, else `FLEET_CONFIG`, else
+  `./fleet.config.json`, unless a `--peer` is given. Stop it with Ctrl-C.
+- **Token.** Each start makes a new token. The page moves it from the address
+  bar to `sessionStorage` on load, and every `/api/` request sends it as a
+  bearer token; a request without it gets a 401.
+- **Actions.** `dry-run` (`cycle --json`), `cycle` (`cycle --apply --json`),
+  `resume` (`resume --reason`), and `stop` for one issue (`stop <issue> --apply
+  --reason`). Each runs the fleet command as a child process, one per fleet at
+  a time; a second request while one runs is a 409 naming the running one. Each
+  finished action is appended to `<stateDir>/ui-actions.jsonl`.
+- **Peers.** `--peer <owner/repo>#<epic>[@<account>[:<login>,...]]` adds
+  another machine's fleet, read-only, from GitHub under `<account>`. Its
+  actions are refused with a 403 and nothing runs.
+- **What it never does.**
+  - It does not host. `--host` is refused with exit 64; the server binds
+    `127.0.0.1` only.
+  - It does not act on a peer. Every action route answers a peer with a 403.
+  - It does not merge by itself. Its `cycle` action runs the same cycle as
+    `fleet cycle --apply`, so a target with `autoMerge` is merged by that
+    cycle, as it would be from the command line.
+  - It does not unpark a parked session by itself. Its `cycle` action runs the
+    same cycle, which may unpark one, as it would from the command line.
+
 ## Configuration
 
 `fleet.config.example.json` lists every key; `docs/developer-guide.md` has the
