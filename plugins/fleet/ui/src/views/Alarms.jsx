@@ -17,12 +17,14 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { get } from '../api.js';
 import { KINDS, entryOf, kindOf } from '../alarm-codes.js';
+import ActionButton from '../components/actions/ActionButton.jsx';
 
 // The Alarms view: what needs the coordinator. Alarms come from
 // GET /api/fleets/:id/alarms (open: in the newest cycle record; resolved: in an
 // older one only), the latch and streak from GET /api/fleets/:id/sessions, and
 // the count of cycles each alarm was open from GET /api/fleets/:id/cycles.
-// What a code means and what to do come from alarm-codes.js.
+// What a code means and what to do come from alarm-codes.js. Resume runs
+// fleet resume through U2.1's route, then reads all three again.
 
 const KIND_COLOR = { halt: 'error', decision: 'warning', fix: 'info' };
 
@@ -152,6 +154,7 @@ export default function Alarms({ fleet, packages }) {
   const [tab, setTab] = useState('open');
   const [kind, setKind] = useState('all');
   const [selected, setSelected] = useState(null);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -162,7 +165,7 @@ export default function Alarms({ fleet, packages }) {
       e => { if (live) setState({ status: 'error', error: e }); },
     );
     return () => { live = false; };
-  }, [fleet.id]);
+  }, [fleet.id, reload]);
 
   let body;
   if (state.status === 'error') body = <Alert severity="error">{state.error.message}</Alert>;
@@ -216,7 +219,12 @@ export default function Alarms({ fleet, packages }) {
 
   return (
     <Box>
-      <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Alarms</Typography>
+      {/* Resume sits outside the body: a reload shows the spinner, and the
+          dialog with the result stays open through it. */}
+      <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 2 }}>
+        <Typography variant="h5" component="h2" sx={{ flexGrow: 1 }}>Alarms</Typography>
+        <ActionButton fleetId={fleet.id} action="resume" onDone={() => setReload(n => n + 1)} buttonProps={{ variant: 'outlined' }} />
+      </Stack>
       {body}
     </Box>
   );

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
 import CssBaseline from '@mui/material/CssBaseline';
 import List from '@mui/material/List';
@@ -15,6 +14,7 @@ import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import { get } from './api.js';
+import ActionButton from './components/actions/ActionButton.jsx';
 import { countPackages } from './columns.js';
 import { views } from './views/index.js';
 
@@ -54,6 +54,8 @@ export default function App() {
   const [fleetId, setFleetId] = useState(null);
   const [packages, setPackages] = useState({ status: 'loading', fleetId: null });
   const [viewId, setViewId] = useState(views[0].id);
+  // Bumped when an action finishes, so the packages are read again.
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -76,7 +78,7 @@ export default function App() {
       e => { if (live) setPackages({ status: 'error', fleetId, error: e }); },
     );
     return () => { live = false; };
-  }, [fleetId]);
+  }, [fleetId, reload]);
 
   const fleet = fleets.status === 'ok' ? fleets.list.find(f => f.id === fleetId) : null;
   // Packages read for another fleet than the picked one are not this fleet's:
@@ -93,7 +95,8 @@ export default function App() {
     body = (
       <>
         <SummaryTiles packages={current.data} />
-        <View key={`${fleet.id}/${view.id}`} fleet={fleet} packages={current.data} />
+        {/* A finished action remounts the view, so it reads its own data again. */}
+        <View key={`${fleet.id}/${view.id}/${reload}`} fleet={fleet} packages={current.data} />
       </>
     );
   } else body = <CircularProgress aria-label="loading" />;
@@ -120,9 +123,17 @@ export default function App() {
               ))}
             </TextField>
           )}
-          {/* Actions arrive with U2.1. */}
-          <Button variant="contained" color="inherit" disabled>Dry run</Button>
-          <Button variant="contained" color="inherit" disabled>Run cycle</Button>
+          {/* U2.1's actions, enabled once a fleet is loaded. */}
+          {['dry-run', 'cycle'].map(action => (
+            <ActionButton
+              key={action}
+              action={action}
+              fleetId={fleet ? fleet.id : null}
+              disabled={!fleet}
+              onDone={() => setReload(n => n + 1)}
+              buttonProps={{ variant: 'contained', color: 'inherit' }}
+            />
+          ))}
         </Toolbar>
       </AppBar>
       <Box sx={{ display: 'flex' }}>
