@@ -5,13 +5,7 @@
   "allowedPaths": [
     "plugins/fleet/src/ui/actions.js",
     "plugins/fleet/src/ui/routes/actions.js",
-    "plugins/fleet/tests/ui-actions.test.sh",
-    "plugins/fleet/ui/src/App.jsx",
-    "plugins/fleet/ui/src/api.js",
-    "plugins/fleet/ui/src/views/Alarms.jsx",
-    "plugins/fleet/ui/src/components/actions/**",
-    "plugins/fleet/ui/test/actions*",
-    "plugins/fleet/ui/e2e/actions.spec.js"
+    "plugins/fleet/tests/ui-actions.test.sh"
   ],
   "forbiddenPaths": [
     "plugins/fleet/src/cycle.js",
@@ -35,12 +29,13 @@
     ".claude/**",
     "scripts/**",
     "docs/**",
-    "evals/**"
+    "evals/**",
+    "plugins/fleet/ui/**"
   ],
   "dependsOn": [
     "test/uv1-ui-views-gate"
   ],
-  "estimatedScope": "action runner, one route file, three UI controls",
+  "estimatedScope": "action runner and one route file",
   "execution": {
     "model": "strongest",
     "pattern": "implement+review",
