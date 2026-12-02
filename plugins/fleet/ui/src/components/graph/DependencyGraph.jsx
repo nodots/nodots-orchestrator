@@ -43,7 +43,7 @@ export default function DependencyGraph({ graph, box, critical, lit, litEdges, s
 
       {box.bands.map((b, i) => (
         <g key={b.label} data-band={b.label}>
-          <rect x={0} y={b.y} width={box.width} height={b.h} fill={i % 2 ? theme.palette.background.paper : theme.palette.grey[50]} stroke={theme.palette.divider} />
+          <rect x={0} y={b.y} width={box.width} height={b.h} fill={i % 2 ? theme.palette.background.paper : theme.palette.action.hover} stroke={theme.palette.divider} />
           <text x={8} y={b.y + 17} fontSize={12} fontWeight={600} fill={theme.palette.text.secondary}>{b.label}</text>
         </g>
       ))}
@@ -103,7 +103,7 @@ export default function DependencyGraph({ graph, box, critical, lit, litEdges, s
               width={n.w}
               height={n.h}
               rx={6}
-              fill={p.merged ? theme.palette.grey[200] : theme.palette.background.paper}
+              fill={p.merged ? theme.palette.action.selected : theme.palette.background.paper}
               stroke={isCritical ? red : p.launchable ? theme.palette.success.main : theme.palette.grey[500]}
               strokeWidth={isSelected ? 3.5 : isCritical || p.launchable ? 2.5 : 1}
             />

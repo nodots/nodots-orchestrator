@@ -10,6 +10,7 @@ import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+import { useTheme } from '@mui/material/styles';
 import { get } from '../api.js';
 import FleetGroup, { PeerNote } from '../components/FleetGroup.jsx';
 
@@ -121,6 +122,7 @@ const PAD = { top: 8, right: 8, bottom: 18, left: 24 };
 // own maximum. A record without the count is a hollow marker below the axis,
 // titled "no count", never plotted as a value.
 function SeriesChart({ label, field, records }) {
+  const { palette } = useTheme();
   const values = records.map(r => (r.counts && typeof r.counts[field] === 'number' ? r.counts[field] : null));
   const counted = values.filter(v => v !== null);
   const max = Math.max(0, ...counted);
@@ -142,13 +144,13 @@ function SeriesChart({ label, field, records }) {
     <Paper component="figure" aria-label={label} variant="outlined" sx={{ m: 0, p: 1 }}>
       <Typography component="figcaption" variant="caption" color="text.secondary">{label}</Typography>
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ display: 'block' }}>
-        <line data-testid="baseline" x1={PAD.left} x2={W - PAD.right} y1={baseline} y2={baseline} stroke="#c4c4c4" strokeWidth="1" />
-        <text x={PAD.left - 4} y={PAD.top + 4} fontSize="10" textAnchor="end" fill="#666" data-testid="y-max">{counted.length ? max : '–'}</text>
-        <text x={PAD.left - 4} y={baseline + 3} fontSize="10" textAnchor="end" fill="#666">0</text>
-        <text x={PAD.left} y={H - 2} fontSize="10" fill="#666">{records.length ? String(records[0].at || '').slice(0, 10) : ''}</text>
-        <text x={W - PAD.right} y={H - 2} fontSize="10" textAnchor="end" fill="#666">{records.length > 1 ? String(records[records.length - 1].at || '').slice(0, 10) : ''}</text>
+        <line data-testid="baseline" x1={PAD.left} x2={W - PAD.right} y1={baseline} y2={baseline} stroke={palette.divider} strokeWidth="1" />
+        <text x={PAD.left - 4} y={PAD.top + 4} fontSize="10" textAnchor="end" fill={palette.text.secondary} data-testid="y-max">{counted.length ? max : '–'}</text>
+        <text x={PAD.left - 4} y={baseline + 3} fontSize="10" textAnchor="end" fill={palette.text.secondary}>0</text>
+        <text x={PAD.left} y={H - 2} fontSize="10" fill={palette.text.secondary}>{records.length ? String(records[0].at || '').slice(0, 10) : ''}</text>
+        <text x={W - PAD.right} y={H - 2} fontSize="10" textAnchor="end" fill={palette.text.secondary}>{records.length > 1 ? String(records[records.length - 1].at || '').slice(0, 10) : ''}</text>
         {segments.filter(s => s.length > 1).map((s, i) => (
-          <polyline key={i} points={s.join(' ')} fill="none" stroke="#1f4e79" strokeWidth="2" strokeLinejoin="round" />
+          <polyline key={i} points={s.join(' ')} fill="none" stroke={palette.primary.main} strokeWidth="2" strokeLinejoin="round" />
         ))}
         {values.map((v, i) => (
           <g key={records[i].cycleId} data-testid="point">
@@ -156,8 +158,8 @@ function SeriesChart({ label, field, records }) {
             {/* A hit target larger than the mark, for the hover title. */}
             <circle cx={x(i)} cy={v === null ? below : y(v)} r="8" fill="transparent" />
             {v === null
-              ? <circle data-testid="mark" cx={x(i)} cy={below} r="3" fill="#fff" stroke="#888" strokeWidth="1.5" />
-              : <circle data-testid="mark" cx={x(i)} cy={y(v)} r="4" fill="#1f4e79" stroke="#fff" strokeWidth="2" />}
+              ? <circle data-testid="mark" cx={x(i)} cy={below} r="3" fill={palette.background.paper} stroke={palette.text.disabled} strokeWidth="1.5" />
+              : <circle data-testid="mark" cx={x(i)} cy={y(v)} r="4" fill={palette.primary.main} stroke={palette.background.paper} strokeWidth="2" />}
           </g>
         ))}
       </svg>

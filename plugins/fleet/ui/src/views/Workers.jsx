@@ -248,7 +248,7 @@ function DetailPanel({ detail }) {
         <Typography variant="caption" color="text.secondary">
           {log.truncated ? `the last ${log.lines.length} lines` : `${log.lines.length} lines`}
         </Typography>
-        <Box component="pre" data-testid="log-tail" sx={{ m: 0, p: 1, bgcolor: 'grey.100', overflow: 'auto', maxHeight: 400, fontSize: 12 }}>
+        <Box component="pre" data-testid="log-tail" sx={{ m: 0, p: 1, bgcolor: 'action.hover', overflow: 'auto', maxHeight: 400, fontSize: 12 }}>
           {log.lines.join('\n')}
         </Box>
       </>
@@ -267,7 +267,7 @@ function DetailPanel({ detail }) {
         {Array.isArray(worktree.status) && (worktree.status.length === 0
           ? <Typography variant="body2">worktree clean</Typography>
           : (
-            <Box component="pre" data-testid="worktree-status" sx={{ m: 0, p: 1, bgcolor: 'grey.100', overflow: 'auto', fontSize: 12 }}>
+            <Box component="pre" data-testid="worktree-status" sx={{ m: 0, p: 1, bgcolor: 'action.hover', overflow: 'auto', fontSize: 12 }}>
               {worktree.status.join('\n')}
             </Box>
           ))}

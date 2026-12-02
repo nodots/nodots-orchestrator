@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
@@ -9,19 +9,18 @@ import ListItemButton from '@mui/material/ListItemButton';
 import ListItemText from '@mui/material/ListItemText';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
+import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
-import { ThemeProvider, createTheme } from '@mui/material/styles';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import { ThemeProvider } from '@mui/material/styles';
 import { get } from './api.js';
 import ActionButton from './components/actions/ActionButton.jsx';
 import FleetGroup, { ALL_FLEETS } from './components/FleetGroup.jsx';
 import { countPackages } from './columns.js';
 import { views } from './views/index.js';
-
-export const theme = createTheme({
-  palette: { primary: { main: '#1f4e79' } },
-});
+import { initialMode, keepMode, makeTheme } from './theme.js';
 
 const NAV_WIDTH = 200;
 
@@ -60,6 +59,13 @@ export default function App() {
   // Bumped when an action finishes, so the packages are read again.
   const [reload, setReload] = useState(0);
   const all = fleetId === ALL_FLEETS;
+  const [mode, setMode] = useState(initialMode);
+  const theme = useMemo(() => makeTheme(mode), [mode]);
+  const toggleMode = () => {
+    const next = mode === 'dark' ? 'light' : 'dark';
+    keepMode(next);
+    setMode(next);
+  };
 
   useEffect(() => {
     let live = true;
@@ -164,6 +170,10 @@ export default function App() {
               buttonProps={{ variant: 'contained', color: 'inherit' }}
             />
           ))}
+          <FormControlLabel
+            control={<Switch checked={mode === 'dark'} onChange={toggleMode} color="default" />}
+            label="Dark mode"
+          />
         </Toolbar>
       </AppBar>
       <Box sx={{ display: 'flex' }}>
