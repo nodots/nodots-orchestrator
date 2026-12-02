@@ -1,0 +1,3 @@
+[
+  { "number": 710, "title": "[READY]: O1.1 Ingest", "body": "Closes #71", "state": "MERGED", "headRefName": "feat/o1-1", "headRefOid": "@SHA@", "isDraft": false, "url": "https://example.invalid/acme/other/pull/710", "repo": "acme/other" }
+]
