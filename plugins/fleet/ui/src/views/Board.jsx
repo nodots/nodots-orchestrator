@@ -70,6 +70,7 @@ export function DispatchButton({ fleet, p }) {
 function attemptText(dispatchState, id) {
   if (dispatchState.status === 'loading') return 'attempt loading';
   if (dispatchState.status === 'error') return 'attempt unknown';
+  if (dispatchState.status === 'peer') return 'attempt on the peer\'s machine';
   const list = dispatchState.dispatches[id];
   if (!Array.isArray(list) || list.length === 0) return 'not dispatched';
   const last = list[list.length - 1];
@@ -137,6 +138,8 @@ export default function Board({ fleet, packages }) {
   const [dispatchState, setDispatchState] = useState({ status: 'loading' });
 
   useEffect(() => {
+    // A peer's sessions are on its own machine: there is no dispatch history to read here.
+    if (fleet.peer) { setDispatchState({ status: 'peer' }); return undefined; }
     let live = true;
     setDispatchState({ status: 'loading' });
     get(`/api/fleets/${encodeURIComponent(fleet.id)}/sessions`).then(
@@ -144,7 +147,7 @@ export default function Board({ fleet, packages }) {
       e => { if (live) setDispatchState({ status: 'error', error: e }); },
     );
     return () => { live = false; };
-  }, [fleet.id]);
+  }, [fleet.id, fleet.peer]);
 
   const rows = packages.packages;
   const byColumn = Object.fromEntries(COLUMNS.map(c => [c.key, []]));

@@ -1,7 +1,8 @@
 import { useTheme } from '@mui/material/styles';
 import { edgePath } from './graph.js';
 
-// The graph as SVG: a band per phase, a box per package, a path per edge.
+// The graph as SVG: a band per phase, a box per package, a path per edge. The
+// fleet-of-fleets graph (U3.3) draws programs in it, a band per fleet.
 // Styling is by SVG presentation attributes only: fleet-ui's
 // Content-Security-Policy blocks inline style attributes.
 //
@@ -16,7 +17,7 @@ function short(text, n) {
   return text.length > n ? `${text.slice(0, n - 1)}…` : text;
 }
 
-export default function DependencyGraph({ graph, box, critical, lit, litEdges, selected, onHover, onSelect }) {
+export default function DependencyGraph({ graph, box, critical, lit, litEdges, selected, onHover, onSelect, label = 'Dependency graph' }) {
   const theme = useTheme();
   const red = theme.palette.error.main;
   const onCritical = new Set(critical);
@@ -26,7 +27,7 @@ export default function DependencyGraph({ graph, box, critical, lit, litEdges, s
   return (
     <svg
       role="group"
-      aria-label="Dependency graph"
+      aria-label={label}
       width={box.width}
       height={box.height}
       viewBox={`0 0 ${box.width} ${box.height}`}
@@ -78,6 +79,7 @@ export default function DependencyGraph({ graph, box, critical, lit, litEdges, s
           <g
             key={p.id}
             data-node={p.id}
+            data-in-band={p.phase || 'No phase'}
             data-critical={String(isCritical)}
             data-launchable={String(Boolean(p.launchable))}
             data-lit={flag(lit, p.id)}
