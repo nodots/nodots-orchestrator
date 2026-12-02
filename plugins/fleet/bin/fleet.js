@@ -18,6 +18,9 @@
  *   fleet claim  [--resume] [--dry-run] [--interactive] <issue> <worker>
  *                                                       an external worker starts on the package assigned to it;
  *                                                       --resume restarts its rework on a PR that failed review
+ *   fleet ui [--config <file> ...] [--peer <spec> ...] [--port <n>]
+ *                                                       serve the fleet UI on 127.0.0.1; the arguments go to
+ *                                                       bin/fleet-ui.js as given (fleet ui --help)
  *
  * Config: --config, else FLEET_CONFIG, else ./fleet.config.json.
  * Exit codes: 0 ok · 1 a label write failed, a claim refused, or a stop's tracker write failed ·
@@ -55,7 +58,7 @@ function parse(argv) {
 }
 
 function usage(code = EXIT.usage) {
-  process.stderr.write(fs.readFileSync(__filename, 'utf8').split('\n').slice(4, 26).map(l => l.replace(/^ \*\s?/, '')).join('\n') + '\n');
+  process.stderr.write(fs.readFileSync(__filename, 'utf8').split('\n').slice(4, 27).map(l => l.replace(/^ \*\s?/, '')).join('\n') + '\n');
   process.exit(code);
 }
 
@@ -91,6 +94,13 @@ function config(flags) {
 }
 
 function main() {
+  // fleet ui is fleet-ui.js with its arguments as given: its flags are its own,
+  // so they are not parsed here.
+  if (process.argv[2] === 'ui') {
+    const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'fleet-ui.js'), ...process.argv.slice(3)], { stdio: 'inherit' });
+    if (r.error) { process.stderr.write(`fleet ui: ${r.error.message}\n`); process.exit(EXIT.internal); }
+    process.exit(r.status === null ? EXIT.internal : r.status);
+  }
   const { _: pos, flags, configs } = parse(process.argv.slice(2));
   const cmd = pos[0];
   if (!cmd || flags.help || cmd === 'help') usage(cmd ? EXIT.ok : EXIT.usage);
