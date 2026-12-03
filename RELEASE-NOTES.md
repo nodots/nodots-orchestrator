@@ -1,5 +1,41 @@
 # Release notes
 
+## fleet 0.7.0 (2026-12-03)
+
+agentic-work-packages is unchanged at 1.8.0. Program U (#270), closed by its gates UV1 (#281), UV2 (#286) and UV3 (#291). Platform support is unchanged: `fleet` runs on macOS and Linux only.
+
+### What is in this release
+
+Since fleet 0.6.0:
+
+- **The fleet UI (program U).** `fleet ui` serves a local web UI for one or more fleets (#335). It is `bin/fleet-ui.js` with its arguments passed through.
+  - It binds `127.0.0.1` only and prints one URL with a session token. An `/api/` request without the token gets a 401. `--host` is refused with exit 64.
+  - Views: Board (#307), Dependencies (#314), Workers (#319), Alarms (#317), Cycles (#315) and Config with the doctor panel (#316). Each view has its own file in the registry (#309).
+  - Actions: Dry run, Run cycle and Resume (#325, #329), Stop for one issue with a `stopped` reap outcome and `fleet stop` (#328), Dispatch of a launchable package from Board and Dependencies (#326), and Config edit that validates, backs up the file, saves and runs doctor (#327). One action runs per fleet at a time; a second one gets a 409. Each finished action is appended to `<stateDir>/ui-actions.jsonl`.
+  - Peers: `--peer <owner/repo>#<epic>[@<account>]` adds another machine's fleet, read-only, from GitHub (#333). Every view covers all fleets, with a program graph across them (#334). An action on a peer gets a 403.
+  - A Dark mode switch in the app bar. The choice is kept in `localStorage`; with none kept, `prefers-color-scheme` picks (#338).
+  - The README, skill and developer guide cover `fleet ui` (#335).
+- **Each cycle's epic comment carries a summary** (#332): one `<!-- fleet-cycle-summary: {json} -->` line with `cycleId`, `at`, `outcome`, `counts`, `streak`, `latched`, `alarms` and `launched`. Past 8192 bytes, `launched` is dropped and `truncated: true` is set.
+- **A held retry whose PR merged is closed** (#322). `reap` closes it with outcome `pr` and removes the retry record.
+- **A stamp comment re-runs the PR's stamp check** (#310, closes #232).
+- **`check-secrets` pins gitleaks per platform** (#313, closes #226).
+- **`TEST_SH_STOP_AFTER=static`** stops `scripts/test.sh` after the static stages; the v0 gate's seeded runs use it (#312).
+- **The worker preamble and `CLAUDE.md`** say to run checks as `bash scripts/test.sh` from the worktree root (#318).
+
+### Upgrade notes
+
+- **Build the UI before `fleet ui`.** The build is not in the tree. Run `npm --prefix "$PLUGIN/ui" ci` and `npm --prefix "$PLUGIN/ui" run build`; the build needs Node `>=22.12.0`. Without a build, every page answers 503 with that command. `FLEET_UI_DIST` points the server at another build.
+- **The fleet UI is the one part of fleet with npm dependencies.** The `fleet` runtime stays dependency-free.
+- **A peer** needs a `gh` account that can read the peer's repo.
+- **Config edit** writes `<file>.bak-<timestamp>` beside the config on each save.
+
+### Known issues
+
+- **Fleet does not re-dispatch a PR whose CI is red after a passing review**, and a closed PR or session blocks a relaunch (#265).
+- **A worker's allow rules refuse some command forms**, and a denial parks the package (#330).
+- **`plugins/fleet/tests/stop.test.sh` fails on macOS**: `setsid` is absent, so `bash scripts/test.sh` ends `FAILED` there.
+- **Windows hosts** for `fleet` (#148).
+
 ## agentic-work-packages 1.8.0, fleet 0.6.0 (2026-11-29)
 
 Program X, closed by its gate XV1 (#303), and program E Phase 0, closed by EV0 (#235). Platform support is unchanged: `fleet` runs on macOS and Linux only.
