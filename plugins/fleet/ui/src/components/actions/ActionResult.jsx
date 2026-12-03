@@ -11,7 +11,7 @@ function Tail({ label, text }) {
   return (
     <>
       <Typography variant="subtitle2" sx={{ mt: 1 }}>{label}</Typography>
-      <Box component="pre" sx={{ m: 0, p: 1, bgcolor: 'grey.100', borderRadius: 1, maxHeight: 240, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 12 }}>
+      <Box component="pre" sx={{ m: 0, p: 1, bgcolor: 'action.hover', borderRadius: 1, maxHeight: 240, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 12 }}>
         {text}
       </Box>
     </>
