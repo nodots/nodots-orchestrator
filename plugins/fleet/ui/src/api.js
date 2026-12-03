@@ -71,3 +71,14 @@ export function get(path) {
 export function send(method, path, body) {
   return request(method, path, body, true);
 }
+
+// The fleet commands the UI runs, one route each (U2.1, src/ui/routes/actions.js).
+export const ACTIONS = ['dry-run', 'cycle', 'resume'];
+
+// runAction(fleetId, action, body) -> the run's result:
+// { args, exit, signal, timedOut, truncated, cycleId?, report, stdoutTail, stderrTail, logError? }.
+// Resume's body is { reason }; the others send {}.
+export function runAction(fleetId, action, body = {}) {
+  if (!ACTIONS.includes(action)) return Promise.reject(new ApiError(0, `no action route "${action}"`));
+  return send('POST', `/api/fleets/${encodeURIComponent(fleetId)}/actions/${action}`, body);
+}

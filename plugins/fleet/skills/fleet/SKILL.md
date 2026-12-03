@@ -73,6 +73,30 @@ A coordinator session runs cycles on an interval, for example with `/loop`,
 and reads each report. The runtime does the mechanical part; the coordinator
 decides what the report asks it to decide.
 
+## The fleet UI
+
+`fleet ui` serves the fleet UI on `127.0.0.1` for the person at this machine.
+It passes its arguments to `bin/fleet-ui.js` unchanged; `fleet ui --help` lists
+them: `--config <file>` (repeatable), `--peer <owner/repo>#<epic>[@<account>[:<login>,...]]`
+(repeatable, read-only), and `--port <n>` (default `0`, a free port).
+
+```bash
+node "$FLEET" ui --config fleet.config.json --port 8080
+```
+
+It prints one URL, `http://127.0.0.1:<port>/#token=<token>`, and the token is
+new on every start. Open that URL; the page uses the token for every request.
+
+The UI offers `dry-run`, `cycle`, `resume` (with a reason) and `stop` (one
+issue, with a reason). Each runs the same command as the CLI, one at a time per
+fleet, and is logged to `<stateDir>/ui-actions.jsonl`. A coordinator does not
+need the UI to run any of these; it is the same runtime seen in a browser.
+
+It never hosts (`--host` is refused), never acts on a peer (a peer's actions
+answer 403), and never merges or unparks by itself. Its `cycle` action is the
+ordinary cycle, so a merge or an unpark that the cycle would do from the CLI is
+done from the UI too.
+
 ## Reading the report
 
 Every cycle ends in exactly one outcome (the cycle contract):

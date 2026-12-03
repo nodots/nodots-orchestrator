@@ -10,6 +10,7 @@
  *   fleet status [--json]                               local state and live sessions, read-only
  *   fleet resume --reason <text>                        clear the stop latch
  *   fleet doctor                                        binaries, plugin, labels, contract, worker files, worktreesDir, identity, base ref, broad allow rules, label provenance
+ *   fleet stop <issue> [--apply] [--reason <text>]      stop one worker and hold its package; dry run unless --apply
  *   fleet daemon --config <a.json> [--config <b.json> ...] [--interval <minutes>]
  *                                                       cycle --apply per config on an interval and on worker exit
  *   fleet standards init --target <owner/repo> [--write] draft the target's .claude/standards.json and validate it
@@ -17,10 +18,14 @@
  *   fleet claim  [--resume] [--dry-run] [--interactive] <issue> <worker>
  *                                                       an external worker starts on the package assigned to it;
  *                                                       --resume restarts its rework on a PR that failed review
+ *   fleet ui [--config <file> ...] [--peer <spec> ...] [--port <n>]
+ *                                                       serve the fleet UI on 127.0.0.1; the arguments go to
+ *                                                       bin/fleet-ui.js as given (fleet ui --help)
  *
  * Config: --config, else FLEET_CONFIG, else ./fleet.config.json.
- * Exit codes: 0 ok · 1 a label write failed, or a claim refused · 64 usage · 69 missing binary ·
- * 70 internal · 75 collection truncated · 78 latched · 79 another cycle holds the lock
+ * Exit codes: 0 ok · 1 a label write failed, a claim refused, or a stop's tracker write failed ·
+ * 64 usage · 69 missing binary · 70 internal · 75 collection truncated · 78 latched ·
+ * 79 another cycle holds the lock
  */
 
 const fs = require('fs');
@@ -53,7 +58,7 @@ function parse(argv) {
 }
 
 function usage(code = EXIT.usage) {
-  process.stderr.write(fs.readFileSync(__filename, 'utf8').split('\n').slice(4, 24).map(l => l.replace(/^ \*\s?/, '')).join('\n') + '\n');
+  process.stderr.write(fs.readFileSync(__filename, 'utf8').split('\n').slice(4, 27).map(l => l.replace(/^ \*\s?/, '')).join('\n') + '\n');
   process.exit(code);
 }
 
@@ -89,6 +94,13 @@ function config(flags) {
 }
 
 function main() {
+  // fleet ui is fleet-ui.js with its arguments as given: its flags are its own,
+  // so they are not parsed here.
+  if (process.argv[2] === 'ui') {
+    const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'fleet-ui.js'), ...process.argv.slice(3)], { stdio: 'inherit' });
+    if (r.error) { process.stderr.write(`fleet ui: ${r.error.message}\n`); process.exit(EXIT.internal); }
+    process.exit(r.status === null ? EXIT.internal : r.status);
+  }
   const { _: pos, flags, configs } = parse(process.argv.slice(2));
   const cmd = pos[0];
   if (!cmd || flags.help || cmd === 'help') usage(cmd ? EXIT.ok : EXIT.usage);
@@ -272,6 +284,24 @@ function main() {
     store.save(state);
     process.stdout.write(`latch cleared${was ? ` (was: ${was.reason} at ${was.at})` : ' (was not latched)'}; reason recorded.\n`);
     process.exit(EXIT.ok);
+  }
+
+  if (cmd === 'stop') {
+    // A coordinator stops one worker (src/stop.js). An unknown flag is refused,
+    // never ignored: a mistyped --apply would otherwise be a silent dry run.
+    const n = Number(pos[1]);
+    const unknown = Object.keys(flags).filter(k => !['apply', 'reason', 'config'].includes(k));
+    if (unknown.length) process.stderr.write(`fleet stop: unknown option ${unknown.map(k => `--${k}`).join(', ')}\n`);
+    const badReason = 'reason' in flags && (typeof flags.reason !== 'string' || !flags.reason.trim() || flags.reason.includes('\0'));
+    if (unknown.length || badReason || !/^\d+$/.test(String(pos[1] || '')) || !Number.isInteger(n) || n <= 0 || pos.length !== 2) {
+      process.stderr.write('fleet stop: usage: fleet stop <issue> [--apply] [--reason <text>]; a --reason must not be blank\n');
+      process.exit(EXIT.usage);
+    }
+    const cfg = config(flags);
+    const r = require('../src/stop').stop(cfg, { issue: n, apply: Boolean(flags.apply), reason: flags.reason }, { store: new Store(cfg.stateDir), tracker: new Tracker(cfg.bins) });
+    process.stdout.write(JSON.stringify(r.report, null, 2) + '\n');
+    process.stderr.write(`fleet stop: ${r.summary}\n`);
+    process.exit(r.exit);
   }
 
   if (cmd === 'doctor') {

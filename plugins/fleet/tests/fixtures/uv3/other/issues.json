@@ -1,0 +1,23 @@
+[
+  {
+    "number": 7,
+    "title": "Epic: program O, the peer's",
+    "state": "OPEN",
+    "labels": ["epic"],
+    "body": "The peer's epic. It has no **Part of** line, so it is not a package."
+  },
+  {
+    "number": 71,
+    "title": "O1.1 Ingest",
+    "state": "CLOSED",
+    "labels": ["agent-ready", "cell:merged", "worker:x"],
+    "body": "**Part of** #7 · **Phase 1 · Core** · **Repo:** `acme/other`\n\n### Goal\nIngest. Merged.\n\n### SCOPE.json\n```json\n{\"feature\": \"o1-1\", \"branch\": \"feat/o1-1\", \"allowedPaths\": [\"src/ingest/**\"], \"dependsOn\": [], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 72,
+    "title": "O1.2 Export",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:queued", "worker:x"],
+    "body": "**Part of** #7 · **Phase 1 · Core** · **Repo:** `acme/other`\n\n### Goal\nExport. Queued for x, an external worker, so a cycle here launches nothing.\n\n### SCOPE.json\n```json\n{\"feature\": \"o1-2\", \"branch\": \"feat/o1-2\", \"allowedPaths\": [\"src/export/**\"], \"dependsOn\": [\"feat/o1-1\"], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  }
+]

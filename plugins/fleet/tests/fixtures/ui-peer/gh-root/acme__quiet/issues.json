@@ -1,0 +1,16 @@
+[
+  {
+    "number": 9,
+    "title": "Fixture epic: a peer that has posted no summary",
+    "state": "OPEN",
+    "labels": [{ "name": "epic" }],
+    "body": "The epic."
+  },
+  {
+    "number": 91,
+    "title": "Z1.1 Quiet package",
+    "state": "OPEN",
+    "labels": [{ "name": "agent-ready" }, { "name": "cell:queued" }, { "name": "worker:a" }],
+    "body": "**Part of** #9 · **Phase 1 · Quiet** · **Repo:** `acme/quiet`\n\n### SCOPE.json\n```json\n{\"feature\": \"z1-1\", \"branch\": \"feat/z1-1\", \"allowedPaths\": [\"src/**\"], \"dependsOn\": [], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  }
+]

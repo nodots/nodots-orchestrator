@@ -1,0 +1,11 @@
+{
+  "5": [
+    { "id": 9001, "login": "x", "created_at": "2026-12-01T10:00:00Z", "body": "## Cycle 20261201T100000Z-aaa\n\n<!-- fleet-cycle-summary: {\"cycleId\":\"20261201T100000Z-aaa\",\"at\":\"2026-12-01T10:00:00Z\",\"outcome\":\"ok\",\"counts\":{\"queued\":2,\"active\":0,\"merged\":1},\"streak\":0,\"latched\":null,\"alarms\":[{\"code\":\"no-movement\",\"issue\":52}],\"launched\":[]} -->" },
+    { "id": 9002, "login": "x", "created_at": "2026-12-01T11:00:00Z", "body": "## Cycle 20261201T110000Z-bbb\n\n<!-- fleet-cycle-summary: {\"cycleId\":\"20261201T110000Z-bbb\",\"at\":\"2026-12-01T11:00:00Z\",\"outcome\":\"ok\",\"counts\":{\"queued\":1,\"active\":1,\"merged\":1},\"streak\":1,\"latched\":null,\"alarms\":[{\"code\":\"stale-pr\",\"issue\":54},{\"code\":\"budget\",\"issue\":null}],\"launched\":[{\"id\":\"Q1.4\",\"issue\":54,\"worker\":\"b\"}]} -->" },
+    { "id": 9003, "login": "mallory", "created_at": "2026-12-01T12:00:00Z", "body": "<!-- fleet-cycle-summary: {\"cycleId\":\"20261201T120000Z-evil\",\"at\":\"2026-12-01T12:00:00Z\",\"outcome\":\"ok\",\"counts\":{\"queued\":0,\"active\":0,\"merged\":9},\"streak\":0,\"latched\":null,\"alarms\":[],\"launched\":[]} -->" },
+    { "id": 9004, "login": "x", "created_at": "2026-12-01T12:30:00Z", "body": "A plain comment from the coordinator: no summary in it." }
+  ],
+  "401": [
+    { "id": 9401, "login": "b", "created_at": "2026-12-01T09:00:00Z", "body": "VERIFIED: ci-401 @ 4444444444444444444444444444444444444444\n\ntest: bash scripts/test.sh\nALL PASS" }
+  ]
+}

@@ -1,0 +1,8 @@
+[
+  { "action": "dry-run", "method": "POST", "path": "/api/fleets/fleet/actions/dry-run" },
+  { "action": "cycle", "method": "POST", "path": "/api/fleets/fleet/actions/cycle" },
+  { "action": "resume", "method": "POST", "path": "/api/fleets/fleet/actions/resume", "body": { "reason": "UV2 gate: latch checked" } },
+  { "action": "launch", "method": "POST", "path": "/api/fleets/fleet/actions/launch", "body": { "issue": 14 } },
+  { "action": "stop", "method": "POST", "path": "/api/fleets/fleet/actions/stop", "body": { "issue": 12, "reason": "UV2 gate: stop P1.2" } },
+  { "action": "config-save", "method": "PUT", "path": "/api/fleets/fleet/config", "body": "@CONFIG_RAW@" }
+]

@@ -10,7 +10,9 @@ import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+import { useTheme } from '@mui/material/styles';
 import { get } from '../api.js';
+import FleetGroup, { PeerNote } from '../components/FleetGroup.jsx';
 
 // The Cycles view: the cycle records in <stateDir>/cycles/, from
 // GET /api/fleets/:id/cycles (newest first, src/ui/model.js). A counts chart
@@ -120,6 +122,7 @@ const PAD = { top: 8, right: 8, bottom: 18, left: 24 };
 // own maximum. A record without the count is a hollow marker below the axis,
 // titled "no count", never plotted as a value.
 function SeriesChart({ label, field, records }) {
+  const { palette } = useTheme();
   const values = records.map(r => (r.counts && typeof r.counts[field] === 'number' ? r.counts[field] : null));
   const counted = values.filter(v => v !== null);
   const max = Math.max(0, ...counted);
@@ -141,13 +144,13 @@ function SeriesChart({ label, field, records }) {
     <Paper component="figure" aria-label={label} variant="outlined" sx={{ m: 0, p: 1 }}>
       <Typography component="figcaption" variant="caption" color="text.secondary">{label}</Typography>
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ display: 'block' }}>
-        <line data-testid="baseline" x1={PAD.left} x2={W - PAD.right} y1={baseline} y2={baseline} stroke="#c4c4c4" strokeWidth="1" />
-        <text x={PAD.left - 4} y={PAD.top + 4} fontSize="10" textAnchor="end" fill="#666" data-testid="y-max">{counted.length ? max : '–'}</text>
-        <text x={PAD.left - 4} y={baseline + 3} fontSize="10" textAnchor="end" fill="#666">0</text>
-        <text x={PAD.left} y={H - 2} fontSize="10" fill="#666">{records.length ? String(records[0].at || '').slice(0, 10) : ''}</text>
-        <text x={W - PAD.right} y={H - 2} fontSize="10" textAnchor="end" fill="#666">{records.length > 1 ? String(records[records.length - 1].at || '').slice(0, 10) : ''}</text>
+        <line data-testid="baseline" x1={PAD.left} x2={W - PAD.right} y1={baseline} y2={baseline} stroke={palette.divider} strokeWidth="1" />
+        <text x={PAD.left - 4} y={PAD.top + 4} fontSize="10" textAnchor="end" fill={palette.text.secondary} data-testid="y-max">{counted.length ? max : '–'}</text>
+        <text x={PAD.left - 4} y={baseline + 3} fontSize="10" textAnchor="end" fill={palette.text.secondary}>0</text>
+        <text x={PAD.left} y={H - 2} fontSize="10" fill={palette.text.secondary}>{records.length ? String(records[0].at || '').slice(0, 10) : ''}</text>
+        <text x={W - PAD.right} y={H - 2} fontSize="10" textAnchor="end" fill={palette.text.secondary}>{records.length > 1 ? String(records[records.length - 1].at || '').slice(0, 10) : ''}</text>
         {segments.filter(s => s.length > 1).map((s, i) => (
-          <polyline key={i} points={s.join(' ')} fill="none" stroke="#1f4e79" strokeWidth="2" strokeLinejoin="round" />
+          <polyline key={i} points={s.join(' ')} fill="none" stroke={palette.primary.main} strokeWidth="2" strokeLinejoin="round" />
         ))}
         {values.map((v, i) => (
           <g key={records[i].cycleId} data-testid="point">
@@ -155,8 +158,8 @@ function SeriesChart({ label, field, records }) {
             {/* A hit target larger than the mark, for the hover title. */}
             <circle cx={x(i)} cy={v === null ? below : y(v)} r="8" fill="transparent" />
             {v === null
-              ? <circle data-testid="mark" cx={x(i)} cy={below} r="3" fill="#fff" stroke="#888" strokeWidth="1.5" />
-              : <circle data-testid="mark" cx={x(i)} cy={y(v)} r="4" fill="#1f4e79" stroke="#fff" strokeWidth="2" />}
+              ? <circle data-testid="mark" cx={x(i)} cy={below} r="3" fill={palette.background.paper} stroke={palette.text.disabled} strokeWidth="1.5" />
+              : <circle data-testid="mark" cx={x(i)} cy={y(v)} r="4" fill={palette.primary.main} stroke={palette.background.paper} strokeWidth="2" />}
           </g>
         ))}
       </svg>
@@ -211,7 +214,68 @@ function Detail({ r }) {
   );
 }
 
-export default function Cycles({ fleet }) {
+// summaryLines(s) -> [{ title, lines }]: the sections of a peer's cycle summary
+// (U3.1): its alarms and its launches, each section shown when it has lines.
+export function summaryLines(s) {
+  const out = [];
+  const alarms = list(s.alarms).map(a => `${a.code}${issueRef(a.issue)}${a.detail ? `: ${a.detail}` : ''}`);
+  const launched = list(s.launched).map(l => `${l.id}${issueRef(l.issue)} → worker:${l.worker}`);
+  if (alarms.length) out.push({ title: 'Alarms', lines: alarms });
+  if (launched.length) out.push({ title: 'Launched', lines: launched });
+  return out;
+}
+
+// A peer's cycles: its records are on its own machine, so the newest cycle
+// summary its coordinators posted on its epic (U3.1, read by peers.js) stands
+// for them. Read-only.
+function PeerCycles({ packages }) {
+  const s = packages.summary;
+  let body;
+  if (packages.summaryError) body = <Alert severity="error">{packages.summaryError}</Alert>;
+  else if (!s) body = <Typography color="text.secondary">{`No cycle summary from its coordinators (${(packages.coordinators || []).join(', ')}).`}</Typography>;
+  else {
+    const counts = countLines(s.counts);
+    body = (
+      <Paper component="section" aria-label={`Cycle ${s.cycleId}`} variant="outlined" sx={{ p: 2, maxWidth: 640 }}>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+          <Typography variant="h6" component="h4">{s.cycleId}</Typography>
+          <Chip size="small" label={s.outcome || 'no outcome'} />
+        </Stack>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          {`${s.at} · streak ${s.streak}${s.latched ? ' · latched' : ''}${s.comment ? ` · posted by ${s.comment.author}` : ''}`}
+        </Typography>
+        <Box component="section" aria-label="Counts" sx={{ mb: 2 }}>
+          <Typography variant="subtitle2" component="h5">Counts</Typography>
+          <Typography variant="body2">{counts.length ? counts.join(' · ') : 'no counts in this summary'}</Typography>
+        </Box>
+        {summaryLines(s).map(sec => <Section key={sec.title} title={sec.title} lines={sec.lines} />)}
+      </Paper>
+    );
+  }
+  return (
+    <>
+      <PeerNote>A peer, read-only from GitHub: its cycle records are on its own machine. This is the newest cycle summary its coordinators posted.</PeerNote>
+      {body}
+    </>
+  );
+}
+
+// One fleet's cycles, or with all (the shell's "All fleets" entries) every
+// fleet's, grouped by fleet.
+export default function Cycles({ fleet, packages, all }) {
+  const one = (f, data) => (f.peer ? <PeerCycles packages={data} /> : <FleetCycles fleet={f} />);
+  return (
+    <Box>
+      <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Cycles</Typography>
+      {all
+        ? all.map(entry => <FleetGroup key={entry.fleet.id} entry={entry}>{data => one(entry.fleet, data)}</FleetGroup>)
+        : one(fleet, packages)}
+    </Box>
+  );
+}
+Cycles.allFleets = true;
+
+function FleetCycles({ fleet }) {
   const [state, setState] = useState({ status: 'loading' });
   const [outcome, setOutcome] = useState('all');
   const [selected, setSelected] = useState(null);
@@ -272,10 +336,5 @@ export default function Cycles({ fleet }) {
     );
   }
 
-  return (
-    <Box>
-      <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Cycles</Typography>
-      {body}
-    </Box>
-  );
+  return body;
 }

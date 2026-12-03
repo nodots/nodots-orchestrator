@@ -1,7 +1,8 @@
 import { useTheme } from '@mui/material/styles';
 import { edgePath } from './graph.js';
 
-// The graph as SVG: a band per phase, a box per package, a path per edge.
+// The graph as SVG: a band per phase, a box per package, a path per edge. The
+// fleet-of-fleets graph (U3.3) draws programs in it, a band per fleet.
 // Styling is by SVG presentation attributes only: fleet-ui's
 // Content-Security-Policy blocks inline style attributes.
 //
@@ -16,7 +17,7 @@ function short(text, n) {
   return text.length > n ? `${text.slice(0, n - 1)}…` : text;
 }
 
-export default function DependencyGraph({ graph, box, critical, lit, litEdges, selected, onHover, onSelect }) {
+export default function DependencyGraph({ graph, box, critical, lit, litEdges, selected, onHover, onSelect, label = 'Dependency graph' }) {
   const theme = useTheme();
   const red = theme.palette.error.main;
   const onCritical = new Set(critical);
@@ -26,7 +27,7 @@ export default function DependencyGraph({ graph, box, critical, lit, litEdges, s
   return (
     <svg
       role="group"
-      aria-label="Dependency graph"
+      aria-label={label}
       width={box.width}
       height={box.height}
       viewBox={`0 0 ${box.width} ${box.height}`}
@@ -42,7 +43,7 @@ export default function DependencyGraph({ graph, box, critical, lit, litEdges, s
 
       {box.bands.map((b, i) => (
         <g key={b.label} data-band={b.label}>
-          <rect x={0} y={b.y} width={box.width} height={b.h} fill={i % 2 ? theme.palette.background.paper : theme.palette.grey[50]} stroke={theme.palette.divider} />
+          <rect x={0} y={b.y} width={box.width} height={b.h} fill={i % 2 ? theme.palette.background.paper : theme.palette.action.hover} stroke={theme.palette.divider} />
           <text x={8} y={b.y + 17} fontSize={12} fontWeight={600} fill={theme.palette.text.secondary}>{b.label}</text>
         </g>
       ))}
@@ -78,6 +79,7 @@ export default function DependencyGraph({ graph, box, critical, lit, litEdges, s
           <g
             key={p.id}
             data-node={p.id}
+            data-in-band={p.phase || 'No phase'}
             data-critical={String(isCritical)}
             data-launchable={String(Boolean(p.launchable))}
             data-lit={flag(lit, p.id)}
@@ -101,7 +103,7 @@ export default function DependencyGraph({ graph, box, critical, lit, litEdges, s
               width={n.w}
               height={n.h}
               rx={6}
-              fill={p.merged ? theme.palette.grey[200] : theme.palette.background.paper}
+              fill={p.merged ? theme.palette.action.selected : theme.palette.background.paper}
               stroke={isCritical ? red : p.launchable ? theme.palette.success.main : theme.palette.grey[500]}
               strokeWidth={isSelected ? 3.5 : isCritical || p.launchable ? 2.5 : 1}
             />

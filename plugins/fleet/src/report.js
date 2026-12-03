@@ -115,11 +115,37 @@ function render(r) {
   return lines.join('\n');
 }
 
+// The machine-readable summary post() appends to the epic comment, so a reader
+// on another machine reads the cycle without parsing the Markdown. render()
+// stays byte-for-byte what it was (verify-stage.test.sh pins it). Past
+// SUMMARY_MAX bytes the launched rows are dropped and truncated is set.
+const SUMMARY_MAX = 8192;
+// "<" and ">" are escaped so no value can close the HTML comment early;
+// JSON.parse reads the escapes back as the same characters.
+const summaryComment = s => `<!-- fleet-cycle-summary: ${JSON.stringify(s).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')} -->`;
+
+function summaryBlock(r) {
+  const s = {
+    cycleId: r.cycleId,
+    at: r.at,
+    outcome: r.outcome,
+    counts: r.counts,
+    streak: r.streak,
+    latched: r.latched || null,
+    alarms: (r.alarms || []).map(a => ({ code: a.code, issue: a.issue === undefined ? null : a.issue })),
+    launched: r.launched || [],
+  };
+  const full = summaryComment(s);
+  if (Buffer.byteLength(full) <= SUMMARY_MAX) return full;
+  const { launched, ...rest } = s;
+  return summaryComment({ ...rest, truncated: true });
+}
+
 // post(tracker, cfg, report) -> { ok, skipped?, error? }
 function post(tracker, cfg, report) {
   const existing = tracker.listComments(cfg.repo, cfg.epic);
   if (existing.ok && existing.comments.some(c => String(c.body || '').includes(MARKER(report.cycleId)))) return { ok: true, skipped: true };
-  const r = tracker.comment(cfg.repo, cfg.epic, render(report));
+  const r = tracker.comment(cfg.repo, cfg.epic, `${render(report)}\n${summaryBlock(report)}`);
   return r.ok ? { ok: true, url: r.url } : { ok: false, error: r.error };
 }
 

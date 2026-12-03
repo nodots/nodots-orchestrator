@@ -1,0 +1,59 @@
+#!/usr/bin/env node
+'use strict';
+// gh for the ui-peer fixture (U3.2): a read-only GitHub of peer fleets.
+//
+//   $GH_PEER_ROOT/<owner>__<repo>/   issues.json, prs.json, comments.json
+//                                    ({"<number>": [{id, body, created_at, login}]})
+//   $GH_PEER_LOG                     one line per call: { argv, ghToken }, the
+//                                    GH_TOKEN the call saw (null when unset)
+//
+// Answers only the reads a peer makes:
+//   auth token -u <account>          token-<account>
+//   api user [--jq .login]           the login of GH_TOKEN token-<login>, else local-user
+//   issue list --repo <r> ...        issues.json
+//   pr list --repo <r> ...           prs.json
+//   api repos/<r>/issues/<n>/comments ...
+//                                    one {id, body, created_at, login} per line,
+//                                    as --paginate --jq '... | @json' prints
+// Anything else fails, so a write never passes for a read.
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = process.env.GH_PEER_ROOT;
+const LOG = process.env.GH_PEER_LOG;
+if (!ROOT || !LOG) { process.stderr.write('fixtures/ui-peer/gh: GH_PEER_ROOT and GH_PEER_LOG must be set\n'); process.exit(2); }
+
+const argv = process.argv.slice(2);
+fs.appendFileSync(LOG, JSON.stringify({ argv, ghToken: process.env.GH_TOKEN === undefined ? null : process.env.GH_TOKEN }) + '\n');
+
+const out = v => process.stdout.write(typeof v === 'string' ? v : JSON.stringify(v) + '\n');
+const fail = msg => { process.stderr.write(`fixtures/ui-peer/gh: ${msg}\n`); process.exit(1); };
+
+function dirOf(repo) {
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo || '') || repo.includes('..')) fail(`not an owner/repo: ${JSON.stringify(repo)}`);
+  const dir = path.join(ROOT, repo.replace('/', '__'));
+  if (!fs.existsSync(dir)) fail(`no repo ${repo}`);
+  return dir;
+}
+const read = (dir, name, dflt) => { const f = path.join(dir, name); return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : dflt; };
+const repoFlag = () => { const i = argv.indexOf('--repo'); return i >= 0 ? argv[i + 1] : null; };
+
+const [a, b] = argv;
+if (a === 'auth' && b === 'token') {
+  const i = argv.indexOf('-u');
+  if (i < 0 || !argv[i + 1]) fail('auth token needs -u <account>');
+  out(`token-${argv[i + 1]}\n`);
+} else if (a === 'api' && b === 'user') {
+  const login = process.env.GH_TOKEN ? process.env.GH_TOKEN.replace(/^token-/, '') : 'local-user';
+  out(argv.includes('--jq') ? `${login}\n` : { login });
+} else if (a === 'issue' && b === 'list') {
+  out(read(dirOf(repoFlag()), 'issues.json', []));
+} else if (a === 'pr' && b === 'list') {
+  out(read(dirOf(repoFlag()), 'prs.json', []));
+} else if (a === 'api' && /^repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.test(b || '')) {
+  const [, owner, repo, , n] = b.split('/');
+  const list = read(dirOf(`${owner}/${repo}`), 'comments.json', {})[n] || [];
+  out(list.map(c => JSON.stringify(c) + '\n').join(''));
+} else {
+  fail(`unhandled ${JSON.stringify(argv)}`);
+}

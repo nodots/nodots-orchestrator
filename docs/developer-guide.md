@@ -215,9 +215,10 @@ coordinator session.
 | `resume --reason <text>` | state | clear the stop latch; the reason is recorded |
 | `doctor` | nothing | binaries, plugin scripts, worker contract, hooks and workspace trust in each target, labels, epic, label provenance |
 | `claim [--resume] [--dry-run] [--interactive] <issue> <worker>` | without `--dry-run`: a worktree, the scope commit and a push (none with `--resume`), a session log | an external worker starts on its assigned package; `--resume` restarts its rework on a PR that failed review |
+| `ui [--config <file> ...] [--peer <spec> ...] [--port <n>]` | nothing of its own; the actions it runs write as the commands they run | serves the fleet UI on `127.0.0.1`; the arguments go to `bin/fleet-ui.js` unparsed, so `ui --help` is that bin's usage |
 
-All take `--config <file>`; otherwise `FLEET_CONFIG`, otherwise
-`./fleet.config.json`.
+All take `--config <file>`, except `ui`, which passes it on; otherwise
+`FLEET_CONFIG`, otherwise `./fleet.config.json`.
 
 Exit codes: `0` ok · `1` a label write failed, or a claim refused · `64` usage · `69` missing
 binary · `70` internal · `75` collection truncated · `78` latched · `79` another
@@ -283,6 +284,26 @@ Worker logs: `<stateDir>/logs/<issue>-<attempt>.log`, the
 `plugins/fleet/tests/*.test.sh`. `cycle.test.sh` runs a whole pass against a
 bare git remote, the real plugin scripts, a stateful `gh` stub
 (`tests/stubs/gh.js`) and a scripted `claude` stub (`tests/stubs/claude.sh`).
+
+### The UI
+
+The UI is `plugins/fleet/ui`, a Vite and React package and the only part of
+fleet with npm dependencies. Its server is `bin/fleet-ui.js`, which
+`fleet ui` runs; the server reads the built files from `ui/dist`, or from
+`$FLEET_UI_DIST` when that is set.
+
+```bash
+npm --prefix plugins/fleet/ui ci
+npm --prefix plugins/fleet/ui exec -- playwright install chromium   # once per machine
+npm --prefix plugins/fleet/ui run lint
+npm --prefix plugins/fleet/ui test                          # vitest, unit tests
+npm --prefix plugins/fleet/ui run build                     # to ui/dist
+npm --prefix plugins/fleet/ui run e2e                       # Playwright, against a built UI
+```
+
+`bash scripts/test.sh` runs these steps in that order (stage 6) and builds to a
+temporary directory, so `ui/dist` is not touched. The fixture tests for the
+server and the alias are `plugins/fleet/tests/ui-*.test.sh`.
 
 ## 6. Repository scripts
 
