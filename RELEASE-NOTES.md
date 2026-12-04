@@ -1,5 +1,35 @@
 # Release notes
 
+## agentic-work-packages 1.8.2, fleet 0.8.0 (2026-12-04)
+
+Gitea as tracker and code host (#345, #348). Platform support is unchanged: `fleet` runs on macOS and Linux only.
+
+### What is in this release
+
+- **Gitea support in fleet** (#345).
+  - New optional config key `forge`, on the host repo and on each target (`targets[].forge`): `{ "type": "github" }` or `{ "type": "gitea", "url": "https://git.example.com" }`.
+  - Absent, fleet discovers the forge: a `.gitea/` directory in the clone means Gitea at the host of the clone's `http(s)` origin; otherwise GitHub. The host repo takes the forge of the target with its name, else the one Gitea URL all targets share.
+  - fleet reads and writes Gitea through its REST API with the token in `FLEET_GITEA_TOKEN`.
+  - On a fleet with a Gitea repo, `gh` resolves to `bin/gitea-shim/gh` for the fleet, the scripts and the workers. It answers their commands for Gitea repos and hands every other call to the real `gh`.
+  - `fleet doctor` prints a `forge` line per repo: the forge, its source and the token's login. It warns when the config names `github` for a clone with a `.gitea/` directory.
+  - `ci.gate: github-actions` reads Gitea Actions on a Gitea target.
+- **agentic-work-packages**: `references/adapter-github.md` §Gitea covers filing a program on Gitea.
+
+### Upgrade notes
+
+- **Set `FLEET_GITEA_TOKEN`** for a fleet with a Gitea repo. Without it, every call on that repo fails, and `fleet doctor` reports it.
+- **Create the labels first on Gitea**: an unknown label in a Gitea issue filter matches every issue, and Gitea adds no label that does not exist. Run `bootstrap-github-labels.sh` through the shim.
+- **An ssh origin on a `.gitea/` clone** needs `forge.url` in the config.
+- **A `gh` command the shim does not emulate** fails on a Gitea repo and names the command.
+
+### Known issues
+
+- **Fleet does not re-dispatch a PR whose CI is red after a passing review**, and a closed PR or session blocks a relaunch (#265).
+- **A worker's allow rules refuse some command forms**, and a denial parks the package (#330).
+- **`plugins/fleet/tests/stop.test.sh` fails on macOS**: `setsid` is absent, so `bash scripts/test.sh` ends `FAILED` there.
+- **Windows hosts** for `fleet` (#148).
+- **`fleet ui` peers on Gitea**: a peer is read from GitHub.
+
 ## agentic-work-packages 1.8.1, fleet 0.7.1 (2026-12-04)
 
 Fixes for a large host repo and for an installed fleet UI (#346). Platform support is unchanged: `fleet` runs on macOS and Linux only.
