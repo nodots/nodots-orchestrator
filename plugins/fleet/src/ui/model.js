@@ -172,7 +172,7 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
     if (!refresh && hit && now() - hit.at < ttlMs) return hit.data;
     cache.delete(fleet.file);
     const cfg = fleet.config;
-    const tracker = new Tracker(cfg.bins);
+    const tracker = new Tracker(cfg.bins, cfg.forges);
     const list = tracker.listIssues(cfg.repo, { label: cfg.programLabel });
     if (!list.ok) throw httpError(502, `issue list for ${cfg.repo} failed: ${list.error}`);
     const issues = list.issues.filter(i => scope.partOf(i.body) === cfg.epic);

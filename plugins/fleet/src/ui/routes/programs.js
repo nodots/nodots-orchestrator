@@ -88,7 +88,7 @@ function readEpic(fleet) {
   } else {
     // The epic issue itself, not the host repo's issue list.
     ({ repo, epic } = fleet.config);
-    const v = new Tracker(fleet.config.bins).viewIssue(repo, epic);
+    const v = new Tracker(fleet.config.bins, fleet.config.forges).viewIssue(repo, epic);
     if (!v.ok) throw httpError(502, `epic #${epic} in ${repo} cannot be read: ${v.error}`);
     issues = [v.issue];
   }

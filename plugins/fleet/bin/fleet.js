@@ -156,7 +156,7 @@ function main() {
     }
     const cfg = config(flags);
     const resume = Boolean(flags.resume);
-    const r = require('../src/claim').claim(cfg, { issue: n, worker, dryRun: Boolean(flags['dry-run']), interactive: Boolean(flags.interactive), resume }, { tracker: new Tracker(cfg.bins) });
+    const r = require('../src/claim').claim(cfg, { issue: n, worker, dryRun: Boolean(flags['dry-run']), interactive: Boolean(flags.interactive), resume }, { tracker: new Tracker(cfg.bins, cfg.forges) });
     if (!r.ok) { process.stderr.write(`fleet claim: ${r.source === 'claim' ? 'claim' : 'launch'}-${r.stage}: ${r.error}\n`); process.exit(1); }
     const p = r.plan;
     const head = [`issue: #${p.issue} ${p.id}`, `worktree: ${p.worktree}`, `branch: ${p.branch}`, `base: ${p.base}`, `identity: ${p.identity}`, `session: ${p.session}`];
@@ -249,7 +249,7 @@ function main() {
   if (cmd === 'reap') {
     const cfg = config(flags);
     const store = new Store(cfg.stateDir);
-    const tracker = new Tracker(cfg.bins);
+    const tracker = new Tracker(cfg.bins, cfg.forges);
     const state = store.load();
     const pulls = [];
     const heads = Object.values(state.sessions).map(s => s.branch);
@@ -299,7 +299,7 @@ function main() {
       process.exit(EXIT.usage);
     }
     const cfg = config(flags);
-    const r = require('../src/stop').stop(cfg, { issue: n, apply: Boolean(flags.apply), reason: flags.reason }, { store: new Store(cfg.stateDir), tracker: new Tracker(cfg.bins) });
+    const r = require('../src/stop').stop(cfg, { issue: n, apply: Boolean(flags.apply), reason: flags.reason }, { store: new Store(cfg.stateDir), tracker: new Tracker(cfg.bins, cfg.forges) });
     process.stdout.write(JSON.stringify(r.report, null, 2) + '\n');
     process.stderr.write(`fleet stop: ${r.summary}\n`);
     process.exit(r.exit);
@@ -311,6 +311,17 @@ function main() {
     const check = (ok, label, detail) => { process.stdout.write(`${ok ? 'ok   ' : 'FAIL '} ${label}${detail ? `: ${detail}` : ''}\n`); if (!ok) bad++; };
     const warn = (label, detail) => process.stdout.write(`WARN  ${label}: ${detail}\n`);
     for (const [name, bin] of Object.entries(cfg.bins)) { const r = run(bin, ['--version'], { timeoutMs: 15000 }); check(r.status === 0, `${name} (${bin})`, r.status === 0 ? r.stdout.trim().split('\n')[0] : (r.error || r.stderr.trim())); }
+    // The forge of each repo, where it came from, and for Gitea the token's login.
+    {
+      const tracker = new Tracker(cfg.bins, cfg.forges);
+      for (const [repo, f] of Object.entries(cfg.forges)) {
+        const where = f.type === 'gitea' ? `gitea ${f.url}` : 'github';
+        if (f.type !== 'gitea') { check(true, `forge ${repo}`, `${where} (from ${f.source})`); continue; }
+        const me = tracker.login(repo);
+        check(me.ok, `forge ${repo}`, me.ok ? `${where} (from ${f.source}), token of ${me.login}` : `${where} (from ${f.source}): ${me.error}`);
+      }
+      for (const t of cfg.targets) if (t.forge.mismatch) warn(`forge ${t.repo}`, `the config names github, and ${t.forge.mismatch}; the config wins`);
+    }
     check(fs.existsSync(path.join(cfg.scriptsDir, 'sync-cells.sh')), 'sync-cells.sh', cfg.scriptsDir);
     check(fs.existsSync(path.join(cfg.scriptsDir, 'assign-cells.sh')), 'assign-cells.sh', cfg.scriptsDir);
     check(fs.existsSync(cfg.contractPath), 'worker-contract.md', cfg.contractPath);
@@ -344,7 +355,7 @@ function main() {
       const id = require('../src/launch').readIdentity(cfg.bins.git, t.localPath);
       check(id.ok, `commit identity for ${t.repo}`, id.ok ? `${id.name} <${id.email}>` : id.error);
     }
-    const tracker = new Tracker(cfg.bins);
+    const tracker = new Tracker(cfg.bins, cfg.forges);
     const labels = run(cfg.bins.gh, ['label', 'list', '--repo', cfg.repo, '--limit', '200', '--json', 'name', '--jq', '[.[].name]'], { timeoutMs: 60000 });
     if (labels.status === 0) {
       let have = []; try { have = JSON.parse(labels.stdout); } catch { /* ignore */ }
@@ -355,7 +366,7 @@ function main() {
     const list = tracker.listIssues(cfg.repo, { label: cfg.programLabel });
     if (!cfg.coordinators.length) warn('coordinators', 'not set; fleet trusts agent-ready, cell:* and worker:* from any account');
     else {
-      const me = tracker.login();
+      const me = tracker.login(cfg.repo);
       if (!me.ok) check(false, "fleet's gh login", `cannot be read: ${me.error}`);
       // Logins compare lowercased, as the cycle's coordinator check does (X0.3b).
       else if (!cfg.coordinators.some(c => String(c).toLowerCase() === me.login.toLowerCase())) check(false, `fleet's gh login ${me.login} is not in coordinators`, `${cfg.coordinators.join(', ')}; sync, assign and promote write labels as it, so the cycle refuses config-invalid`);

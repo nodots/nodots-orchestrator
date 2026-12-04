@@ -181,7 +181,11 @@ function apply(cfg, target, log = () => {}) {
   const del = rm.status === 0 ? g(['branch', '-q', '-D', branch]) : rm;
   if (del.status !== 0) log(`warning: ${branch} is pushed, but removing ${worktree} or the local branch failed: ${why(del)}`);
   const base = launch.baseBranch(target);
-  const prCommand = `gh pr create --repo ${target.repo} --base ${base} --head ${branch} --title "chore: install agentic-work-packages ${version} worker files" --body "Installs the worker hooks, the worker contract and the hook registrations of agentic-work-packages ${version}, written by fleet install."`;
+  // A target on Gitea: the same command through the gh shim (forge/config.js).
+  const gitea = target.forge && target.forge.type === 'gitea'
+    ? `FLEET_FORGES='${JSON.stringify({ [target.repo]: { type: 'gitea', url: target.forge.url, bases: target.forge.bases || [] } })}' ${require('./forge/config').SHIM_DIR}/`
+    : '';
+  const prCommand = `${gitea}gh pr create --repo ${target.repo} --base ${base} --head ${branch} --title "chore: install agentic-work-packages ${version} worker files" --body "Installs the worker hooks, the worker contract and the hook registrations of agentic-work-packages ${version}, written by fleet install."`;
   return { ok: true, branch, worktree, plan: p, prCommand };
 }
 

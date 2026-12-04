@@ -119,7 +119,7 @@ function readyStage({ cfg, state, apply, tracker, synced, issues, live, held, al
 
 function runCycle(cfg, { apply = false, log = () => {} } = {}) {
   const store = new Store(cfg.stateDir);
-  const tracker = new Tracker(cfg.bins);
+  const tracker = new Tracker(cfg.bins, cfg.forges);
   const id = cycleId();
   const at = new Date().toISOString();
   const r = { cycleId: id, at, dryRun: !apply, outcome: null, movement: [], counts: {}, alarms: [], launched: [], reaped: [], escalations: [], parked: [], promoted: [], assigned: [], held: [], verify: [], review: [], merge: [], sync: null, streak: 0, latched: null };
@@ -160,7 +160,7 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
     // With coordinators set, fleet's own login must be one: sync, assign and
     // promote write coordinator labels as it. Read once, before promote.
     if (cfg.coordinators.length) {
-      const me = tracker.login();
+      const me = tracker.login(cfg.repo);
       if (!me.ok) { alarm('login-failed', `gh api user: ${me.error}; with coordinators set, fleet cannot tell its own label writes from another account's`); r.outcome = 'alarm'; return { report: r, exit: EXIT.internal }; }
       try { requireFleetCoordinator(cfg, me.login); }
       catch (e) {

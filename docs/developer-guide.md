@@ -234,7 +234,8 @@ the config file's directory. Validation is in `src/config.js`.
 | `repo` | required | host repo holding the issue graph, `owner/name` |
 | `epic` | required | epic issue number |
 | `programLabel` | absent | the label every package of the program carries, such as `program:payments`; the issue reads, the sync and doctor ask GitHub for it, so their cost follows the program's size. Absent, they list every issue in the host repo |
-| `targets` | required | `[{ repo, localPath, defaultBranch }]`; `defaultBranch` defaults to `main` |
+| `targets` | required | `[{ repo, localPath, defaultBranch, forge }]`; `defaultBranch` defaults to `main` |
+| `forge` | discovered | where the host repo lives: `{ "type": "github" }` or `{ "type": "gitea", "url": "https://git.example.com" }`. A target takes the same key. Absent, a clone with a `.gitea/` directory is on Gitea at its `http(s)` origin's host, and any other clone is on GitHub; the host repo takes its forge from the target of the same name, else from the one Gitea URL all targets share. The Gitea token comes from `FLEET_GITEA_TOKEN` |
 | `workers` | required | `{ <id>: { mode } }`, mode `local`, `cloud` (not implemented) or `external` (labeled and observed only) |
 | `wipCap` | 4 | packages in flight across all workers |
 | `worktreesDir` | `<first target's parent>/<name>-worktrees` | where worker worktrees go |
