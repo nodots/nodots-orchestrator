@@ -252,7 +252,8 @@ function main() {
     const tracker = new Tracker(cfg.bins);
     const state = store.load();
     const pulls = [];
-    for (const t of cfg.targets) { const p = tracker.listPulls(t.repo); if (p.ok) pulls.push(...p.pulls); }
+    const heads = Object.values(state.sessions).map(s => s.branch);
+    for (const t of cfg.targets) { const p = tracker.listPulls(t.repo, heads); if (p.ok) pulls.push(...p.pulls); }
     const out = reapMod.reap(cfg, state, pulls);
     if (flags.apply) store.save(state);
     process.stdout.write(JSON.stringify({ dryRun: !flags.apply, ...out }, null, 2) + '\n');
@@ -350,8 +351,8 @@ function main() {
       for (const l of ['agent-ready', 'cell:queued', 'cell:active', 'cell:awaiting-review', 'cell:blocked', 'cell:merged', 'cell:contract-change', ...cfg.workerIds.map(w => `worker:${w}`), ...(cfg.readyForReview ? ['ready-for-review'] : [])]) check(have.includes(l), `label ${l}`, have.includes(l) ? '' : 'run bootstrap-github-labels.sh');
     } else check(false, `gh label list ${cfg.repo}`, labels.error || labels.stderr.trim());
     // Label provenance (X0.3): who applied agent-ready, cell:* and worker:* on
-    // every open issue in the host repo, the epic's or not. Off, it reads nothing.
-    const list = tracker.listIssues(cfg.repo);
+    // the epic's open issues, the packages the cycle acts on. Off, it reads nothing.
+    const list = tracker.listIssues(cfg.repo, { label: cfg.programLabel });
     if (!cfg.coordinators.length) warn('coordinators', 'not set; fleet trusts agent-ready, cell:* and worker:* from any account');
     else {
       const me = tracker.login();
@@ -360,13 +361,11 @@ function main() {
       else if (!cfg.coordinators.some(c => String(c).toLowerCase() === me.login.toLowerCase())) check(false, `fleet's gh login ${me.login} is not in coordinators`, `${cfg.coordinators.join(', ')}; sync, assign and promote write labels as it, so the cycle refuses config-invalid`);
       if (!list.ok) check(false, 'label provenance', `not checked, issue list ${cfg.repo} cannot be read: ${list.error}`);
       else {
-        const open = list.issues.filter(i => String(i.state).toUpperCase() === 'OPEN');
-        const byNumber = new Map(open.map(i => [i.number, i]));
-        const outside = n => (scope.partOf(byNumber.get(n).body) === cfg.epic ? '' : ` (outside epic #${cfg.epic})`);
+        const open = list.issues.filter(i => String(i.state).toUpperCase() === 'OPEN' && scope.partOf(i.body) === cfg.epic);
         const judged = open.filter(i => i.labels.some(provenance.JUDGED)).length;
         const p = provenance.foreign(cfg, open, tracker);
-        for (const e of p.errors) check(false, `label provenance on #${e.number} ${e.id}`, `timeline cannot be read: ${e.error}${outside(e.number)}`);
-        for (const f of p.flagged) check(false, `label ${f.label} on #${f.number} ${f.id}`, `applied by ${f.actor === null ? 'an unknown account (no labeled event by a known login)' : f.actor}, not a coordinator${outside(f.number)}`);
+        for (const e of p.errors) check(false, `label provenance on #${e.number} ${e.id}`, `timeline cannot be read: ${e.error}`);
+        for (const f of p.flagged) check(false, `label ${f.label} on #${f.number} ${f.id}`, `applied by ${f.actor === null ? 'an unknown account (no labeled event by a known login)' : f.actor}, not a coordinator`);
         if (!p.errors.length && !p.flagged.length) check(true, 'label provenance', `${judged} issues, all from coordinators`);
       }
     }

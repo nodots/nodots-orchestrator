@@ -11,7 +11,8 @@
 //   auth token -u <account>          token-<account>
 //   api user [--jq .login]           the login of GH_TOKEN token-<login>, else local-user
 //   issue list --repo <r> ...        issues.json
-//   pr list --repo <r> ...           prs.json
+//   api graphql -f owner= -f name= -f h<i>=<branch> ...
+//                                    alias p<i>: the prs.json rows on that branch
 //   api repos/<r>/issues/<n>/comments ...
 //                                    one {id, body, created_at, login} per line,
 //                                    as --paginate --jq '... | @json' prints
@@ -48,8 +49,15 @@ if (a === 'auth' && b === 'token') {
   out(argv.includes('--jq') ? `${login}\n` : { login });
 } else if (a === 'issue' && b === 'list') {
   out(read(dirOf(repoFlag()), 'issues.json', []));
-} else if (a === 'pr' && b === 'list') {
-  out(read(dirOf(repoFlag()), 'prs.json', []));
+} else if (a === 'api' && b === 'graphql') {
+  const vars = {};
+  argv.forEach((x, i) => { if (argv[i - 1] === '-f') { const k = x.indexOf('='); vars[x.slice(0, k)] = x.slice(k + 1); } });
+  const prs = read(dirOf(`${vars.owner}/${vars.name}`), 'prs.json', []);
+  const repository = {};
+  for (const k of Object.keys(vars).filter(k => /^h\d+$/.test(k))) {
+    repository[`p${k.slice(1)}`] = { pageInfo: { hasNextPage: false }, nodes: prs.filter(p => p.headRefName === vars[k]) };
+  }
+  out({ data: { repository } });
 } else if (a === 'api' && /^repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.test(b || '')) {
   const [, owner, repo, , n] = b.split('/');
   const list = read(dirOf(`${owner}/${repo}`), 'comments.json', {})[n] || [];

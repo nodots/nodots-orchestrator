@@ -5,7 +5,7 @@
   "description": "Fleet UI. The only part of fleet with npm dependencies; the rest of fleet stays dependency-free.",
   "type": "module",
   "engines": {
-    "node": ">=22.12.0"
+    "node": "^20.19.0 || >=22.12.0"
   },
   "scripts": {
     "build": "vite build",

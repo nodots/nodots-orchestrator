@@ -3,7 +3,9 @@
 /*
  * The tracker is the bus. This is the only module that talks to gh, so what
  * the runtime reads and writes there is listable in one place:
- *   reads:  issue list (with bodies), issue view, PR list, the open PRs against
+ *   reads:  issue list (with bodies, filtered to the program label when the
+ *           config names one), issue view, the PRs on given head branches (one
+ *           GraphQL query per HEADS_PER_QUERY branches), the open PRs against
  *           one base with their checks, comments and labels (the ready stage),
  *           PR view, PR checks, issue comments, an issue's timeline (who
  *           applied each label), the login gh runs as
@@ -17,6 +19,63 @@
 const { run, runJson } = require('./exec');
 
 const PAGE_LIMIT = Number(process.env.FLEET_PAGE_LIMIT || 1000);
+
+// The PRs on a set of head branches, without listing the repo's PRs: one
+// GraphQL query per HEADS_PER_QUERY branches, each branch an aliased
+// pullRequests(headRefName:) field, newest first. The owner, the name and every
+// branch are GraphQL variables (gh api graphql -f), never part of the query
+// text. A branch with more than PRS_PER_HEAD PRs is an error, not a cut list.
+const HEADS_PER_QUERY = 50;
+const PRS_PER_HEAD = 20;
+const PR_FIELDS = 'number title body state headRefName headRefOid isDraft url baseRefName';
+
+function pullsByHeadQuery(count) {
+  const vars = Array.from({ length: count }, (_, i) => `$h${i}:String!`).join(',');
+  const fields = Array.from({ length: count }, (_, i) =>
+    `p${i}:pullRequests(headRefName:$h${i},first:${PRS_PER_HEAD},orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage} nodes{${PR_FIELDS}}}`).join(' ');
+  return `query($owner:String!,$name:String!,${vars}){repository(owner:$owner,name:$name){${fields}}}`;
+}
+
+// The gh argv for one batch of heads (at most HEADS_PER_QUERY).
+function pullsByHeadArgs(repo, heads) {
+  const [owner, name] = String(repo).split('/');
+  return ['api', 'graphql', '-f', `query=${pullsByHeadQuery(heads.length)}`, '-f', `owner=${owner}`, '-f', `name=${name}`,
+    ...heads.flatMap((h, i) => ['-f', `h${i}=${h}`])];
+}
+
+// The batch's answer -> { ok, pulls } or { ok:false, error }.
+function pullsFromGraphql(json, repo, heads) {
+  const r = json && json.data && json.data.repository;
+  if (!r || typeof r !== 'object') return { ok: false, error: `PR query for ${repo}: no repository in the answer` };
+  const pulls = [];
+  for (let i = 0; i < heads.length; i++) {
+    const f = r[`p${i}`];
+    if (!f || !Array.isArray(f.nodes)) return { ok: false, error: `PR query for ${repo}: no answer for branch ${heads[i]}` };
+    if (f.pageInfo && f.pageInfo.hasNextPage) return { ok: false, error: `branch ${heads[i]} in ${repo} has more than ${PRS_PER_HEAD} PRs` };
+    pulls.push(...f.nodes);
+  }
+  return { ok: true, pulls };
+}
+
+// Each branch once, in order; a branch that is not a string or is empty is dropped.
+function uniqueHeads(branches) {
+  return [...new Set((branches || []).filter(b => typeof b === 'string' && b))];
+}
+
+// runGh(args) -> { json, error }: the caller's gh, so a peer's token reaches it.
+function pullsByHead(runGh, repo, branches) {
+  const heads = uniqueHeads(branches);
+  const pulls = [];
+  for (let at = 0; at < heads.length; at += HEADS_PER_QUERY) {
+    const batch = heads.slice(at, at + HEADS_PER_QUERY);
+    const r = runGh(pullsByHeadArgs(repo, batch));
+    if (r.json === null || r.json === undefined) return { ok: false, error: r.error || `PR query for ${repo} failed`, pulls: [] };
+    const p = pullsFromGraphql(r.json, repo, batch);
+    if (!p.ok) return { ...p, pulls: [] };
+    pulls.push(...p.pulls);
+  }
+  return { ok: true, pulls };
+}
 
 // `gh api --paginate` without --jq or --slurp prints each page's JSON array in
 // turn, with nothing guaranteed between them: `[..][..]`. Split the text at
@@ -57,10 +116,12 @@ function timelineEvents(text) {
 class Tracker {
   constructor(bins) { this.gh = bins.gh; this.git = bins.git; }
 
-  // Open and closed: a merged package's issue is closed by GitHub.
-  listIssues(repo) {
+  // Open and closed: a merged package's issue is closed by GitHub. With
+  // { label }, only the issues carrying it (gh issue list --label), so the
+  // cost follows the program's size, not the host repo's.
+  listIssues(repo, { label } = {}) {
     const r = runJson(this.gh, ['issue', 'list', '--repo', repo, '--state', 'all', '--limit', String(PAGE_LIMIT),
-      '--json', 'number,title,body,labels,state']);
+      ...(label ? ['--label', label] : []), '--json', 'number,title,body,labels,state']);
     if (r.json === null) return { ok: false, error: r.error || r.stderr.trim() || `gh exited ${r.status}`, issues: [] };
     if (r.json.length >= PAGE_LIMIT) return { ok: false, error: `issue list filled the page limit of ${PAGE_LIMIT}; raise FLEET_PAGE_LIMIT`, issues: [], truncated: true };
     return { ok: true, issues: r.json.map(i => ({ ...i, labels: (i.labels || []).map(l => (typeof l === 'string' ? l : l.name)) })) };
@@ -72,11 +133,13 @@ class Tracker {
     return { ok: true, issue: { ...r.json, labels: (r.json.labels || []).map(l => l.name) } };
   }
 
-  listPulls(repo) {
-    const r = runJson(this.gh, ['pr', 'list', '--repo', repo, '--state', 'all', '--limit', String(PAGE_LIMIT),
-      '--json', 'number,title,body,state,headRefName,headRefOid,isDraft,url']);
-    if (r.json === null) return { ok: false, error: r.error || r.stderr.trim(), pulls: [] };
-    return { ok: true, pulls: r.json };
+  // The PRs, open and closed, whose head is one of <branches>: never the
+  // repo's whole PR list. No branches is no call and no PRs.
+  listPulls(repo, branches) {
+    return pullsByHead(args => {
+      const r = runJson(this.gh, args);
+      return { json: r.json, error: r.error || r.stderr.trim() || `gh exited ${r.status}` };
+    }, repo, branches);
   }
 
   // The open PRs against <base>, with what the ready stage (ready.js) judges.
@@ -216,4 +279,4 @@ class Tracker {
   }
 }
 
-module.exports = { Tracker, timelineEvents };
+module.exports = { Tracker, timelineEvents, pullsByHead, pullsByHeadArgs, HEADS_PER_QUERY, PRS_PER_HEAD };

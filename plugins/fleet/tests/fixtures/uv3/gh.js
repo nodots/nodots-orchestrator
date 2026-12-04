@@ -34,6 +34,10 @@ function repoOf(args) {
   if (i >= 0) return args[i + 1];
   const inline = args.find(a => a.startsWith('--repo='));
   if (inline) return inline.slice('--repo='.length);
+  if (args[0] === 'api' && args[1] === 'graphql') {
+    const v = k => { const f = args.find((x, j) => args[j - 1] === '-f' && x.startsWith(`${k}=`)); return f ? f.slice(k.length + 1) : null; };
+    if (v('owner') !== null && v('name') !== null) return `${v('owner')}/${v('name')}`;
+  }
   if (args[0] === 'api') {
     const m = /^\/?repos\/([^/]+)\/([^/?]+)/.exec(args[1] || '');
     if (m) return `${m[1]}/${m[2]}`;

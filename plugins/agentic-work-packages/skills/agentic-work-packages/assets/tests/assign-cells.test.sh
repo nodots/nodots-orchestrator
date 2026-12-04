@@ -181,6 +181,14 @@ calls=$(cat "$STUB_CALLS")
 assert_contains "$calls" "--state open" "the collector reads open issues, the only ones that carry load"
 assert_not_contains "$calls" "issue edit" "a dry run never calls issue edit"
 assert_contains "$(row 91)" "worker:b" "live state goes through the same derivation"
+assert_not_contains "$calls" "--label" "without --label, the issue list asks for no label"
+
+: > "$STUB_CALLS"
+OUT=$(GH_BIN="$STUB/gh" bash "$SCRIPT" --repo example/host --workers a,b --label program:m 2>&1); EXIT=$?
+assert_eq 0 "$EXIT" "--label: the collector runs end to end"
+assert_contains "$(grep 'issue list' "$STUB_CALLS")" "--label program:m" "--label: the issue list asks GitHub for the label"
+OUT=$(bash "$SCRIPT" --repo example/host --workers a,b --label '' 2>&1); EXIT=$?
+assert_eq 64 "$EXIT" "--label with no name exits 64"
 
 : > "$STUB_CALLS"
 OUT=$(GH_BIN="$STUB/gh" bash "$SCRIPT" --repo example/host --workers a,b --apply 2>&1); EXIT=$?

@@ -139,6 +139,13 @@ Dry run is the default. `--state <file.json>` runs the same derivation over a
 saved state file, which is how the fixture test exercises every rule without
 touching a network.
 
+In a host repo with a long history, pass `--epic <n>` and `--label <program
+label>`. The issue list then asks GitHub for the label, and the PRs are read by
+each package's head branch (its SCOPE.json branch, or a branch carrying its
+package id) instead of listing every PR in the target repo. A PR on any other
+branch is not seen. `assign-cells.sh --label` limits its open-issue list, and
+so its WIP count, to the label the same way.
+
 ### Several target repos
 
 `--target` is repeatable, one per repo the program touches. The issue graph

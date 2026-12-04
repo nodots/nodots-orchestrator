@@ -233,6 +233,7 @@ the config file's directory. Validation is in `src/config.js`.
 |---|---|---|
 | `repo` | required | host repo holding the issue graph, `owner/name` |
 | `epic` | required | epic issue number |
+| `programLabel` | absent | the label every package of the program carries, such as `program:payments`; the issue reads, the sync and doctor ask GitHub for it, so their cost follows the program's size. Absent, they list every issue in the host repo |
 | `targets` | required | `[{ repo, localPath, defaultBranch }]`; `defaultBranch` defaults to `main` |
 | `workers` | required | `{ <id>: { mode } }`, mode `local`, `cloud` (not implemented) or `external` (labeled and observed only) |
 | `wipCap` | 4 | packages in flight across all workers |

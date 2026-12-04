@@ -23,8 +23,12 @@ const crypto = require('crypto');
 
 const BIND = '127.0.0.1';
 const MAX_BODY = 64 * 1024;
-const BUILD_CMD = 'npm --prefix plugins/fleet/ui run build';
-const DEFAULT_DIST = path.resolve(__dirname, '..', '..', 'ui', 'dist');
+// The UI's source folder in this copy of the plugin: plugins/fleet/ui in the
+// repo, <plugin root>/ui in an installed plugin. The build command names it
+// by its absolute path, so it works from wherever the plugin is.
+const UI_DIR = path.resolve(__dirname, '..', '..', 'ui');
+const BUILD_CMD = `npm --prefix ${UI_DIR} ci && npm --prefix ${UI_DIR} run build`;
+const DEFAULT_DIST = path.join(UI_DIR, 'dist');
 const ROUTES_DIR = path.join(__dirname, 'routes');
 
 const SECURITY_HEADERS = {
@@ -197,7 +201,7 @@ function serveStatic(req, res, distDir) {
 /*
  * createServer({ port, fleets, distDir, routes, token }) -> { server, token, listen() }
  *   fleets:  [{ file, config }] — the loaded configs, passed to every handler
- *   distDir: static root; default $FLEET_UI_DIST, else plugins/fleet/ui/dist
+ *   distDir: static root; default $FLEET_UI_DIST, else <plugin root>/ui/dist
  *   port:    0 picks a free port; the Host and Origin checks use the bound one
  *
  * A handler is called as handler({ req, body, json, fleets, params, query }):
@@ -328,4 +332,4 @@ function createServer(opts = {}) {
 // startServer(opts) -> Promise<{ server, token, port, url }>, listening on 127.0.0.1.
 function startServer(opts) { return createServer(opts).listen(); }
 
-module.exports = { createServer, startServer, loadRoutes, BIND, MAX_BODY, BUILD_CMD, SECURITY_HEADERS };
+module.exports = { createServer, startServer, loadRoutes, BIND, MAX_BODY, BUILD_CMD, UI_DIR, DEFAULT_DIST, SECURITY_HEADERS };

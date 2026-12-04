@@ -175,7 +175,7 @@ assert_eq "404" "$(code "$BASE/link.txt")" "a symlink in dist that points outsid
 # --- no dist ------------------------------------------------------------------------
 must_start "$TMP/no-such-dist" "$TMP/ui2.out"
 assert_eq "503" "$(code "http://127.0.0.1:$PORT/")" "no dist directory: GET / is 503"
-assert_contains "$(curl -s "http://127.0.0.1:$PORT/")" "npm --prefix plugins/fleet/ui run build" "the 503 names the build command"
+assert_contains "$(curl -s "http://127.0.0.1:$PORT/")" "npm --prefix $FLEET/ui ci && npm --prefix $FLEET/ui run build" "the 503 names the build command, with the plugin's own ui folder"
 
 # --- bind address and flags ------------------------------------------------------------
 OUT=$(node "$BIN" --config "$CFG" --host 0.0.0.0 2>&1); RC=$?

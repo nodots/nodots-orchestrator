@@ -223,11 +223,13 @@ node "$PLUGIN/bin/fleet.js" ui --peer owner/other-fleet#270@their-login
 
 `fleet.config.example.json` lists every key; `docs/developer-guide.md` has the
 full table and `src/config.js` the validation. The keys below decide which
-accounts fleet trusts and which PRs it hands to a person:
+accounts fleet trusts, which PRs it hands to a person, and how much of the
+host repo it reads:
 
 | Key | Default | Meaning |
 |---|---|---|
 | `coordinators` | absent (`[]`) | GitHub logins trusted to apply `agent-ready`, `cell:*` and `worker:*`. A package carrying one of those labels from any other account is held (see [Coordinators](#coordinators)). Absent or `[]` turns the check off: fleet trusts those labels from any account, and `fleet doctor` warns. Logins compare case-insensitively; a login listed twice, an empty one or a non-array is a config error. Fleet's own `gh` login must be in the list. |
+| `programLabel` | absent | the label every package of the program carries, such as `program:payments`. The cycle, its sync, `fleet doctor` and `fleet ui` read only the issues carrying it, so a host repo with thousands of issues costs what the program costs. Absent, they list every issue in the host repo, and a repo past `FLEET_PAGE_LIMIT` (1000) issues fails the read. PRs are read by each package's head branch either way, never by listing a repo's PRs. |
 | `readyForReview` | `false` | each cycle labels `ready-for-review` the open PRs a person is the next step on, and takes the label off the others (see [Ready for review](#ready-for-review)). Off, the stage does not run and no label is written. |
 
 ## Coordinators
@@ -258,9 +260,9 @@ read raises `login-failed` (exit 70). A login not in `coordinators` raises
 prints a `WARN` that fleet trusts those labels from any account. With it set:
 
 - a `FAIL` when fleet's `gh` login is not in `coordinators`, or cannot be read;
-- one `FAIL` per open issue in the host repo, the epic's or not, whose timeline
-  cannot be read, and one per flagged label, naming the label and who applied
-  it. An issue outside the epic is marked `(outside epic #<n>)`;
+- one `FAIL` per open issue of the epic whose timeline cannot be read, and one
+  per flagged label, naming the label and who applied it. Another program's
+  issues in the host repo are not read;
 - otherwise one passing `label provenance` line: `<n> issues, all from
   coordinators`.
 

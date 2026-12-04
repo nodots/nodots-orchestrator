@@ -72,8 +72,10 @@ function peerEnv(bin, peer) {
   return { ...bare, GH_TOKEN: token };
 }
 
-// The epic issue of a fleet, from its repo's issue list: the list the packages
-// are read from, so it needs no gh call a fixture or an account cannot answer.
+// The epic issue of a fleet. A local fleet's is one `gh issue view`, so its
+// cost does not grow with the host repo. A peer's comes from its repo's issue
+// list, the list its packages are read from, so it needs no gh call an
+// account cannot answer.
 function readEpic(fleet) {
   let repo, epic, issues;
   if (peers.isPeer(fleet)) {
@@ -84,10 +86,11 @@ function readEpic(fleet) {
     if (r.json.length >= PAGE_LIMIT) throw httpError(502, `peer ${repo}#${epic}: issue list filled the page limit of ${PAGE_LIMIT}; raise FLEET_PAGE_LIMIT`);
     issues = r.json;
   } else {
+    // The epic issue itself, not the host repo's issue list.
     ({ repo, epic } = fleet.config);
-    const list = new Tracker(fleet.config.bins).listIssues(repo);
-    if (!list.ok) throw httpError(502, `issue list for ${repo} failed: ${list.error}`);
-    issues = list.issues;
+    const v = new Tracker(fleet.config.bins).viewIssue(repo, epic);
+    if (!v.ok) throw httpError(502, `epic #${epic} in ${repo} cannot be read: ${v.error}`);
+    issues = [v.issue];
   }
   const found = issues.find(i => i.number === epic);
   if (!found) throw httpError(502, `epic #${epic} is not in ${repo}'s issue list`);

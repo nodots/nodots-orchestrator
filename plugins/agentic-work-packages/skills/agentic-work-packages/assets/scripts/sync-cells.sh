@@ -30,7 +30,7 @@
 # policy with a defect, or a manifest that cannot be read, fails the run.
 #
 # Usage:
-#   sync-cells.sh --repo <owner/repo> [--target <owner/repo>]... [--epic <n>] [--apply]
+#   sync-cells.sh --repo <owner/repo> [--target <owner/repo>]... [--epic <n>] [--label <name>] [--apply]
 #   sync-cells.sh --state <file.json> [--epic <n>] [--apply]
 #
 #   --repo    the host repo holding the issue graph
@@ -48,6 +48,13 @@
 #             long history of other programs syncs in seconds, and a package of
 #             another program that names an uncollected repo does not fail the
 #             run. Each collected package records its epic as `partOf`.
+#   --label   collect only the issues carrying this label, such as
+#             program:payments, and only the PRs whose head is a package's
+#             branch: the branch its SCOPE.json names, or a branch whose name
+#             carries its package id. The PRs are read by head branch through
+#             GraphQL, never by listing the repo's PRs, so the cost follows
+#             the program's size, not the repo's. A PR on any other branch is
+#             not seen. Without --label, every issue and PR is listed.
 #   --apply   write the labels. Without it, nothing is written.
 #   --emit-state <file>
 #             after collecting (or reading --state), write the state JSON the
@@ -69,6 +76,7 @@ STATE=""
 REPO=""
 EMIT=""
 EPIC=""
+LABEL=""
 TARGETS=()
 
 while [ $# -gt 0 ]; do
@@ -79,7 +87,11 @@ while [ $# -gt 0 ]; do
     --target) TARGETS+=("${2:-}"); shift 2 ;;
     --emit-state) EMIT="${2:-}"; shift 2 ;;
     --epic) EPIC="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,64p' "$0"; exit 0 ;;
+    --label)
+      LABEL="${2:-}"
+      if [ -z "$LABEL" ]; then printf 'sync-cells: --label needs a label name.\n' >&2; exit 64; fi
+      shift 2 ;;
+    -h|--help) sed -n '2,71p' "$0"; exit 0 ;;
     *) printf 'sync-cells: unknown argument: %s\n' "$1" >&2; exit 64 ;;
   esac
 done
@@ -202,13 +214,76 @@ collect_state() {
   # detect.
   # body is needed: each package names its target repo in its header line, and
   # that is what routes it to the right repo's branches and PRs.
-  "$GH" issue list --repo "$REPO" --state all --limit "$PAGE_LIMIT" \
+  # With --label, only the issues carrying it: the program's, not the repo's.
+  local label_args=()
+  [ -n "$LABEL" ] && label_args=(--label "$LABEL")
+  "$GH" issue list --repo "$REPO" --state all --limit "$PAGE_LIMIT" "${label_args[@]}" \
      --json number,title,body,labels,state > "$TMP/issues.json" || exit 70
 
   # One collection per target repo, each row tagged with the repo it came from.
   printf '[]' > "$TMP/prs.json"
   printf '[]' > "$TMP/branches.json"
   for t in "${TARGETS[@]}"; do
+    # One name per line, reassembled in node: --paginate with a --jq array emits
+    # one array PER PAGE, so a repo past 100 branches produced two arrays in one
+    # file and JSON.parse failed. Lines survive pagination; arrays do not.
+    "$GH" api "repos/$t/branches?per_page=100" --paginate --jq '.[].name' 2>/dev/null \
+      | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.stringify(s.split("\n").filter(Boolean))))' \
+      > "$TMP/branches.one.json" || printf '[]' > "$TMP/branches.one.json"
+    if [ -n "$LABEL" ]; then
+      SYNC_CELLS_EPIC="$EPIC" GH_BIN="$GH" node - "$TMP" "$t" <<'JS' > "$TMP/prs.one.json" || exit 70
+'use strict';
+// The PRs on the packages' branches, by head branch through GraphQL: one
+// query per 50 branches, each an aliased pullRequests(headRefName:) field.
+// The owner, the name and the branches are variables, never query text.
+const fs = require('fs'), path = require('path');
+const { execFileSync } = require('child_process');
+const [dir, repo] = process.argv.slice(2);
+const rd = f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+const epic = process.env.SYNC_CELLS_EPIC ? Number(process.env.SYNC_CELLS_EPIC) : null;
+const partOf = body => { const m = /\*\*Part of\*\*\s*#(\d+)(?!\d)/.exec(String(body || '')); return m ? Number(m[1]) : null; };
+const packageId = title => (String(title).trim().split(/\s+/)[0] || '').replace(/[^\w.\-]+$/, '');
+const idMatcher = id => {
+  const esc = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^a-z0-9])${esc.replace(/\\\./g, '[.\\-]')}([^a-z0-9]|$)`, 'i');
+};
+// The branch a package's SCOPE.json names, as fleet's scope.js extracts it.
+const scopeBranch = body => {
+  const text = String(body || '');
+  const h = /^#{2,4}\s*`?SCOPE\.json`?\s*$/im.exec(text);
+  const fence = /```(?:json)?[^\n]*\n([\s\S]*?)\n```/m.exec(text.slice(h ? h.index + h[0].length : 0));
+  try { const s = fence && JSON.parse(fence[1]); return s && typeof s.branch === 'string' && s.branch ? s.branch : null; } catch { return null; }
+};
+const packages = rd('issues.json').filter(i => (i.labels || []).some(l => /^cell:/.test(l.name)) && (epic === null || partOf(i.body) === epic));
+const branches = rd('branches.one.json');
+const heads = new Set();
+for (const i of packages) {
+  const b = scopeBranch(i.body); if (b) heads.add(b);
+  const id = packageId(i.title);
+  if (id) for (const name of branches) if (idMatcher(id).test(name)) heads.add(name);
+}
+const [owner, name] = repo.split('/');
+const all = [...heads];
+const prs = [];
+for (let at = 0; at < all.length; at += 50) {
+  const batch = all.slice(at, at + 50);
+  const vars = batch.map((_, i) => `$h${i}:String!`).join(',');
+  const fields = batch.map((_, i) => `p${i}:pullRequests(headRefName:$h${i},first:20,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage} nodes{number title body state baseRefName headRefName headRefOid}}`).join(' ');
+  const query = `query($owner:String!,$name:String!,${vars}){repository(owner:$owner,name:$name){${fields}}}`;
+  const args = ['api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`, ...batch.flatMap((h, i) => ['-f', `h${i}=${h}`])];
+  let r;
+  try { r = JSON.parse(execFileSync(process.env.GH_BIN, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })).data.repository; }
+  catch (e) { process.stderr.write(`sync-cells: the PR query for ${repo} failed: ${e.message.split('\n')[0]}\n`); process.exit(70); }
+  batch.forEach((h, i) => {
+    const f = r[`p${i}`];
+    if (!f || !Array.isArray(f.nodes)) { process.stderr.write(`sync-cells: the PR query for ${repo} has no answer for branch ${h}\n`); process.exit(70); }
+    if (f.pageInfo && f.pageInfo.hasNextPage) { process.stderr.write(`sync-cells: branch ${h} in ${repo} has more than 20 PRs; the collection would be truncated\n`); process.exit(75); }
+    prs.push(...f.nodes);
+  });
+}
+process.stdout.write(JSON.stringify(prs));
+JS
+    else
     "$GH" pr list --repo "$t" --state all --limit "$PAGE_LIMIT" \
        --json number,title,body,state,baseRefName,headRefName,headRefOid > "$TMP/prs.one.json" || exit 70
     n=$(node -e 'const a=require(process.argv[1]);process.stdout.write(String(a.length))' "$TMP/prs.one.json")
@@ -219,12 +294,7 @@ collect_state() {
       printf '  Raise the limit with SYNC_CELLS_PAGE_LIMIT and run again.\n' >&2
       exit 75
     fi
-    # One name per line, reassembled in node: --paginate with a --jq array emits
-    # one array PER PAGE, so a repo past 100 branches produced two arrays in one
-    # file and JSON.parse failed. Lines survive pagination; arrays do not.
-    "$GH" api "repos/$t/branches?per_page=100" --paginate --jq '.[].name' 2>/dev/null \
-      | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.stringify(s.split("\n").filter(Boolean))))' \
-      > "$TMP/branches.one.json" || printf '[]' > "$TMP/branches.one.json"
+    fi
     node - "$TMP" "$t" <<'JS' || exit 70
 'use strict';
 const fs = require('fs'), path = require('path');
