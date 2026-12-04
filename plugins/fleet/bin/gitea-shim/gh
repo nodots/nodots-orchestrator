@@ -1,0 +1,4 @@
+#!/bin/sh
+# gh for a worker or a script on a fleet with a Gitea repo: gh-gitea.js
+# answers for Gitea repos and hands everything else to $FLEET_REAL_GH.
+exec node "$(dirname "$0")/../gh-gitea.js" "$@"

@@ -194,7 +194,7 @@ before filing the package.
 | `references/working-agreements.md` | Proof of done: test-first, dead gates, boundaries, release order, reporting |
 | `references/cheat-sheet.md` | The operator's side: what to say to a coordinator session at each stage, and what it does in response |
 | `references/standards.md` | The `.claude/standards.json` manifest: a repo's checks, rule documents and preamble |
-| `references/adapter-github.md` | GitHub Issues mechanics |
+| `references/adapter-github.md` | GitHub Issues mechanics; Gitea through a `gh`-compatible command |
 | `references/adapter-jira.md` | Jira mechanics |
 | `assets/hooks/enforce-scope.js` | PreToolUse scope hook, no dependencies |
 | `assets/hooks/require-handoff.js` | Stop hook: no exit from a dirty lane without written state; also runs as an opt-in `TaskCompleted` hook |

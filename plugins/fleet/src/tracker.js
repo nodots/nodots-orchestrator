@@ -1,8 +1,10 @@
 'use strict';
 
 /*
- * The tracker is the bus. This is the only module that talks to gh, so what
- * the runtime reads and writes there is listable in one place:
+ * The tracker is the bus. This is the only module that talks to the forge, so
+ * what the runtime reads and writes there is listable in one place. A repo on
+ * GitHub goes through gh; a repo the config puts on Gitea goes through
+ * forge/gitea.js, the same reads and writes over its REST API:
  *   reads:  issue list (with bodies, filtered to the program label when the
  *           config names one), issue view, the PRs on given head branches (one
  *           GraphQL query per HEADS_PER_QUERY branches), the open PRs against
@@ -113,8 +115,44 @@ function timelineEvents(text) {
   return events;
 }
 
+// The methods whose first argument is a repo. For a repo whose forge is
+// Gitea (forges[repo].type), each goes to forge/gitea.js instead of gh.
+const REPO_METHODS = ['listIssues', 'viewIssue', 'listPulls', 'listOpenPullsForReview', 'addPrLabel', 'removePrLabel',
+  'listComments', 'labelActors', 'addLabel', 'removeLabel', 'comment', 'prComment', 'editPrTitle', 'viewPull',
+  'prChecks', 'mergePr', 'ciStatus'];
+
 class Tracker {
-  constructor(bins) { this.gh = bins.gh; this.git = bins.git; }
+  // forges: { <repo>: { type, url, bases } } from the config (forge/config.js);
+  // a repo it does not name is on GitHub.
+  constructor(bins, forges = {}) {
+    this.gh = bins.gh; this.git = bins.git;
+    this.forges = forges || {};
+    this.giteas = new Map();
+    for (const m of REPO_METHODS) {
+      const github = this[m].bind(this);
+      this[m] = (repo, ...args) => {
+        const g = this.giteaFor(repo);
+        if (!g) return github(repo, ...args);
+        if (g.error) return { ok: false, error: g.error, issues: [], pulls: [], comments: [] };
+        return m === 'listIssues' ? g.listIssues(repo, { ...(args[0] || {}), limit: PAGE_LIMIT }) : g[m](repo, ...args);
+      };
+    }
+  }
+
+  // The Gitea client for <repo>, null for a GitHub repo, or { error } when
+  // FLEET_GITEA_TOKEN is not set.
+  giteaFor(repo) {
+    const f = this.forges[repo];
+    if (!f || f.type !== 'gitea') return null;
+    const token = process.env.FLEET_GITEA_TOKEN;
+    if (!token) return { error: `${repo} is on Gitea (${f.url}), and FLEET_GITEA_TOKEN is not set` };
+    const key = `${f.url}\n${(f.bases || []).join(',')}`;
+    if (!this.giteas.has(key)) {
+      const { GiteaForge } = require('./forge/gitea');
+      this.giteas.set(key, new GiteaForge({ url: f.url, token, bases: f.bases || [] }));
+    }
+    return this.giteas.get(key);
+  }
 
   // Open and closed: a merged package's issue is closed by GitHub. With
   // { label }, only the issues carrying it (gh issue list --label), so the
@@ -190,7 +228,10 @@ class Tracker {
   }
 
   // The login gh runs as: the account fleet's own label writes come from.
-  login() {
+  // With <repo>, the login on that repo's forge.
+  login(repo) {
+    const g = repo ? this.giteaFor(repo) : null;
+    if (g) return g.error ? { ok: false, error: g.error } : g.login();
     const r = run(this.gh, ['api', 'user', '--jq', '.login']);
     const login = r.status === 0 ? r.stdout.trim() : '';
     return login ? { ok: true, login } : { ok: false, error: r.error || r.stderr.trim() || `gh exited ${r.status} with no login` };

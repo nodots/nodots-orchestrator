@@ -195,3 +195,19 @@ adapter knows what the repo's lane enforcement does and does not cover:
 Full rationale in `scope-contract.md` §Enforcement. The residue is why a PR diff
 is still read against the package's `allowedPaths` at review time: the hook
 bounds the tools it matches, not the agent.
+
+## Gitea
+
+A program on Gitea uses this adapter unchanged: the same labels, issue bodies,
+`SCOPE.json` blocks, PR titles and stamps. Gitea Issues and pull requests carry
+them as GitHub's do, and Gitea Actions (`.gitea/workflows/`) is the CI.
+
+The scripts call `gh`. Gitea does not answer `gh`, so point `GH_BIN` (or `gh`
+on `PATH`) at a command that answers the same calls for a Gitea repo. The
+fleet runtime ships one, `bin/gitea-shim/gh`, and puts it in place for a
+fleet with a Gitea repo. Three differences to know when filing by hand:
+
+- An unknown label in a Gitea issue filter matches every issue, not none.
+  Create the labels first (`bootstrap-github-labels.sh` through the shim).
+- Gitea adds a label only if it exists; it does not create one on first use.
+- A Gitea PR list has no head-branch filter; look a PR up by base and head.

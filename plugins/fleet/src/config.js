@@ -12,6 +12,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const forgeConfig = require('./forge/config');
 
 const MODES = new Set(['local', 'cloud', 'external']);
 const PERMISSION_MODES = new Set(['acceptEdits', 'auto', 'dontAsk', 'default', 'plan', 'bypassPermissions']);
@@ -288,6 +289,7 @@ function validate(raw, baseDir) {
     git: process.env.GIT_BIN || (c.bins && c.bins.git) || 'git',
     claude: process.env.CLAUDE_BIN || (c.bins && c.bins.claude) || 'claude',
   };
+  forgeConfig.resolve(c, raw, c.bins.git);
 
   c.workerIds = Object.keys(c.workers);
   c.ownedIds = c.workerIds.filter(id => c.workers[id].mode !== 'external');

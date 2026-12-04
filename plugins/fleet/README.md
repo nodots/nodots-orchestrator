@@ -230,7 +230,37 @@ host repo it reads:
 |---|---|---|
 | `coordinators` | absent (`[]`) | GitHub logins trusted to apply `agent-ready`, `cell:*` and `worker:*`. A package carrying one of those labels from any other account is held (see [Coordinators](#coordinators)). Absent or `[]` turns the check off: fleet trusts those labels from any account, and `fleet doctor` warns. Logins compare case-insensitively; a login listed twice, an empty one or a non-array is a config error. Fleet's own `gh` login must be in the list. |
 | `programLabel` | absent | the label every package of the program carries, such as `program:payments`. The cycle, its sync, `fleet doctor` and `fleet ui` read only the issues carrying it, so a host repo with thousands of issues costs what the program costs. Absent, they list every issue in the host repo, and a repo past `FLEET_PAGE_LIMIT` (1000) issues fails the read. PRs are read by each package's head branch either way, never by listing a repo's PRs. |
+| `forge` | discovered | where the host repo and each target (`targets[].forge`) live: `{ "type": "github" }` or `{ "type": "gitea", "url": "https://git.example.com" }`. See [Gitea](#gitea). |
 | `readyForReview` | `false` | each cycle labels `ready-for-review` the open PRs a person is the next step on, and takes the label off the others (see [Ready for review](#ready-for-review)). Off, the stage does not run and no label is written. |
+
+## Gitea
+
+A repo on Gitea is the tracker and the code host for its program, as GitHub
+is. Fleet decides each repo's forge in this order:
+
+1. `forge` in the config: `targets[].forge` for a target, `forge` for the host repo.
+2. A `.gitea/` directory in the target's clone: Gitea, at the host of the
+   clone's `http(s)` origin. An ssh origin is an error that asks for `forge.url`.
+3. Anything else: GitHub.
+
+The host repo with no `forge` of its own takes the forge of the target with the
+same name, else the single Gitea URL every target shares, else GitHub. A config
+that names `github` for a clone with a `.gitea/` directory keeps `github`, and
+`fleet doctor` warns.
+
+Set `FLEET_GITEA_TOKEN` to a Gitea API token with read and write access to
+issues, pull requests and repositories. `fleet doctor` prints one `forge` line
+per repo: the forge, where it came from, and the token's login.
+
+Fleet reads and writes Gitea through its REST API. The scripts it runs and the
+workers it launches call `gh`; on a fleet with a Gitea repo, `gh` resolves to
+`bin/gitea-shim/gh`, which answers the commands they use for the Gitea repos
+and hands every other call to the `gh` the config named. A command the shim
+does not emulate fails and says so.
+
+`ci.gate: github-actions` reads Gitea Actions on a Gitea target. Gitea has no
+filter for PRs by head branch, so fleet asks for each head against the target's
+default and integration branches.
 
 ## Coordinators
 
@@ -825,7 +855,11 @@ bin/fleet.js        CLI: cycle, launch, reap, status, resume, doctor, daemon, st
 src/config.js       fleet.config.json, defaults, GH_BIN/GIT_BIN/CLAUDE_BIN seams
 src/exec.js         argv-array process execution, detached spawn, liveness
 src/scripts.js      runs sync-cells.sh and assign-cells.sh, parses their rows
-src/tracker.js      every gh call the runtime makes
+src/tracker.js      every forge call the runtime makes: gh, or forge/gitea.js for a Gitea repo
+src/forge/config.js forge per repo: config, then .gitea/, then the origin; the gh shim for Gitea
+src/forge/gitea.js  the Tracker's calls on the Gitea REST API, in gh's shapes
+src/forge/http.js   synchronous HTTP for gitea.js
+bin/gh-gitea.js     gh for Gitea repos (bin/gitea-shim/gh), for the scripts and the workers
 src/scope.js        SCOPE.json from the issue body; validation; slugs and paths
 src/promote.js      pure promotion rule
 src/launch.js       worktree + scope commit + plain push + detached claude -p
