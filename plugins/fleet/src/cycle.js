@@ -175,7 +175,7 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
     }
 
     // Fresh issue list with bodies: promotion and launch read SCOPE.json from it.
-    const list = tracker.listIssues(cfg.repo);
+    const list = tracker.listIssues(cfg.repo, { label: cfg.programLabel });
     if (!list.ok) { alarm('issues-failed', list.error); r.outcome = 'alarm'; return { report: r, exit: list.truncated ? EXIT.truncated : EXIT.internal }; }
     // The epic's packages only, matching the sync's --epic: promotion, launch,
     // reap and the counts never act on another program in the same host repo.
@@ -242,7 +242,10 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
     // 4. reap first, so a slot freed this cycle can be refilled below.
     const pulls = [];
     const pullsFailed = new Set();
-    for (const t of cfg.targets) { const p = tracker.listPulls(t.repo); if (p.ok) pulls.push(...p.pulls.map(x => ({ ...x, repo: t.repo }))); else { alarm('pulls-failed', p.error); pullsFailed.add(t.repo); } }
+    // The PRs on the program's branches only: each package's SCOPE.json
+    // branch, each session's branch and each branch the sync matched a PR on.
+    const heads = [...scope.packageBranches(epicIssues), ...Object.values(state.sessions).map(s => s.branch), ...((sync.state && sync.state.issues) || []).map(i => i.branch)];
+    for (const t of cfg.targets) { const p = tracker.listPulls(t.repo, heads); if (p.ok) pulls.push(...p.pulls.map(x => ({ ...x, repo: t.repo }))); else { alarm('pulls-failed', p.error); pullsFailed.add(t.repo); } }
     const reaped = reapMod.reap(cfg, state, pulls, Date.now(), s => { const x = synced.get(s.issue); return Boolean(x && x.blockerOnBranch); });
     r.reaped = reaped.reaped;
     for (const x of reaped.reaped) {

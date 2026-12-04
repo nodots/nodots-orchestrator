@@ -11,13 +11,16 @@
  * free port. Config: each --config, else FLEET_CONFIG, else ./fleet.config.json
  * unless a --peer is given. Each --peer is another machine's fleet, read-only
  * from GitHub under <account> (src/ui/peers.js); its actions are refused.
- * Static files: $FLEET_UI_DIST, else plugins/fleet/ui/dist.
+ * Static files: $FLEET_UI_DIST, else <plugin root>/ui/dist, built there by
+ * npm before the server starts when it is missing.
  * Exit codes: 0 ok · 64 usage, or a config that does not load · 70 internal
  */
 
+const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const { loadConfig } = require('../src/config');
-const { startServer, loadRoutes, BIND } = require('../src/ui/server');
+const { startServer, loadRoutes, BIND, UI_DIR, DEFAULT_DIST, BUILD_CMD } = require('../src/ui/server');
 const { fleetIds } = require('../src/ui/model');
 const { peerFleet, guardRoutes, USAGE: PEER_USAGE } = require('../src/ui/peers');
 
@@ -52,8 +55,25 @@ function parse(argv) {
   return out;
 }
 
+// A plugin installed from git has no ui/dist: it is not committed. With no
+// $FLEET_UI_DIST, build it once into <plugin root>/ui/dist before serving:
+// `npm ci` when ui/node_modules is absent, then the build script. npm's output
+// goes to stderr, so stdout still holds the URL alone. A build that fails is
+// exit 70 with the command to run by hand, never a server that answers 503.
+function ensureBuild() {
+  if (process.env.FLEET_UI_DIST || fs.existsSync(path.join(DEFAULT_DIST, 'index.html'))) return;
+  process.stderr.write(`fleet-ui: no UI build at ${DEFAULT_DIST}; building it in ${UI_DIR}\n`);
+  const steps = fs.existsSync(path.join(UI_DIR, 'node_modules')) ? [['run', 'build']] : [['ci'], ['run', 'build']];
+  for (const args of steps) {
+    const r = spawnSync('npm', args, { cwd: UI_DIR, stdio: ['ignore', 2, 2] });
+    if (r.error || r.status !== 0) die(`npm ${args.join(' ')} in ${UI_DIR} failed (${r.error ? r.error.message : `exit ${r.status}`}). Build the UI with: ${BUILD_CMD}`, EXIT.internal);
+  }
+  if (!fs.existsSync(path.join(DEFAULT_DIST, 'index.html'))) die(`the build left no ${path.join(DEFAULT_DIST, 'index.html')}. Build the UI with: ${BUILD_CMD}`, EXIT.internal);
+}
+
 async function main() {
   const { configs, peers, port } = parse(process.argv.slice(2));
+  ensureBuild();
   let named = configs;
   if (!named.length && process.env.FLEET_CONFIG) named = [process.env.FLEET_CONFIG];
   if (!named.length && !peers.length) named = ['fleet.config.json'];

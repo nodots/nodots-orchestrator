@@ -1,6 +1,7 @@
 {
   "repo": "acme/program-host",
   "epic": 1,
+  "programLabel": "program:example",
   "targets": [
     { "repo": "acme/api", "localPath": "../api", "defaultBranch": "main", "ci": { "gate": "github-actions" }, "standards": { "manifest": ".claude/standards.json" } }
   ],

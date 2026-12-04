@@ -55,6 +55,7 @@ function runSync(cfg, { apply, emitPath }) {
   // Only the epic's packages: a host repo's other programs cost no per-package
   // calls, and their uncollected repos cannot fail the sync.
   args.push('--epic', String(cfg.epic));
+  if (cfg.programLabel) args.push('--label', cfg.programLabel);
   if (emitPath) args.push('--emit-state', emitPath);
   if (apply) args.push('--apply');
   const env = { ...process.env, GH_BIN: cfg.bins.gh };

@@ -21,6 +21,8 @@
 //                 array (e.g. "fail") makes that read fail. Every label `issue edit` adds
 //                 appends a `labeled` event (a removal, `unlabeled`) by FLEET_STUB_LOGIN.
 //   FLEET_STUB_LOGIN  the login gh runs as (`api user`), default "coordinator"
+// `issue list --label <l>` lists only the issues carrying <l>. `api graphql`
+// answers the PRs-by-head query from prs.json (see below).
 // Branches, BLOCKER.md and .claude/standards.json come from the bare remote at
 // GH_STUB_REMOTE.
 const fs = require('fs');
@@ -50,7 +52,9 @@ if (a === '--version') { out('gh version 0.0.0-stub\n'); process.exit(0); }
 if (a === 'issue' && b === 'list') {
   const state = (flag('--state') || 'open').toUpperCase();
   const lim = Number(flag('--limit') || 1000);
-  const list = issues().filter(i => state === 'ALL' || String(i.state).toUpperCase() === state).slice(0, lim)
+  const label = flag('--label');
+  const list = issues().filter(i => state === 'ALL' || String(i.state).toUpperCase() === state)
+    .filter(i => label === null || i.labels.includes(label)).slice(0, lim)
     .map(i => ({ number: i.number, title: i.title, body: i.body || '', state: i.state, labels: i.labels.map(name => ({ name })) }));
   out(list); process.exit(0);
 }
@@ -182,6 +186,20 @@ if (a === 'label' && b === 'list') {
   const names = new Set(); for (const i of issues()) for (const l of i.labels) names.add(l);
   for (const l of ['agent-ready', 'cell:queued', 'cell:active', 'cell:awaiting-review', 'cell:blocked', 'cell:merged', 'cell:contract-change', 'worker:a', 'worker:x']) names.add(l);
   out([...names]); process.exit(0);
+}
+// `api graphql` answers the PRs-by-head query (tracker.js pullsByHead): each
+// -f h<i>=<branch> variable is alias p<i>, the PRs of prs.json in the repo of
+// -f owner= and -f name= whose headRefName is that branch, in file order.
+if (a === 'api' && b === 'graphql') {
+  const vars = {};
+  for (const v of flags('-f')) { const i = v.indexOf('='); vars[v.slice(0, i)] = v.slice(i + 1); }
+  const repo = `${vars.owner}/${vars.name}`;
+  const prs = rd('prs.json', []).filter(p => !p.repo || p.repo === repo);
+  const repository = {};
+  for (const k of Object.keys(vars).filter(k => /^h\d+$/.test(k))) {
+    repository[`p${k.slice(1)}`] = { pageInfo: { hasNextPage: false }, nodes: prs.filter(p => p.headRefName === vars[k]) };
+  }
+  out({ data: { repository } }); process.exit(0);
 }
 if (a === 'api') {
   const ep = b;

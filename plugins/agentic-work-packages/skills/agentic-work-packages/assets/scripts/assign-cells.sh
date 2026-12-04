@@ -27,7 +27,7 @@
 # See references/multi-account.md.
 #
 # Usage:
-#   assign-cells.sh --repo <owner/repo> --workers a,b [--wip-cap N] [--apply]
+#   assign-cells.sh --repo <owner/repo> --workers a,b [--wip-cap N] [--label <name>] [--apply]
 #   assign-cells.sh --state <file.json> --workers a,b [--wip-cap N] [--apply]
 #
 #   --repo      the host repo holding the issue graph
@@ -37,6 +37,10 @@
 #   --state     read collected state from a file instead of calling gh; the gh
 #               collector writes exactly this shape, so the derivation runs
 #               over a fixture and over a live repo through one code path
+#   --label     collect only the open issues carrying this label, such as
+#               program:payments. The WIP cap and the load then count that
+#               program's packages, not every open package in the host repo.
+#               Without it, every open issue is collected.
 #   --apply     write the labels. Without it, nothing is written.
 #
 # Dependencies: bash, node (builtins only), and gh — gh only when --state is
@@ -48,6 +52,7 @@ STATE=""
 REPO=""
 WORKERS=""
 CAP=4
+LABEL=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -56,7 +61,11 @@ while [ $# -gt 0 ]; do
     --repo) REPO="${2:-}"; shift 2 ;;
     --workers) WORKERS="${2:-}"; shift 2 ;;
     --wip-cap) CAP="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,42p' "$0"; exit 0 ;;
+    --label)
+      LABEL="${2:-}"
+      if [ -z "$LABEL" ]; then printf 'assign-cells: --label needs a label name.\n' >&2; exit 64; fi
+      shift 2 ;;
+    -h|--help) sed -n '2,46p' "$0"; exit 0 ;;
     *) printf 'assign-cells: unknown argument: %s\n' "$1" >&2; exit 64 ;;
   esac
 done
@@ -172,7 +181,9 @@ collect_state() {
     printf 'assign-cells: %s is not on PATH; use --state for an offline run.\n' "$GH" >&2
     exit 69
   }
-  "$GH" issue list --repo "$REPO" --state open --limit "$PAGE_LIMIT" \
+  local label_args=()
+  [ -n "$LABEL" ] && label_args=(--label "$LABEL")
+  "$GH" issue list --repo "$REPO" --state open --limit "$PAGE_LIMIT" "${label_args[@]}" \
      --json number,title,labels,state > "$TMP/issues.json" || exit 70
 
   # A collection that exactly fills the page is indistinguishable from a

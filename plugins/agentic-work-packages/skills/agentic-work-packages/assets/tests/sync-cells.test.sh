@@ -946,4 +946,55 @@ OUT=$(run_integration ''); EXIT=$?
 assert_ne 0 "$EXIT" "an empty default branch fails the run"
 assert_contains "$OUT" "example/host" "the failure names the repo"
 
+# --- --label: the program's issues, and PRs by head branch ------------------
+# A host repo with thousands of issues and PRs: with --label, the issue list
+# asks GitHub for the label, and the PRs are read by head branch (GraphQL),
+# never by listing the repo's PRs. #1's PR is found on the branch carrying its
+# package id; #2's on the branch its SCOPE.json names, which carries no id.
+LSTUB="$TMP/label-stub"; mkdir -p "$LSTUB"
+cat > "$LSTUB/gh.js" <<'JS'
+const fs = require('fs');
+const argv = process.argv.slice(2);
+fs.appendFileSync(process.env.STUB_CALLS, JSON.stringify(argv) + '\n');
+const out = v => process.stdout.write(typeof v === 'string' ? v : JSON.stringify(v));
+const [a, b] = argv;
+const scope = '### SCOPE.json\n```json\n{"branch": "lane/store"}\n```';
+if (a === 'issue' && b === 'list') {
+  out([{ number: 1, title: 'M0.1 Freeze protocol', state: 'CLOSED', body: '**Part of** #9', labels: [{ name: 'cell:queued' }, { name: 'program:m' }] },
+       { number: 2, title: 'M1.1 Session store', state: 'OPEN', body: `**Part of** #9\n\n${scope}`, labels: [{ name: 'cell:queued' }, { name: 'program:m' }] }]);
+} else if (a === 'api' && b === 'graphql') {
+  const vars = {};
+  argv.forEach((x, i) => { if (argv[i - 1] === '-f') { const k = x.indexOf('='); vars[x.slice(0, k)] = x.slice(k + 1); } });
+  const prs = [
+    { number: 7, title: '[READY]: M0.1', body: 'Closes #1', state: 'MERGED', baseRefName: 'development', headRefName: 'feat/M0.1-freeze', headRefOid: 'a'.repeat(40) },
+    { number: 8, title: '[READY]: M1.1', body: 'Closes #2', state: 'MERGED', baseRefName: 'development', headRefName: 'lane/store', headRefOid: 'b'.repeat(40) },
+  ];
+  const repository = {};
+  for (const k of Object.keys(vars).filter(k => /^h\d+$/.test(k))) repository[`p${k.slice(1)}`] = { pageInfo: { hasNextPage: false }, nodes: prs.filter(p => p.headRefName === vars[k]) };
+  out({ data: { repository } });
+} else if (a === 'api' && /\/branches/.test(b)) {
+  out('development\nfeat/M0.1-freeze\nlane/store\nfeat/Z9.9-other\n');
+} else if (a === 'api' && /BLOCKER\.md/.test(b)) {
+  process.exit(1);
+} else if (a === 'api') {
+  out(/default_branch/.test(argv.join(' ')) ? 'development\n' : '');
+} else {
+  process.stderr.write(`label stub: unhandled ${argv.join(' ')}\n`); process.exit(1);
+}
+JS
+printf '#!/bin/sh\nexec node "%s" "$@"\n' "$LSTUB/gh.js" > "$LSTUB/gh"; chmod +x "$LSTUB/gh"
+LCALLS="$TMP/label-calls.txt"; : > "$LCALLS"
+OUT=$(GH_BIN="$LSTUB/gh" STUB_CALLS="$LCALLS" bash "$SCRIPT" --repo example/host --epic 9 --label program:m 2>"$TMP/err-label"); EXIT=$?
+assert_eq 0 "$EXIT" "--label: the collector runs end to end $(cat "$TMP/err-label")"
+assert_contains "$(grep '"issue","list"' "$LCALLS")" '"--label","program:m"' "--label: the issue list asks GitHub for the label"
+assert_empty "$(grep '"pr","list"' "$LCALLS")" "--label: no PR list is read"
+GQL=$(grep '"api","graphql"' "$LCALLS")
+assert_contains "$GQL" '"h0=feat/M0.1-freeze"' "--label: the branch carrying a package id is queried by head"
+assert_contains "$GQL" 'lane/store' "--label: the branch a SCOPE.json names is queried by head"
+assert_not_contains "$GQL" 'Z9.9' "--label: a branch of no package is not queried"
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#1 ')" "cell:merged" "--label: #1's PR, on its id branch, is found"
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#2 ')" "cell:merged" "--label: #2's PR, on its SCOPE.json branch, is found"
+OUT=$(bash "$SCRIPT" --repo example/host --label '' 2>&1); EXIT=$?
+assert_eq 64 "$EXIT" "--label with no name exits 64"
+
 finish

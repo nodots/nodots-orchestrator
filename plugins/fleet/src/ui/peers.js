@@ -14,7 +14,8 @@
  *
  * A read (read()) is, under that token:
  *   - the repo's issues, kept when **Part of** #<epic> (the read model's rule)
- *   - the PRs of the peer's repo and of each package's **Repo:** repo
+ *   - the PRs of the peer's repo and of each package's **Repo:** repo, on the
+ *     packages' SCOPE.json branches only
  *   - the comments on each package's PR, for its VERIFIED stamp
  *   - the epic's comments with their authors, through `gh api`, and the newest
  *     fleet-cycle-summary (U3.1) a coordinator posted: its counts, alarms and
@@ -29,6 +30,7 @@
 
 const path = require('path');
 const { run, runJson } = require('../exec');
+const { pullsByHead } = require('../tracker');
 const scope = require('../scope');
 const { defaultPluginRoot } = require('../config');
 
@@ -110,6 +112,15 @@ function ghFor(peer) {
     if (r.json === null) throw fault(what, r);
     return r.json;
   };
+  // The PRs of <repo> on <branches> (tracker.js pullsByHead), under the peer's token.
+  const pulls = (repo, branches) => {
+    const p = pullsByHead(args => {
+      const r = runJson(bin, args, { env });
+      return { json: r.json, error: r.error || r.stderr.trim() || `gh exited ${r.status}` };
+    }, repo, branches);
+    if (!p.ok) throw httpError(502, `peer ${peer.repo}#${peer.epic}: PR list for ${repo} failed: ${p.error}`);
+    return p.pulls;
+  };
   // One {id, body, created_at, login} per line, as --paginate --jq '... | @json' prints.
   const comments = (repo, number) => {
     const r = run(bin, ['api', `repos/${repo}/issues/${number}/comments`, '--paginate', '--jq', '.[] | {id, body, created_at, login: .user.login} | @json'], { env });
@@ -124,7 +135,7 @@ function ghFor(peer) {
     if (!l) throw fault('gh api user', r);
     return l;
   };
-  return { json, comments, login };
+  return { json, pulls, comments, login };
 }
 
 // The newest fleet-cycle-summary in comments by one of coordinators (logins
@@ -174,12 +185,9 @@ function createPeerReader({ now = () => Date.now(), ttlMs = TTL_MS } = {}) {
     const issues = all.filter(i => scope.partOf(i.body) === peer.epic).map(i => ({ ...i, labels: labelNames(i.labels) }));
 
     const repos = [peer.repo, ...issues.map(i => repoLine(i.body)).filter(Boolean)].filter((r, i, a) => a.indexOf(r) === i);
+    const heads = scope.packageBranches(issues);
     const pulls = [];
-    for (const repo of repos) {
-      const p = gh.json(`PR list for ${repo}`, ['pr', 'list', '--repo', repo, '--state', 'all', '--limit', String(PAGE_LIMIT), '--json', 'number,title,body,state,headRefName,headRefOid,isDraft,url']);
-      if (!Array.isArray(p)) throw httpError(502, `peer ${peer.repo}#${peer.epic}: PR list for ${repo} is not a list`);
-      pulls.push(...p.map(x => ({ ...x, repo })));
-    }
+    for (const repo of repos) pulls.push(...gh.pulls(repo, heads).map(x => ({ ...x, repo })));
 
     // The comments on each package's PR, chosen by the read model's rule.
     // Required here, not at the top: model.js requires this module.

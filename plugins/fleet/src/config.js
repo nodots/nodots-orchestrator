@@ -217,6 +217,13 @@ function validate(raw, baseDir) {
 
   if (typeof c.repo !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(c.repo)) fail('repo must be "owner/name"');
   if (!Number.isInteger(c.epic) || c.epic <= 0) fail('epic must be a positive issue number');
+  // programLabel: the label every package of the program carries, such as
+  // program:payments. With it, the issue reads ask GitHub for that label only,
+  // so their cost follows the program's size, not the host repo's. Without it,
+  // they read every issue in the host repo. One label: gh reads a comma as two.
+  if (c.programLabel !== undefined && (typeof c.programLabel !== 'string' || !c.programLabel.trim() || c.programLabel.includes(',') || c.programLabel !== c.programLabel.trim())) {
+    fail(`programLabel [${c.programLabel}] must be one label name, without a comma or surrounding spaces`);
+  }
 
   if (c.protectedBranches === undefined) c.protectedBranches = [];
   if (!Array.isArray(c.protectedBranches) || !c.protectedBranches.every(validBranchName)) fail(`protectedBranches [${c.protectedBranches}] must be an array of branch names`);

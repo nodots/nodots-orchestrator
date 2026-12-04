@@ -225,7 +225,7 @@ const { stage } = require(`${src}/merge.js`);
 const cfg = loadConfig(cfgPath);
 if (scriptsDir) cfg.scriptsDir = scriptsDir;
 const tracker = new Tracker(cfg.bins);
-const pulls = tracker.listPulls('acme/api').pulls.map(p => ({ ...p, repo: 'acme/api' }));
+const pulls = tracker.listPulls('acme/api', ['feat/t1-1', 'feat/t1-2']).pulls.map(p => ({ ...p, repo: 'acme/api' }));
 const comments = n => tracker.listComments('acme/api', n).comments.map(c => c.body);
 const sync = { state: { reviewPolicies: { 'acme/api': JSON.parse(policy) }, issues: [
   { number: 10, title: 'T1.1 Package one', repo: 'acme/api', pr: { number: 200, comments: comments(200) } },

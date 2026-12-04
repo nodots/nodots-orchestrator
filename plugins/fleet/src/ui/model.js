@@ -173,12 +173,13 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
     cache.delete(fleet.file);
     const cfg = fleet.config;
     const tracker = new Tracker(cfg.bins);
-    const list = tracker.listIssues(cfg.repo);
+    const list = tracker.listIssues(cfg.repo, { label: cfg.programLabel });
     if (!list.ok) throw httpError(502, `issue list for ${cfg.repo} failed: ${list.error}`);
     const issues = list.issues.filter(i => scope.partOf(i.body) === cfg.epic);
+    const heads = scope.packageBranches(issues);
     const pulls = [];
     for (const t of cfg.targets) {
-      const p = tracker.listPulls(t.repo);
+      const p = tracker.listPulls(t.repo, heads);
       if (!p.ok) throw httpError(502, `PR list for ${t.repo} failed: ${p.error}`);
       pulls.push(...p.pulls.map(x => ({ ...x, repo: t.repo })));
     }

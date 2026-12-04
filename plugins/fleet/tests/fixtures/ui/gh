@@ -7,8 +7,8 @@
 //                                    and the stub's own writes.log / reads.log
 //   $GH_STUB_ROOT/calls.log          one line per call: its argv, JSON-encoded
 //
-// The repo is the --repo value, or the repos/<owner>/<repo>/... path of a
-// `gh api` call. A call that names neither runs with GH_STUB_DIR=$GH_STUB_ROOT.
+// The repo is the --repo value, the repos/<owner>/<repo>/... path of a
+// `gh api` call, or the -f owner= and -f name= variables of `gh api graphql`. A call that names neither runs with GH_STUB_DIR=$GH_STUB_ROOT.
 // `gh auth token -u <account>` answers token-<account> and touches no stub.
 const fs = require('fs');
 const path = require('path');
@@ -34,6 +34,10 @@ function repoOf(args) {
   if (i >= 0) return args[i + 1];
   const inline = args.find(a => a.startsWith('--repo='));
   if (inline) return inline.slice('--repo='.length);
+  if (args[0] === 'api' && args[1] === 'graphql') {
+    const v = name => { const f = args.find((x, i) => args[i - 1] === '-f' && x.startsWith(`${name}=`)); return f ? f.slice(name.length + 1) : null; };
+    if (v('owner') !== null && v('name') !== null) return `${v('owner')}/${v('name')}`;
+  }
   if (args[0] === 'api') {
     const m = /^\/?repos\/([^/]+)\/([^/?]+)/.exec(args[1] || '');
     if (m) return `${m[1]}/${m[2]}`;

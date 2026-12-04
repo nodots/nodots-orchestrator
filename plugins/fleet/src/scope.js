@@ -99,4 +99,15 @@ function describe(issue) {
   return { id, scope, problems };
 }
 
-module.exports = { packageId, partOf, slug, worktreePath, extract, validate, describe, safeBranch, PATTERNS, TIERS };
+// The branches named by the issues' SCOPE.json blocks: the heads a package's
+// PR is looked up by. An issue without a safe branch names none.
+function packageBranches(issues) {
+  const out = [];
+  for (const i of issues || []) {
+    const { scope } = extract(i.body);
+    if (scope && safeBranch(scope.branch)) out.push(scope.branch);
+  }
+  return out;
+}
+
+module.exports = { packageId, partOf, slug, worktreePath, extract, validate, describe, safeBranch, packageBranches, PATTERNS, TIERS };

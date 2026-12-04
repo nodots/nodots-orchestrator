@@ -174,7 +174,7 @@ function resumeClaim(cfg, { issue, id, sc, target, worker, remote, dryRun, inter
 
   if (!remote.exists) return refuse('nothing-to-resume', `branch ${br} is not on origin of ${target.localPath}: nothing to resume; claim it with \`fleet claim ${issue.number} ${worker}\``);
 
-  const pulls = tracker.listPulls(target.repo);
+  const pulls = tracker.listPulls(target.repo, [br]);
   if (!pulls.ok) return refuse('pulls-unreadable', `cannot list the PRs of ${target.repo}: ${pulls.error}`);
   const open = pulls.pulls.filter(p => p.headRefName === br && String(p.state).toUpperCase() === 'OPEN');
   if (!open.length) return refuse('no-pr', `no open PR in ${target.repo} has ${br} as its head; open one from the branch, or claim the package anew`);
