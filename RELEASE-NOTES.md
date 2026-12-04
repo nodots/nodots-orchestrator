@@ -1,5 +1,34 @@
 # Release notes
 
+## agentic-work-packages 1.8.1, fleet 0.7.1 (2026-12-04)
+
+Fixes for a large host repo and for an installed fleet UI (#346). Platform support is unchanged: `fleet` runs on macOS and Linux only.
+
+### What is in this release
+
+- **Tracker reads follow the program's size, not the host repo's** (#343).
+  - fleet reads PRs by head branch through GraphQL, 50 branches per query, and never lists a repo's PRs. This covers the cycle, `fleet claim --resume`, `fleet reap`, the UI and peers. A repo with 15k PRs no longer hits `FLEET_PAGE_LIMIT` or the 120 s `gh` timeout.
+  - New optional config key `programLabel`, such as `program:payments`. With it, the issue lists of the cycle, its sync, `fleet doctor` and the UI ask GitHub for that label only.
+  - `sync-cells.sh --label` and `assign-cells.sh --label` limit their issue lists to the label. With `--label`, `sync-cells.sh` reads PRs by each package's SCOPE.json branch, or a branch carrying its package id.
+  - `fleet doctor` checks label provenance on the epic's open issues. It no longer reads every open issue in the host repo.
+- **`fleet ui` builds its UI on first run** (#344). With no `FLEET_UI_DIST` and no `<plugin root>/ui/dist`, it runs `npm ci` and the build in `<plugin root>/ui` before it serves. A failed build exits 70 with the command to run. The command in every message names the plugin's own `ui` folder.
+- **`ui/package.json` `engines.node` is `^20.19.0 || >=22.12.0`**, the range vite needs.
+
+### Upgrade notes
+
+- **Set `programLabel`** in a host repo with more than `FLEET_PAGE_LIMIT` (1000) issues. Every package of the program must carry the label. Without it, the issue lists read the whole host repo as before.
+- **A PR on a branch that is not a package branch is not seen.** fleet looks a package's PR up by its SCOPE.json branch, a session's branch and the branch the sync matched.
+- **A peer's issue list** in `fleet ui` still reads the peer's whole repo: a peer has no config for a label.
+- **The first `fleet ui`** after an install or update needs npm and network access for `npm ci`.
+
+### Known issues
+
+- **Fleet does not re-dispatch a PR whose CI is red after a passing review**, and a closed PR or session blocks a relaunch (#265).
+- **A worker's allow rules refuse some command forms**, and a denial parks the package (#330).
+- **`plugins/fleet/tests/stop.test.sh` fails on macOS**: `setsid` is absent, so `bash scripts/test.sh` ends `FAILED` there.
+- **Windows hosts** for `fleet` (#148).
+- **Gitea** is not supported yet (#345).
+
 ## fleet 0.7.0 (2026-12-03)
 
 agentic-work-packages is unchanged at 1.8.0. Program U (#270), closed by its gates UV1 (#281), UV2 (#286) and UV3 (#291). Platform support is unchanged: `fleet` runs on macOS and Linux only.
