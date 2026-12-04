@@ -19,7 +19,7 @@ process one account holds a handle on, does not.
 | Role | Does | Never does |
 |---|---|---|
 | Coordinator account | runs `sync-cells.sh`, promotes packages to `cell:queued`, runs `assign-cells.sh`, logs the wave, resolves `BLOCKER.md` | writes feature code, as in `coordination.md` §The coordinator |
-| Worker account `<id>` | works only packages labeled `worker:<id>`, one worktree and one PR each | assigns itself work, changes any `cell:*` or `worker:*` label |
+| Worker account `<id>` | works only packages labeled `worker:<id>`, one worktree and one PR each | assigns itself work, files an issue, changes any `cell:*` or `worker:*` label; `require-coordinator.js` refuses these when `FLEET_WORKER_ID` is set |
 
 ## The `worker:<id>` label
 
@@ -77,9 +77,53 @@ Holds, all reported with their reason rather than dropped:
 Log the wave as before: which packages went to which worker, and which
 dependency clearing let them go.
 
-## The worker cycle
+## Who may write coordinator labels
 
-A worker session is told its id when it is launched. Then:
+Under the `fleet` runtime, `coordinators` in `fleet.config.json` names the
+GitHub logins that may write the coordinator labels: `agent-ready`, every
+`cell:*` and every `worker:*`. Fleet reads who applied each of them from the
+issue timeline. A package carrying one applied by any other account, or one
+whose timeline cannot be read, is held: fleet does not promote, assign,
+launch, re-dispatch, review or merge it, and `fleet claim` refuses it
+(`label-foreign`). Fleet's own `gh` login must be in the list, since sync,
+assign and promote write those labels as it. Absent or `[]` turns the check
+off and fleet trusts those labels from any account. The plugin's
+`fleet` README §Coordinators has the details.
+
+This is what turns "only the coordinator writes it" below from a convention
+into a check, for the labels fleet acts on.
+
+## The worker cycle with fleet
+
+With the `fleet` runtime, an external worker's operator does not run the
+manual cycle below. The coordinator's `fleet cycle` assigns the package
+`worker:<id>` (the worker is `"mode": "external"` in `workers`) and launches
+nothing for it. On the worker's machine, under the worker account's `gh`
+login, the operator runs:
+
+```bash
+fleet claim --dry-run <issue> <id>   # the plan and the prompt; writes nothing
+fleet claim <issue> <id>             # worktree, "<ID>: scope" commit, plain push, claude -p
+fleet claim --resume <issue> <id>    # after the PR fails review, or gets a REWORK: line at its head
+```
+
+`fleet claim` refuses, changing nothing, unless the worker is external, the
+issue is open, `agent-ready` and labeled `worker:<id>` (applied by a
+coordinator, when `coordinators` is set), its lane is valid, and the package
+branch is not on origin yet. The push is the claim, as in the manual cycle.
+`--resume` checks out the worker's own pushed branch at its open PR's head
+and pushes nothing. Each refusal is listed in the `fleet` README §External
+workers.
+
+The session it starts carries `FLEET_WORKER_ID`. A repo that wires the opt-in
+`require-fleet-worker.js` hook refuses, in a session without it, an `Edit` or
+`Write` of any `SCOPE.json` lane file and any `Edit` or `Write` in a repo
+whose current branch has a lane, so package work goes through `fleet cycle`
+or `fleet claim`.
+
+## The worker cycle by hand
+
+Without fleet, a worker session is told its id when it is launched. Then:
 
 ```bash
 gh issue list --repo <owner>/<host-repo> \

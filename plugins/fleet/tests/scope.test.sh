@@ -32,6 +32,12 @@ assert_eq "t5-0d" "$(js "console.log(s.slug('T5.0d'))")" "a letter-suffixed id k
 assert_eq "/w/api-t1-2" "$(js "console.log(s.worktreePath('/w','acme/api','T1.2'))")" "worktree is <dir>/<repoName>-<slug>"
 assert_eq "T5.0d" "$(js "console.log(s.packageId('T5.0d: carrier contracts'))")" "package id is the first token with trailing punctuation stripped"
 
+# The epic a package belongs to, from its header line; the same rule as
+# sync-cells.sh --epic, so the cycle and the sync agree on the epic's packages.
+assert_eq "1" "$(BODY="$BODY" js "console.log(s.partOf(process.env.BODY))")" "partOf reads the epic from **Part of** #<n>"
+assert_eq "600" "$(js "console.log(s.partOf('**Part of** #600 · **Repo:** x'))")" "partOf reads the whole number, so #600 is not #60"
+assert_eq "null" "$(js "console.log(s.partOf('no header line'))")" "partOf is null when the body names no epic"
+
 # Refusals, each named.
 OUT=$(js "console.log(s.describe({title:'X y', body:'no block here'}).problems.join('|'))")
 assert_contains "$OUT" "no SCOPE.json heading" "a body with no block is refused"
@@ -53,6 +59,16 @@ OUT=$(js "console.log(s.validate({branch:'feat/ok',allowedPaths:['x'],execution:
 assert_contains "$OUT" "execution.model" "an unknown model tier is refused"
 OUT=$(js "console.log(s.validate({branch:'feat/ok',allowedPaths:['x'],execution:{mode:'cloud',pattern:'implement+test',model:'strongest'}}).length)")
 assert_eq "0" "$OUT" "a full execution block with known values passes"
+
+# baseBranch, when present, is a safe branch name.
+OUT=$(js "console.log(s.validate({branch:'feat/ok',allowedPaths:['x'],baseBranch:'collection/t'}).length)")
+assert_eq "0" "$OUT" "a safe baseBranch passes"
+for b in '-evil' 'a..b' 'has space' ''; do
+  OUT=$(B="$b" js "console.log(s.validate({branch:'feat/ok',allowedPaths:['x'],baseBranch:process.env.B}).join('|'))")
+  assert_contains "$OUT" "baseBranch [$b] is unsafe" "baseBranch [$b] is refused as unsafe"
+done
+OUT=$(js "console.log(s.validate({branch:'feat/ok',allowedPaths:['x'],baseBranch:5}).join('|'))")
+assert_contains "$OUT" "baseBranch [5] is unsafe" "a non-string baseBranch is refused"
 
 # A lane that is also forbidden cannot be worked.
 OUT=$(js "console.log(s.validate({branch:'feat/ok',allowedPaths:['src/**','tests/**'],forbiddenPaths:['src/**']}).join('|'))")

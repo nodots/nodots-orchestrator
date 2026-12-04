@@ -1,0 +1,39 @@
+{
+  "feature": "xv1-external-worker-gate",
+  "project": "nodots-orchestrator",
+  "branch": "test/xv1-external-worker-gate",
+  "allowedPaths": [
+    "plugins/fleet/tests/gate-x1-external.test.sh",
+    "plugins/fleet/tests/fixtures/xv1/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/tests/stubs/**",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**"
+  ],
+  "dependsOn": [
+    "feat/x1-1-progress-check",
+    "feat/x1-2-ready-for-review",
+    "feat/x1-3-fleet-claim",
+    "feat/x1-4-claim-resume",
+    "feat/x1-5-fleet-docs",
+    "feat/x1-6-require-fleet-worker"
+  ],
+  "estimatedScope": "one gate test and its fixtures",
+  "execution": {
+    "model": "strongest",
+    "pattern": "gate-verify",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}

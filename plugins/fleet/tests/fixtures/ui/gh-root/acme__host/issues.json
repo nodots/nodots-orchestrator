@@ -1,0 +1,100 @@
+[
+  {
+    "number": 1,
+    "title": "Fixture epic: the ui fixture fleet",
+    "state": "OPEN",
+    "labels": ["epic"],
+    "body": "The epic. It has no **Part of** line, so it is not a package."
+  },
+  {
+    "number": 11,
+    "title": "P1.1 Base schema",
+    "state": "CLOSED",
+    "labels": ["agent-ready", "cell:merged", "worker:a"],
+    "body": "**Part of** #1 · **Phase 1 · Core** · **Repo:** `acme/api`\n\n### Goal\nThe base schema.\n\n### SCOPE.json\n```json\n{\"feature\": \"p1-1\", \"branch\": \"feat/p1-1\", \"allowedPaths\": [\"src/schema/**\"], \"dependsOn\": [], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 12,
+    "title": "P1.2 API layer",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:active", "worker:a"],
+    "body": "**Part of** #1 · **Phase 1 · Core** · **Repo:** `acme/api`\n\n### Goal\nThe API layer.\n\n### SCOPE.json\n```json\n{\"feature\": \"p1-2\", \"branch\": \"feat/p1-2\", \"allowedPaths\": [\"src/api/**\"], \"dependsOn\": [\"feat/p1-1\"], \"execution\": {\"model\": \"default\", \"pattern\": \"implement+review\"}}\n```\n"
+  },
+  {
+    "number": 13,
+    "title": "P1.3 Web client",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:awaiting-review", "worker:b"],
+    "body": "**Part of** #1 · **Phase 1 · Core** · **Repo:** `acme/web`\n\n### Goal\nThe web client.\n\n### SCOPE.json\n```json\n{\"feature\": \"p1-3\", \"branch\": \"feat/p1-3\", \"allowedPaths\": [\"src/client/**\"], \"dependsOn\": [\"feat/p1-1\"], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 14,
+    "title": "P1.4 Search",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:queued", "worker:b"],
+    "body": "**Part of** #1 · **Phase 1 · Core** · **Repo:** `acme/api`\n\n### Goal\nSearch. The fixture's one launchable package: queued, an owned worker, no session, and its one dependency merged.\n\n### SCOPE.json\n```json\n{\"feature\": \"p1-4\", \"branch\": \"feat/p1-4\", \"allowedPaths\": [\"src/search/**\"], \"dependsOn\": [\"feat/p1-1\"], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 15,
+    "title": "P1.5 Reports",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:queued", "worker:a"],
+    "body": "**Part of** #1 · **Phase 2 · Features** · **Repo:** `acme/api`\n\n### Goal\nReports. Queued for an owned worker, but its dependency is not merged.\n\n### SCOPE.json\n```json\n{\"feature\": \"p1-5\", \"branch\": \"feat/p1-5\", \"allowedPaths\": [\"src/reports/**\"], \"dependsOn\": [\"feat/p1-2\"], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 16,
+    "title": "P1.6 Partner sync",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:queued", "worker:jack"],
+    "body": "**Part of** #1 · **Phase 2 · Features** · **Repo:** `acme/api`\n\n### Goal\nPartner sync. Queued with its dependency merged, but for jack, an external worker fleet does not launch.\n\n### SCOPE.json\n```json\n{\"feature\": \"p1-6\", \"branch\": \"feat/p1-6\", \"allowedPaths\": [\"src/partner/**\"], \"dependsOn\": [\"feat/p1-1\"], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 17,
+    "title": "P1.7 Dashboard",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:queued"],
+    "body": "**Part of** #1 · **Phase 2 · Features** · **Repo:** `acme/web`\n\n### Goal\nThe dashboard. Queued with no worker label.\n\n### SCOPE.json\n```json\n{\"feature\": \"p1-7\", \"branch\": \"feat/p1-7\", \"allowedPaths\": [\"src/dashboard/**\"], \"dependsOn\": [\"feat/p1-3\", \"feat/p1-5\"], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 18,
+    "title": "P1.8 Release",
+    "state": "OPEN",
+    "labels": ["cell:blocked"],
+    "body": "**Part of** #1 · **Phase 3 · Release** · **Repo:** `acme/web`\n\n### Goal\nThe release.\n\n### SCOPE.json\n```json\n{\"feature\": \"p1-8\", \"branch\": \"feat/p1-8\", \"allowedPaths\": [\"release/**\"], \"dependsOn\": [\"feat/p1-7\"], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 19,
+    "title": "P1.9 Broken scope",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:queued", "worker:a"],
+    "body": "**Part of** #1 · **Phase 3 · Release** · **Repo:** `acme/api`\n\n### Goal\nQueued for an owned worker with no session, but its SCOPE.json block is not JSON: its dependencies are unknown, so it is not launchable.\n\n### SCOPE.json\n```json\n{\"feature\": \"p1-9\", \"branch\": \"feat/p1-9\", \"dependsOn\": [\"feat/p1-1\"\n```\n"
+  },
+  {
+    "number": 20,
+    "title": "P1.10 Audit log",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:queued", "worker:a"],
+    "body": "**Part of** #1 · **Phase 3 · Release** · **Repo:** `acme/api`\n\n### Goal\nOpen, queued for owned worker a, no PR, its dependency merged, but it has a session in state.json: the session alone keeps it from being launchable.\n\n### SCOPE.json\n```json\n{\"feature\": \"p1-10\", \"branch\": \"feat/p1-10\", \"allowedPaths\": [\"src/audit/**\"], \"dependsOn\": [\"feat/p1-1\"], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 21,
+    "title": "P1.11 Export",
+    "state": "CLOSED",
+    "labels": ["agent-ready", "cell:queued", "worker:a"],
+    "body": "**Part of** #1 · **Phase 3 · Release** · **Repo:** `acme/api`\n\n### Goal\nQueued for owned worker a, no session, no PR, its dependency merged, but the issue is closed: being closed alone keeps it from being launchable.\n\n### SCOPE.json\n```json\n{\"feature\": \"p1-11\", \"branch\": \"feat/p1-11\", \"allowedPaths\": [\"src/export/**\"], \"dependsOn\": [\"feat/p1-1\"], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 22,
+    "title": "P1.12 Rate limits",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:blocked", "worker:b"],
+    "body": "**Part of** #1 · **Phase 3 · Release** · **Repo:** `acme/api`\n\n### Goal\nOpen, for owned worker b, no session, no PR, its dependency merged, but labeled cell:blocked, not cell:queued: the status alone keeps it from being launchable.\n\n### SCOPE.json\n```json\n{\"feature\": \"p1-12\", \"branch\": \"feat/p1-12\", \"allowedPaths\": [\"src/limits/**\"], \"dependsOn\": [\"feat/p1-1\"], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 30,
+    "title": "Q9.1 Another program",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:queued", "worker:a"],
+    "body": "**Part of** #2 · **Phase 1 · Elsewhere** · **Repo:** `acme/api`\n\n### Goal\nA package of another epic in the same host repo. It is not this fleet's.\n\n### SCOPE.json\n```json\n{\"feature\": \"q9-1\", \"branch\": \"feat/q9-1\", \"allowedPaths\": [\"src/q9/**\"], \"dependsOn\": [], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  }
+]

@@ -1,0 +1,184 @@
+# Release notes
+
+## fleet 0.7.0 (2026-12-03)
+
+agentic-work-packages is unchanged at 1.8.0. Program U (#270), closed by its gates UV1 (#281), UV2 (#286) and UV3 (#291). Platform support is unchanged: `fleet` runs on macOS and Linux only.
+
+### What is in this release
+
+Since fleet 0.6.0:
+
+- **The fleet UI (program U).** `fleet ui` serves a local web UI for one or more fleets (#335). It is `bin/fleet-ui.js` with its arguments passed through.
+  - It binds `127.0.0.1` only and prints one URL with a session token. An `/api/` request without the token gets a 401. `--host` is refused with exit 64.
+  - Views: Board (#307), Dependencies (#314), Workers (#319), Alarms (#317), Cycles (#315) and Config with the doctor panel (#316). Each view has its own file in the registry (#309).
+  - Actions: Dry run, Run cycle and Resume (#325, #329), Stop for one issue with a `stopped` reap outcome and `fleet stop` (#328), Dispatch of a launchable package from Board and Dependencies (#326), and Config edit that validates, backs up the file, saves and runs doctor (#327). One action runs per fleet at a time; a second one gets a 409. Each finished action is appended to `<stateDir>/ui-actions.jsonl`.
+  - Peers: `--peer <owner/repo>#<epic>[@<account>]` adds another machine's fleet, read-only, from GitHub (#333). Every view covers all fleets, with a program graph across them (#334). An action on a peer gets a 403.
+  - A Dark mode switch in the app bar. The choice is kept in `localStorage`; with none kept, `prefers-color-scheme` picks (#338).
+  - The README, skill and developer guide cover `fleet ui` (#335).
+- **Each cycle's epic comment carries a summary** (#332): one `<!-- fleet-cycle-summary: {json} -->` line with `cycleId`, `at`, `outcome`, `counts`, `streak`, `latched`, `alarms` and `launched`. Past 8192 bytes, `launched` is dropped and `truncated: true` is set.
+- **A held retry whose PR merged is closed** (#322). `reap` closes it with outcome `pr` and removes the retry record.
+- **A stamp comment re-runs the PR's stamp check** (#310, closes #232).
+- **`check-secrets` pins gitleaks per platform** (#313, closes #226).
+- **`TEST_SH_STOP_AFTER=static`** stops `scripts/test.sh` after the static stages; the v0 gate's seeded runs use it (#312).
+- **The worker preamble and `CLAUDE.md`** say to run checks as `bash scripts/test.sh` from the worktree root (#318).
+
+### Upgrade notes
+
+- **Build the UI before `fleet ui`.** The build is not in the tree. Run `npm --prefix "$PLUGIN/ui" ci` and `npm --prefix "$PLUGIN/ui" run build`; the build needs Node `>=22.12.0`. Without a build, every page answers 503 with that command. `FLEET_UI_DIST` points the server at another build.
+- **The fleet UI is the one part of fleet with npm dependencies.** The `fleet` runtime stays dependency-free.
+- **A peer** needs a `gh` account that can read the peer's repo.
+- **Config edit** writes `<file>.bak-<timestamp>` beside the config on each save.
+
+### Known issues
+
+- **Fleet does not re-dispatch a PR whose CI is red after a passing review**, and a closed PR or session blocks a relaunch (#265).
+- **A worker's allow rules refuse some command forms**, and a denial parks the package (#330).
+- **`plugins/fleet/tests/stop.test.sh` fails on macOS**: `setsid` is absent, so `bash scripts/test.sh` ends `FAILED` there.
+- **Windows hosts** for `fleet` (#148).
+
+## agentic-work-packages 1.8.0, fleet 0.6.0 (2026-11-29)
+
+Program X, closed by its gate XV1 (#303), and program E Phase 0, closed by EV0 (#235). Platform support is unchanged: `fleet` runs on macOS and Linux only.
+
+### What is in this release
+
+Since agentic-work-packages 1.7.1 and fleet 0.5.2:
+
+- **Only a coordinator labels packages (program X, Phase 0).**
+  - `require-coordinator.js` (`PreToolUse`, `Bash`) is a new default hook. In a session with `FLEET_WORKER_ID` set, it refuses a command that files an issue, writes `agent-ready`, `cell:*` or `worker:*`, or edits an issue body or title (#256, #261).
+  - `coordinators` in the fleet config lists the GitHub logins trusted to apply those labels. Each cycle reads the timeline of every labeled package; a label from any other account raises `label-foreign-actor` and holds the package. A timeline that cannot be read raises `label-actors-failed` and holds it too (#255, #262, #269). Fleet's own `gh` login must be in the list.
+  - `fleet doctor` lists the packages a non-coordinator account labeled (#263).
+  - A verdict with prose around its JSON is parsed, and a finding at line 0 is accepted (#257).
+- **External-worker tooling (program X, Phase 1).**
+  - `fleet claim <issue> <worker>` starts an external worker on the package assigned to it, on its own machine and `gh` login (#298). `fleet claim --resume` restarts its rework on a PR that failed review (#299).
+  - The progress hold: before a review-failed package is re-dispatched, the cycle judges whether its reworks still converge. A package that stops converging loses `agent-ready`, gets a hold comment and raises `no-progress` (#296).
+  - `readyForReview: true` labels the open PRs a person is the next step on `ready-for-review`, and takes the label off the others (#300).
+  - `require-fleet-worker.js` (`PreToolUse`, `Edit|Write`) is an opt-in hook. In a session without `FLEET_WORKER_ID`, it refuses a write of a `SCOPE.json` lane file and any write on a branch that has a lane (#295).
+  - The fleet README, skill and developer guide cover coordinators, claim, resume, the progress hold and ready-for-review (#302).
+- **Worker files (program H).** `fleet install --target <owner/repo>` writes a target's hook copies, worker contract and hook registrations on a branch, and `fleet doctor` reports drift (#230). It copies every hook the settings snippet registers (#267).
+- **Standards enforced in CI (program E, Phase 0).**
+  - A plugin declared in `.claude/standards.json` must be enabled in the tracked `.claude/settings.json` (#231).
+  - `run-checks.js` runs the base branch's manifest checks against the head (#227).
+  - `standards-checks.yml`, `run-checks.js` and `check-standards.js` are committed into each repo and run on every PR. On a PR, the base branch's runner and validator judge it (#233). The workflow does not leak `BASE_REF` into the checks (#237).
+
+### Upgrade notes
+
+- **Installed hook copies** in a target repository need `require-coordinator.js` and its `PreToolUse` `Bash` registration. Run `fleet install --target <owner/repo> --apply`, or copy it from the plugin's `hooks/` and merge `assets/settings-snippet.json`.
+- **`coordinators` and `readyForReview` are opt-in.** A config without them behaves as in 0.5.2, and `fleet doctor` prints a `WARN` that labels are trusted from any account.
+- **With `coordinators` set**, include fleet's own `gh` login, or the cycle stops with `config-invalid` (exit 64).
+- **With `readyForReview` on**, create the `ready-for-review` label in the host repo; `fleet doctor` checks it.
+- **External workers** run `fleet claim` with a config naming the same host `repo` and the worker as `"mode": "external"`.
+- **The standards workflow** is opt-in per repo: commit the three files from `assets/` byte-identical.
+
+### Known issues
+
+- **The stamp check does not re-run when the stamp comment is posted** (#232). Re-run it with `gh run rerun`.
+- **Fleet does not re-dispatch a PR whose CI is red after a passing review**, and a closed PR or session blocks a relaunch (#265).
+- **`bash scripts/test.sh` ends `FAILED` on macOS** (`check-secrets`, `gate-h-hardening`, `v0-gate`): the gitleaks pin is `linux_x64` (#226).
+- **`fleet-ui` is in progress** (program U, #270). `bin/fleet-ui.js` and its read API are in the tree; the views are not, so it is not for use yet.
+- **Windows hosts** for `fleet` (#148).
+
+## fleet 0.5.2 (2026-11-19)
+
+agentic-work-packages is unchanged at 1.7.1.
+
+- **A person's review can send the worker back** (#238). After reading the reviews on a package PR, comment `REWORK: <who> @ <full head sha>` on it. The next cycle re-dispatches the worker that opened the PR at the same tier, through the path a failed machine review takes: it is recorded in the dispatch history, counts toward `maxEscalations`, and is held while `agent-ready` is off. A marker is acted on once per head, and a push voids it. Before this, only the configured reviewer and the verifier could re-dispatch, and a package with a PR was never relaunched.
+
+### Upgrade notes
+
+- No config change. The rework stage reads every open package PR of the epic and needs no `reviewers`.
+- A `CHANGES_REQUESTED` review is not read; post the marker.
+
+## agentic-work-packages 1.7.1, fleet 0.5.1 (2026-11-17)
+
+Fixes since 1.7.0 / 0.5.0:
+
+- **A worker cut from an integration branch is no longer blocked at Stop** (#215, #217). The scope hooks took the merge base from `origin/HEAD` and `development`, `develop`, `main`, `master` only, so every package already merged into the integration branch counted as the worker's change. `SCOPE.json` takes an optional `baseBranch`; the hooks measure the lane from it (Stop, `TaskCompleted` and the Bash check), and fall back to the old rule without it. Fleet writes `baseBranch: <integrationBranch>` into the committed `SCOPE.json` and refuses an issue block that names a different one (`scope-base-mismatch`). `require-handoff` does not require a HANDOFF on a branch a `SCOPE.json` names as its `baseBranch`.
+- **Fleet holds every re-dispatch of a package without `agent-ready`** (#218). Unpark, verify or review failure, escalation and relaunch now wait until the label is back, and the report lists them under **Held**. To finish a package by hand, remove `agent-ready` first.
+
+### Upgrade notes
+
+- **A package run by hand against an integration branch** sets `"baseBranch": "<integration branch>"` in its `SCOPE.json`. Fleet sets it for you.
+- **Installed hook copies** (`.claude/hooks/enforce-scope.js`, `require-handoff.js`) in a target repository need the 1.7.1 versions. Copy them from the plugin's `hooks/`.
+
+## agentic-work-packages 1.7.0, fleet 0.5.0 (2026-11-17)
+
+Programs R, C, H and I, each closed by its gate: RV (#210), CV (#212), HV (#211), IV (#209). Platform support is unchanged from 1.6.0: `fleet` runs on macOS and Linux only.
+
+### What is in this release
+
+Since agentic-work-packages 1.6.0 and fleet 0.4.0:
+
+- **Independent review (program R).** `review: { passes: N }` in `.claude/standards.json` asks for N `REVIEWED` stamps from distinct reviewers at a PR's head. A verified PR short of the policy is `cell:awaiting-reviewer` (#194). The fleet review stage launches a read-only reviewer from `reviewers` in the fleet config, stamps the PR or re-dispatches the package. Fleet names no vendor (#202). The CI stamp check reads the policy from the base branch and requires the stamps (#199).
+- **Two-level merge (program C).** `targets[].integrationBranch`: workers branch from it and open PRs against it (#195). With `targets[].autoMerge: true`, fleet merges a PR into the integration branch when it is stamped, reviewed, green and mergeable, with a merge commit at the checked head. Fleet never merges into `main`, `master`, `develop`, `development`, the target's `defaultBranch` or a name in `protectedBranches`, and config validation refuses an `integrationBranch` on that list (#207). A PR merged into an integration branch is `cell:merged` and its dependents promote (#200). A person merges the integration branch into `develop`/`development` and `main`.
+- **Hardening (program H).**
+  - CI runs a pinned gitleaks over every commit a PR adds (`scripts/check-secrets.sh`, #205).
+  - The scope hook enforces the lane for writes made through Bash (#197).
+  - No interpreter wildcards in the allow rules; `fleet doctor` reports broad allow rules (#206).
+  - The fleet fixture suites wait for the stub's files instead of reading them right after launch (#196, #201).
+  - `scripts/test.sh` checks the installed hooks and the contract, as CI does (#208).
+- **Human commit identity (program I).** Fleet commits under the target clone's human identity, not `fleet` (#188). Commits carry `Agent-Assisted: yes` in place of an AI co-author trailer, and CI refuses a commit with an AI author, committer or co-author trailer (`scripts/check-commit-identity.sh`, #204).
+
+### Upgrade notes
+
+- **A fleet target clone needs a git identity.** Launch refuses with `launch-identity-missing` when the clone has no `user.name` and `user.email`.
+- **Projects that use the CI checks** need `.claude/settings.json` with `"attribution": {"commit": "Agent-Assisted: yes"}`, or Claude Code adds a `Co-Authored-By` trailer that `check-commit-identity.sh` refuses.
+- **All keys are opt-in.** A target without `integrationBranch`, `autoMerge` or `reviewers`, and a manifest without `review`, behave as in 0.4.0.
+
+### Known issues
+
+- **The stamp check does not re-run when the stamp comment is posted.** A `[READY]` PR whose check ran before its stamp stays red until the check is re-run (`gh run rerun`).
+- **Fleet does not re-dispatch a PR whose CI is red.** The coordinator handles it.
+- **A coordinator who finishes a package by hand** must remove `agent-ready` first, or the daemon relaunches a worker into the same worktree.
+- **#205, #206 and #207 carry `Co-Authored-By` trailers** in `development` history. Their branches were cut before #204 landed. The check runs over a PR's own commits, so it does not flag them.
+- **One worker was denied `git add` and `git commit`** while both were on its allow list (HV, #187). The cause is not known.
+- **Windows hosts** for `fleet` (#148).
+- **The secret scan runs in CI on Linux. Run locally, it works only on Linux x64.** `scripts/check-secrets.sh` pins the `linux_x64` gitleaks archive. On macOS and Windows it refuses, or the binary does not execute, so `bash scripts/test.sh` ends `FAILED` there (`check-secrets`, `gate-h-hardening`, `v0-gate`). Neither plugin ships or calls the scanner; this affects contributors to this repository, not plugin users.
+
+## agentic-work-packages 1.6.0, fleet 0.4.0 — preview (2026-11-16)
+
+This is a preview. The code is new, and parts of it have not been verified on a real machine. Report problems as issues on `nodots/nodots-orchestrator` with the label `feedback:edi`.
+
+### Supported platforms
+
+| Component | macOS | Linux | Windows |
+|---|---|---|---|
+| `agentic-work-packages` skill (epics, packages, `SCOPE.json`) | yes | yes | yes, not tested |
+| Hooks: `enforce-scope.js`, `require-handoff.js`, `standards-preamble.js` | yes | yes | yes, not tested |
+| Scripts: `check-standards.js`, `stamp.js` | yes | yes | yes, not tested |
+| `fleet` runtime (`fleet cycle`, `fleet daemon`) | yes | yes | **no** |
+
+`fleet` runs only on macOS and Linux. It calls `bash` for `sync-cells.sh` and `assign-cells.sh`, reads process start times with `ps -o lstart=` (`src/exec.js`), and signals process groups with `process.kill(-pid)`. None of these work on Windows. On Windows, work packages by hand in Claude Code; a coordinator on macOS or Linux runs the fleet.
+
+### What is in this release
+
+Since agentic-work-packages 1.5.0 and fleet 0.3.0:
+
+- **Standards manifest (program S).** A repository declares its check commands and rules in `.claude/standards.json` (#132). A SessionStart hook prints the repository's preamble (#131). The worker contract and the cell-worker agent read the manifest (#133). `fleet standards init` drafts a manifest (#144). Launch requires a valid manifest and gives the worker its checks and lane rules (#149). The eval runner's `lint` check runs the manifest (#136). Gates: SV0 (#135), SV1 (#150).
+- **Operator isolation (program S, S2.1).** Workers run with `--setting-sources project,local` (`isolateWorkers`, default on). Launch refuses with `hooks-missing` or `plugin-missing` when the target's `.claude/settings.json` does not provide the worker hooks or a plugin the manifest declares (#168).
+- **Instruction-file guard (program S, S2.2).** With `isolateWorkers` on, launch refuses with `instructions-leak` when an ancestor of the worktree holds `CLAUDE.md`, `CLAUDE.local.md` or `.claude/CLAUDE.md`. Claude Code loads those files from each ancestor of the working directory, so a worktree under the home directory would read the operator's `~/.claude/CLAUDE.md` as a project file (SV2 run 1, #129). The dry run and `fleet doctor` report the same check on `worktreesDir` (#170).
+- **Verify queue (program K).** `targets[].verify` and `[VERIFY]` PRs (#106), `cell:awaiting-lab` (#104), the verify stage: one run in flight, stamp or re-dispatch (#112), `verify.kind: manual` (#115).
+- **fleet daemon.** Cycles on an interval and on worker exit, for several programs (#111).
+- **Fleet fixes.** A cycle acts only on its epic's packages (#110, #95). Adoption commits and pushes the lane (#109). A worker that dies without an exit file is an alarm (#114). `sync-cells` matches a PR title by the bounded package ID (#142).
+- **Hooks.** `require-handoff` exempts `develop` (#151).
+- **Docs.** Developer guide (#167) and coordinator cheat sheet (#152).
+
+### Known issues
+
+- **`worktreesDir` must be outside the home directory** when `isolateWorkers` is on. A fleet config with `worktreesDir` under the home directory is now refused with `instructions-leak` (S2.2, #170). Move it, for example to `/srv/fleet-worktrees` on Linux or `/Users/Shared/fleet-worktrees` on macOS.
+- **SV2 (#129) has not passed.** The scope hook under `--setting-sources project,local` has not been verified on a real machine.
+- **A target needs its own `.claude/settings.json`.** Under isolation, allow rules and plugins from user settings do not apply. Without project allow rules for `gh` and `git`, a worker cannot read its issue, commit or open a PR, and parks with a `BLOCKER.md`.
+- **Four fleet fixture suites fail on macOS** (`adoption`, `standards-isolation`, `standards-launch`, `sv1-standards-gate`). Each failing assertion reads the claude stub's argv file right after the detached launch. CI on Linux passes.
+
+### Install (Windows)
+
+1. Install Git for Windows, Node.js 22, the GitHub CLI and Claude Code.
+2. `gh auth login`, then `claude auth login`.
+3. In Claude Code:
+   ```
+   /plugin marketplace add nodots/nodots-orchestrator
+   /plugin install agentic-work-packages@nodots-plugins
+   ```
+4. Read `docs/developer-guide.md` and the cheat sheet at `plugins/agentic-work-packages/skills/agentic-work-packages/references/cheat-sheet.md`.
+
+Updates arrive only when the plugin version changes. Merges to `development` without a version bump do not reach installed copies.

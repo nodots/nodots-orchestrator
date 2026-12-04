@@ -100,6 +100,27 @@ A loop with no stopping condition does not fail; it continues, which looks like
 work and costs like work. Three is a default, not a law — what matters is that
 the number exists, is stated in the epic, and is counted.
 
+### Reporting to the operator
+
+What the operator says, and what the coordinator does in response, is listed in
+`cheat-sheet.md`. Four reporting rules hold without the operator asking:
+
+- **No "ready" on red.** A PR is not reported as ready, or offered for review
+  or merge, while any of its CI checks is red or still running. Report the
+  failing check by name instead.
+- **Decisions, all at once or one at a time.** When the operator asks what is
+  needed, list every decision that is theirs in one answer. When they work
+  through them, give one at a time, each with its options and a
+  recommendation, and record each answer in the decisions log.
+- **A quiet worker is reported.** A dispatched worker with no commit, PR,
+  `HANDOFF.md` or `BLOCKER.md` for longer than the epic's stated quiet window
+  (default: two cycles) is reported to the operator with what it last did. It
+  is not left to run silently.
+- **The operator is not the first tester.** Before a visual handoff, the
+  coordinator, or the worker that built it, has run the change and walked the
+  steps it hands over, and reports what it saw. A step it could not check is
+  named as unchecked.
+
 ## Execution profiles
 
 Each package declares an `execution` profile in its `SCOPE.json`: which model
@@ -288,6 +309,31 @@ wiring packages **must** configure the resolver — an unwired resolver ships
 unvalidated input" is a fact no agent can derive from reading its own lane.
 
 Append only. Never rewrite either log; the value is the trail.
+
+## Closing package issues
+
+A package PR carries `Closes #N`. GitHub closes the issue from that keyword only
+when the PR merges into the repo's **default branch**. A PR merged into an
+integration branch (`merge-procedure.md` §The two-level merge) leaves its
+issue open.
+
+So under a two-level merge:
+
+- **The label carries the state, not the issue.** The package reads
+  `cell:merged` at the merge into the integration branch, and its dependents
+  promote. An open issue with `cell:merged` is a package that landed at level 1
+  and is waiting on the person's merge. It is not a stalled package.
+- **The epic's package checkboxes are ticked when the merge is reported.** The
+  coordinator ticks a package's box in the cycle that reports its merge, the
+  same cycle that records it in the progress log. It does not wait for the
+  issue to close.
+- **Package issues close when the integration branch reaches the default
+  branch.** The package PRs' own `Closes #N` lines do not carry forward: the
+  level-1 merge commit holds the PR title, not its body. So the integration PR
+  from `collection/<epic>` lists a `Closes #N` for every package it carries, and
+  GitHub closes them all when a person merges it. Do not close them by hand at
+  level 1. An issue closed early cannot be told apart from one whose work
+  reached the default branch.
 
 ## When a package uncovers unplanned work
 

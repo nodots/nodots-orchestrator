@@ -29,6 +29,7 @@ git -C "$TMP/clone" checkout -q -b main 2>/dev/null || true
 git -C "$TMP/clone" config user.email f@example.invalid; git -C "$TMP/clone" config user.name fixture
 printf '# api\n' > "$TMP/clone/README.md"
 git -C "$TMP/clone" add -A && git -C "$TMP/clone" commit -qm init && git -C "$TMP/clone" push -q -u origin main
+fixture_standards "$TMP/clone" && git -C "$TMP/clone" push -q origin main
 git -C "$TMP/clone" checkout -q -b feat/t1-0-base && printf 'base\n' > "$TMP/clone/base.txt" && git -C "$TMP/clone" add -A && git -C "$TMP/clone" commit -qm "T1.0: base" && git -C "$TMP/clone" push -q origin feat/t1-0-base && git -C "$TMP/clone" checkout -q main
 BASE_SHA=$(git -C "$TMP/clone" rev-parse feat/t1-0-base)
 
@@ -47,8 +48,9 @@ unset CLAUDECODE; export CLAUDECODE=1    # the launcher must strip this
 scope_body() { # branch deps-json
   printf '**Part of** #1 · **Phase 1 · x** · **Repo:** `acme/api`\n\n## Goal\nx\n\n### SCOPE.json\n```json\n{"feature":"f","branch":"%s","allowedPaths":["src/**"],"forbiddenPaths":["contracts/**"],"dependsOn":%s,"execution":{"model":"default","pattern":"solo"}}\n```\n' "$1" "$2"
 }
-node - "$TMP/gh" "$(scope_body feat/t1-1-first '[]')" "$(scope_body feat/t1-2-second '["feat/t1-0-base"]')" "$(scope_body feat/t1-3-silent '[]')" "$(scope_body feat/t1-4-blocker '[]')" "$(scope_body feat/t1-5-external '[]')" "$(scope_body feat/t1-0-base '[]')" "$BASE_SHA" <<'JS'
-const fs = require('fs'); const [dir, b11, b12, b13, b14, b15, b10, sha] = process.argv.slice(2);
+OTHER_EPIC_BODY=$(scope_body feat/u1-1-other '[]' | sed 's/\*\*Part of\*\* #1 /**Part of** #2 /')
+node - "$TMP/gh" "$(scope_body feat/t1-1-first '[]')" "$(scope_body feat/t1-2-second '["feat/t1-0-base"]')" "$(scope_body feat/t1-3-silent '[]')" "$(scope_body feat/t1-4-blocker '[]')" "$(scope_body feat/t1-5-external '[]')" "$(scope_body feat/t1-0-base '[]')" "$BASE_SHA" "$OTHER_EPIC_BODY" <<'JS'
+const fs = require('fs'); const [dir, b11, b12, b13, b14, b15, b10, sha, bOther] = process.argv.slice(2);
 fs.writeFileSync(`${dir}/issues.json`, JSON.stringify([
   { number: 1, title: 'Epic: program T', body: '', state: 'OPEN', labels: ['epic'] },
   { number: 9, title: 'T1.0 Base', body: b10, state: 'CLOSED', labels: ['agent-ready', 'cell:active'] },
@@ -57,6 +59,12 @@ fs.writeFileSync(`${dir}/issues.json`, JSON.stringify([
   { number: 12, title: 'T1.3 Silent one', body: b13, state: 'OPEN', labels: ['agent-ready', 'cell:queued', 'worker:a'] },
   { number: 13, title: 'T1.4 Blocked one', body: b14, state: 'OPEN', labels: ['agent-ready', 'cell:queued', 'worker:a'] },
   { number: 14, title: 'T1.5 External one', body: b15, state: 'OPEN', labels: ['agent-ready', 'cell:queued', 'worker:x'] },
+  // Another program in the same host repo: ready, no dependencies, so only the
+  // epic filter keeps the cycle from promoting and launching it.
+  { number: 20, title: 'U1.1 Other program', body: bOther, state: 'OPEN', labels: ['agent-ready'] },
+  // A package of that program already in the lifecycle: only sync --epic keeps
+  // it out of the sync state.
+  { number: 21, title: 'U1.2 Other program, active', body: bOther.replace('feat/u1-1-other', 'feat/u1-2-other'), state: 'OPEN', labels: ['agent-ready', 'cell:active'] },
 ], null, 2));
 fs.writeFileSync(`${dir}/prs.json`, JSON.stringify([
   { number: 100, title: '[READY]: T1.0 base', body: 'Closes #9', state: 'MERGED', headRefName: 'feat/t1-0-base', headRefOid: sha, isDraft: false, url: 'u', repo: 'acme/api' },
@@ -90,6 +98,10 @@ assert_eq "0" "$(markers)" "dry run posts no report"
 assert_contains "$OUT" '"dryRun": true' "dry run says so in JSON"
 assert_contains "$OUT" '"id": "T1.2"' "dry run computes the promotion of T1.2 (its dependency merged)"
 assert_contains "$(cat "$TMP/errA")" "fleet cycle" "the one-line summary goes to stderr"
+assert_not_contains "$OUT" '"id": "U1.1"' "a ready package of another epic is not promoted"
+synced_numbers=$(node -e 'process.stdout.write(require(process.argv[1]).issues.map(i=>i.number).join(","))' "$TMP/state/sync-state.json" 2>/dev/null || echo "no sync-state.json")
+assert_not_contains ",$synced_numbers," ",21," "sync runs with --epic: the other epic's package is not in the sync state"
+assert_contains ",$synced_numbers," ",10," "the epic's own packages are in the sync state"
 
 # --- A2. an untrusted clone refuses to launch, before any worktree is made ----
 OUT=$(CLAUDE_CONFIG_FILE="$TMP/untrusted.json" fleet cycle --apply --json 2>/dev/null); EXIT=$?
@@ -150,6 +162,9 @@ assert_contains "$BR" "feat/t1-1-first" "the scope branch was pushed (the claim)
 MSG=$(git --git-dir "$TMP/remote.git" log --format=%s main..feat/t1-1-first | tail -1)
 assert_eq "T1.1: scope" "$MSG" "the first commit on the branch is the scope commit"
 git --git-dir "$TMP/remote.git" cat-file -e 'feat/t1-1-first:.agentic/cells/feat/t1-1-first/SCOPE.json' && _pass "SCOPE.json is committed in the cell directory" || _fail "SCOPE.json is committed in the cell directory" "missing"
+# T1.1's worker was started by the recovery cycle in A3; the stub writes .env
+# after .argv, so wait for both.
+wait_for_file "$TMP/claude-log/T1.1.1.argv"; wait_for_file "$TMP/claude-log/T1.1.1.env"
 ARGV=$(cat "$TMP/claude-log/T1.1.1.argv"); ENVF=$(cat "$TMP/claude-log/T1.1.1.env")
 assert_contains "$ARGV" "-p" "worker is launched with -p"
 assert_contains "$ARGV" "--output-format" "worker is launched with --output-format"
@@ -187,6 +202,9 @@ ARGV2=$(cat "$TMP/claude-log/T1.3.2.argv")
 assert_contains "$ARGV2" "--model" "the escalated attempt passes --model"
 assert_contains "$ARGV2" "opus" "the escalated attempt uses the strongest alias"
 assert_contains "$ARGV2" "attempt 2" "the prompt says it is attempt 2"
+# Read at once: the cycle chose not to launch T1.1 or T1.4, so no stub was
+# spawned for them. A wrong relaunch would have been spawned with T1.3's
+# attempt 2, which has already exited (wait_exit 12-2 above).
 assert_not_contains "$(ls "$TMP/claude-log")" "T1.1.2" "the package with a PR is not relaunched"
 assert_not_contains "$(ls "$TMP/claude-log")" "T1.4.2" "a parked package is not relaunched"
 assert_contains "$(grep '^edit 12' "$TMP/gh/writes.log" | tail -1)" "+cell:active" "sync derived cell:active for the branch-only package"
@@ -195,6 +213,8 @@ assert_eq "2" "$(markers)" "a second, distinct report was posted"
 # --- E. third cycle: escalation cap holds ------------------------------------
 OUT=$(fleet cycle --apply --json 2>/dev/null); EXIT=$?
 assert_contains "$OUT" '"code": "escalation-cap"' "after maxEscalations the package is held with an alarm"
+# Read at once: escalation-cap holds the package before the spawn, so no
+# detached stub exists to write here later.
 assert_not_contains "$(ls "$TMP/claude-log")" "T1.3.3" "no third attempt is launched"
 assert_contains "$OUT" '"outcome": "alarm"' "an escalation cap with nothing else moving is an alarm"
 assert_contains "$OUT" '"streak": 1' "a no-movement cycle with no live session starts the streak"
@@ -204,6 +224,8 @@ assert_contains "$OUT" '"streak": 1' "a no-movement cycle with no live session s
 # removed, and the next cycle relaunches at the same tier with a re-cut scope
 # commit on the branch. Until then, nothing relaunches.
 OUT=$(fleet cycle --apply --json 2>/dev/null)
+# Read at once: a parked package is skipped before the spawn, so no detached
+# stub exists to write here later.
 assert_not_contains "$(ls "$TMP/claude-log")" "T1.4.2" "a parked package with its BLOCKER.md still present is not relaunched"
 node - "$TMP/gh/issues.json" <<'JS'
 const fs = require('fs'); const f = process.argv[2]; const issues = JSON.parse(fs.readFileSync(f, 'utf8'));
@@ -223,6 +245,8 @@ JS
 OUT=$(fleet cycle --apply --json 2>/dev/null); EXIT=$?
 assert_contains "$OUT" '"outcome": "unparked"' "the parked session is reaped as unparked once the blocker is gone"
 assert_contains "$OUT" '"code": "unlaunchable"' "a re-cut lane that contradicts itself is refused, not launched"
+# Read at once: the launch was refused before the spawn, so no detached stub
+# exists to write here later.
 assert_not_contains "$(ls "$TMP/claude-log")" "T1.4.2" "nothing launched into the refused lane"
 assert_eq "retry" "$(node -e "console.log(require('$TMP/state/state.json').sessions[13].status)")" "the refused relaunch is held for retry, not lost"
 node - "$TMP/gh/issues.json" <<'JS'
@@ -284,6 +308,8 @@ OUT=$(SYNC_CELLS_PAGE_LIMIT=1 fleet cycle --apply --json 2>/dev/null); EXIT=$?
 assert_eq 75 "$EXIT" "a sync that fills its page exits 75"
 assert_contains "$OUT" '"code": "sync-failed"' "the abort is reported as an alarm"
 assert_eq "$BEFORE" "$(edits)" "nothing was written after the aborted sync"
+# Read at once: the cycle aborted at sync, before any launch, so no detached
+# stub exists to write here later.
 assert_eq "$NLOG" "$(ls "$TMP/claude-log" | wc -l | tr -d ' ')" "nothing was launched after the aborted sync"
 
 # --- I. a live lock refuses; a dead one is taken over ------------------------
@@ -303,7 +329,8 @@ assert_contains "$OUT" '"launched": []' "fleet launch of an external worker's pa
 # --- K. doctor runs and names what is missing ----------------------------------
 OUT=$(fleet doctor 2>&1); EXIT=$?
 assert_contains "$OUT" "ok    sync-cells.sh supports --emit-state" "doctor confirms the plugin version"
-assert_contains "$OUT" "FAIL  scope + handoff hooks committed in acme/api" "doctor flags a target without committed hooks"
+assert_contains "$OUT" "ok    sync-cells.sh supports --epic" "doctor confirms sync-cells can be scoped to the epic"
+assert_contains "$OUT" "FAIL  worker file .claude/hooks/enforce-scope.js in acme/api" "doctor flags a target without committed hooks"
 assert_ne 0 "$EXIT" "doctor exits non-zero when a check fails"
 
 finish

@@ -74,6 +74,54 @@ Three rules travel with it:
 superseded sha never promotes a package to `cell:awaiting-review` — the same
 check a reviewer would do, done every cycle.
 
+### The review stamp
+
+A repo whose `.claude/standards.json` carries a `review` policy
+(`references/standards.md`) needs independent reviews as well as evidence. Each
+review ends in one PR comment with a machine-readable line:
+
+```
+REVIEWED: <reviewer> @ <full head sha>
+```
+
+`<reviewer>` names the reviewing session or person. Both stamps are defined in
+one place, `assets/scripts/stamp.js`, and the same rules travel with this one:
+
+- **A push after the stamp voids it.** A review of a tree that is no longer the
+  head is not a review of this PR.
+- **One reviewer is one review.** Stamps are counted once per distinct
+  `<reviewer>`, and the policy's `passes` is met when that count reaches it.
+- **The worker's own session never posts it.** A review by the session that
+  wrote the change is not independent. The stamp is posted by a reviewer: a
+  separate session, or the person or coordinator who ran the review.
+
+A PR with a current `VERIFIED` stamp but too few current `REVIEWED` stamps for
+its repo's policy is `cell:awaiting-reviewer`. `sync-cells.sh` names the stamps
+it found and what is missing. Once the policy is met at the head the PR is
+`cell:awaiting-review`, as for a repo with no policy. A `REVIEWED` stamp never
+stands in for the `VERIFIED` stamp: without current evidence, no number of
+reviews promotes the package.
+
+## Commits carry a human identity
+
+A recorded change carries the human maintainer's identity as its author and
+committer, because a human is accountable for it, and lists no AI as author,
+committer or co-author. Workers commit under the git identity of the clone they
+run in. That an agent did the work is still recorded, by the trailer
+`Agent-Assisted: yes` in place of the co-author trailer. The trailer names no
+model or vendor: which model ran is a fact about the session, kept with the PR
+and the package issue, and a vendor name in every commit would make history an
+advertisement that goes stale when the tooling changes. The repo's
+`.claude/settings.json` sets `"attribution": {"commit": "Agent-Assisted: yes"}`,
+so Claude Code writes that trailer and no `Co-Authored-By:` trailer. The rule is
+checked, not trusted: on every pull request, CI runs
+`scripts/check-commit-identity.sh <base sha> <head sha>` over the commits the PR
+adds. It fails any commit authored or committed as `fleet` or
+`noreply@anthropic.com`, or carrying a trailer, under any key, that names a
+known AI model or vendor, and prints each commit's short sha and the reason. It
+cannot see an AI identity under a human-looking name, or a spelling outside its
+list. History is not rewritten; the check covers only what a PR adds.
+
 ## Classify a red before retrying it
 
 "It failed twice, try again" is not a rule; it is the absence of one. Every red
@@ -151,6 +199,19 @@ these, and its acceptance criteria must name the round-trip test explicitly.
   developer machines pass on a hand-refreshed tree. A lock-only refresh cannot fix
   this.
 
+## Two secret checks, two scopes
+
+`scripts/check-credentials.sh` is the fast local check: it pattern-matches the
+files changed against `origin/development`, including staged, unstaged and
+untracked edits, for private-key headers and common token prefixes, and it runs
+inside `bash scripts/test.sh`. It reads only the current content of those files,
+so a secret committed and then deleted passes it. `scripts/check-secrets.sh
+<base> <head>` closes that gap: CI runs it on every pull request, and it runs
+gitleaks, pinned to one version and verified by SHA-256, over each commit in the
+PR's range with the rules in `.gitleaks.toml`. Both name the file and never the
+secret. Neither catches a secret with no rule and too little entropy to look
+like one.
+
 ## Deploy verification means exercising the feature
 
 Artifacts are not evidence. Image digests, health endpoints, bundle hashes and a
@@ -224,3 +285,5 @@ next action, never the inference.
   verified before the wave, not after.
 - Release and deploy **sequencing is a package**, in dependency order.
 - Deploy gates require the **feature to be exercised**, not artifacts inspected.
+- Every target repo publishes **`.claude/standards.json`**, and the planner reads
+  its `rules[]` for a lane before writing the package.

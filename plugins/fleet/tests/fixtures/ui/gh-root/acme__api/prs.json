@@ -1,0 +1,22 @@
+[
+  {
+    "number": 99,
+    "title": "[READY]: P1.1 base schema (first try)",
+    "body": "Closes acme/host#11",
+    "state": "CLOSED",
+    "headRefName": "feat/p1-1",
+    "headRefOid": "0909090909090909090909090909090909090909",
+    "isDraft": false,
+    "url": "https://example.invalid/acme/api/pull/99"
+  },
+  {
+    "number": 101,
+    "title": "[READY]: P1.1 base schema",
+    "body": "Closes acme/host#11",
+    "state": "MERGED",
+    "headRefName": "feat/p1-1",
+    "headRefOid": "1111111111111111111111111111111111111111",
+    "isDraft": false,
+    "url": "https://example.invalid/acme/api/pull/101"
+  }
+]

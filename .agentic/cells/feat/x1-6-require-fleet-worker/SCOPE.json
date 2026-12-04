@@ -1,0 +1,39 @@
+{
+  "feature": "x1-6-require-fleet-worker",
+  "project": "nodots-orchestrator",
+  "branch": "feat/x1-6-require-fleet-worker",
+  "allowedPaths": [
+    "plugins/agentic-work-packages/hooks/require-fleet-worker.js",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/hooks/require-fleet-worker.js",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/settings-snippet-optional.json",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/tests/require-fleet-worker.test.sh",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/SKILL.md"
+  ],
+  "forbiddenPaths": [
+    "plugins/agentic-work-packages/hooks/hooks.json",
+    "plugins/agentic-work-packages/hooks/enforce-scope.js",
+    "plugins/agentic-work-packages/hooks/require-handoff.js",
+    "plugins/agentic-work-packages/hooks/require-coordinator.js",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/settings-snippet.json",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/scripts/**",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/references/**",
+    "plugins/fleet/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**"
+  ],
+  "dependsOn": [
+    "test/xv0-provenance-gate"
+  ],
+  "estimatedScope": "one new hook and its copy, one opt-in wiring, one test file, SKILL.md rows",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+review",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}

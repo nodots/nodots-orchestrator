@@ -1,0 +1,422 @@
+import { useEffect, useState } from 'react';
+import Alert from '@mui/material/Alert';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import CardContent from '@mui/material/CardContent';
+import Chip from '@mui/material/Chip';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogContentText from '@mui/material/DialogContentText';
+import DialogTitle from '@mui/material/DialogTitle';
+import Link from '@mui/material/Link';
+import Paper from '@mui/material/Paper';
+import Stack from '@mui/material/Stack';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
+import { get, send } from '../api.js';
+import FleetGroup, { PeerNote } from '../components/FleetGroup.jsx';
+
+// The Workers view: one card per configured worker (fleet.workers, in config
+// order). A worker's session, the fleet's session timeout, its log tail and its
+// worktree come from GET /api/fleets/:id/workers/:worker (routes/worker-detail.js);
+// attempts and dispatch history from GET /api/fleets/:id/sessions; an external
+// worker's branch and PR from the shell's packages, since fleet cannot see its
+// session. Budget spend is shown only when the session record carries costUsd.
+//
+// A live session has a Stop button: it asks for a reason, then runs
+// POST /api/fleets/:id/actions/stop (routes/stop.js, `fleet stop --apply`) and
+// reloads the workers.
+
+const LIVE = ['launching', 'running'];
+const STATE_COLOR = { running: 'success', stopped: 'error', parked: 'warning', assigned: 'info', idle: 'default' };
+const TICK_MS = 30 * 1000;
+const MAX_REASON = 500;
+
+// The open, unmerged packages labeled for a worker.
+function openPackages(worker, packages) {
+  return packages.filter(p => p.worker === worker && p.state === 'OPEN' && !p.merged);
+}
+
+// stopped: a session a coordinator stopped (stopRequested) whose process is
+// gone, until a relaunch replaces it; one still alive (a stop that failed) is
+// running. running: a session launching or running. parked: a session parked
+// on a BLOCKER.md. assigned: no such session, and an open package labeled for
+// it. idle: none of these.
+export function workerState(worker, session, packages) {
+  if (session && session.stopRequested && !(LIVE.includes(session.status) && session.alive)) return 'stopped';
+  if (session && LIVE.includes(session.status)) return 'running';
+  if (session && session.status === 'parked') return 'parked';
+  if (openPackages(worker, packages).length) return 'assigned';
+  return 'idle';
+}
+
+function hm(ms) {
+  const m = Math.max(0, Math.floor(ms / 60000));
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+}
+
+// The wall clock: a live session against sessionTimeoutMinutes; an ended one, how long it ran.
+export function elapsedText(session, timeoutMinutes, now) {
+  const start = Date.parse(session.startedAt);
+  if (!Number.isFinite(start)) return 'start time unknown';
+  if (LIVE.includes(session.status)) {
+    const ms = now - start;
+    return `elapsed ${hm(ms)} of ${timeoutMinutes}m${ms > timeoutMinutes * 60000 ? ' (over)' : ''}`;
+  }
+  const end = Date.parse(session.endedAt);
+  const ran = Number.isFinite(end) ? ` after ${hm(end - start)}` : '';
+  return `session ${session.status}${session.outcome ? ` (${session.outcome})` : ''}${ran}`;
+}
+
+function dispatchText(d) {
+  return `dispatch ${d.n} · ${d.tier}${d.reason ? ` · ${d.reason}` : ''} · ${d.ts}`;
+}
+
+function attemptText(dispatchState, id) {
+  if (dispatchState.status === 'loading') return 'attempt loading';
+  if (dispatchState.status === 'error') return 'attempt unknown';
+  const list = dispatchState.dispatches[id];
+  if (!Array.isArray(list) || list.length === 0) return 'not dispatched';
+  const last = list[list.length - 1];
+  return `attempt ${last.n} · tier ${last.tier}`;
+}
+
+function PullRequest({ pr }) {
+  if (!pr) return <Typography variant="body2" color="text.secondary">no PR</Typography>;
+  const text = `${pr.repo}#${pr.number}${pr.isDraft ? ' (draft)' : ''}`;
+  // A tracker URL is untrusted: only http(s) becomes a link.
+  if (typeof pr.url === 'string' && /^https?:\/\//i.test(pr.url)) {
+    return <Link variant="body2" href={pr.url} target="_blank" rel="noreferrer">{text}</Link>;
+  }
+  return <Typography variant="body2">{text}</Typography>;
+}
+
+function packageLine(id, issue, title) {
+  return `${id} #${issue}${title ? ` · ${title}` : ''}`;
+}
+
+// The packages labeled for a worker that has no session fleet can show.
+function PackageList({ list, dispatchState }) {
+  if (!list.length) return <Typography variant="body2" color="text.secondary">no open package</Typography>;
+  return (
+    <Stack spacing={1}>
+      {list.map(p => (
+        <Box key={p.issue}>
+          <Typography variant="body2">{packageLine(p.id, p.issue, p.title)}</Typography>
+          <Typography variant="body2">{p.branch ? `branch ${p.branch}` : 'no branch'}</Typography>
+          <PullRequest pr={p.pr} />
+          <Typography variant="body2">{attemptText(dispatchState, p.id)}</Typography>
+        </Box>
+      ))}
+    </Stack>
+  );
+}
+
+function SessionBlock({ detail, dispatchState, packages, now }) {
+  const s = detail.session;
+  const pkg = packages.find(p => p.issue === s.issue);
+  const history = dispatchState.status === 'ok' ? dispatchState.dispatches[s.id] || [] : null;
+  return (
+    <Box>
+      <Typography variant="body2">{packageLine(s.id, s.issue, pkg && pkg.title)}</Typography>
+      <Typography variant="body2">{`attempt ${s.attempt} · tier ${s.tier}`}</Typography>
+      <Typography variant="body2">{elapsedText(s, detail.sessionTimeoutMinutes, now)}</Typography>
+      {s.stopRequested && (
+        <Typography variant="body2">{`stopped by the coordinator at ${s.stopRequested.at}: ${s.stopRequested.reason}`}</Typography>
+      )}
+      {LIVE.includes(s.status) && !s.alive && !s.stopRequested && (
+        <Typography variant="body2" color="error.main">process not alive</Typography>
+      )}
+      {typeof s.costUsd === 'number' && (
+        <Typography variant="body2">
+          {`spent $${s.costUsd.toFixed(2)}${typeof detail.maxBudgetUsd === 'number' ? ` of $${detail.maxBudgetUsd}` : ''}`}
+        </Typography>
+      )}
+      {history === null
+        ? <Typography variant="body2" color="text.secondary">dispatch history unknown</Typography>
+        : history.map(d => <Typography key={d.n} variant="body2" color="text.secondary">{dispatchText(d)}</Typography>)}
+    </Box>
+  );
+}
+
+// A stop's result, as the card shows it: the run's exit, and its stderr's last
+// line, which `fleet stop` writes its summary to.
+export function stopNote(result) {
+  const last = String(result.stderrTail || '').trim().split('\n').pop();
+  if (result.exit === 0) return { severity: 'success', text: last || 'stopped' };
+  const how = result.exit === null ? `was killed (${result.signal || 'timed out'})` : `exited ${result.exit}`;
+  return { severity: 'error', text: `fleet stop ${how}${last ? `: ${last}` : ''}` };
+}
+
+// Asks for the reason a stop records on the issue; Stop is enabled once it is not blank.
+function StopDialog({ target, busy, onCancel, onStop }) {
+  const [reason, setReason] = useState('');
+  useEffect(() => { setReason(''); }, [target]);
+  if (!target) return null;
+  const s = target.session;
+  const blank = !reason.trim();
+  return (
+    <Dialog open onClose={busy ? undefined : onCancel} aria-labelledby="stop-title">
+      <DialogTitle id="stop-title">{`Stop worker ${target.worker}`}</DialogTitle>
+      <DialogContent>
+        <DialogContentText sx={{ mb: 2 }}>
+          {`Stops ${s.id} #${s.issue} (pid ${s.pid}) and holds the package: agent-ready comes off the issue, and putting it back releases it.`}
+        </DialogContentText>
+        <TextField
+          autoFocus
+          fullWidth
+          label="Reason"
+          value={reason}
+          onChange={e => setReason(e.target.value)}
+          inputProps={{ maxLength: MAX_REASON }}
+          helperText="Commented on the issue"
+          disabled={busy}
+        />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onCancel} disabled={busy}>Cancel</Button>
+        <Button color="error" variant="contained" disabled={busy || blank} onClick={() => onStop(reason)}>
+          {busy ? 'Stopping' : 'Stop'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function WorkerCard({ id, mode, detailState, dispatchState, packages, now, onShow, onStop, note }) {
+  const ok = detailState && detailState.status === 'ok';
+  const detail = ok ? detailState.data : null;
+  const session = detail ? detail.session : null;
+  const state = ok ? workerState(id, session, packages) : null;
+  let body;
+  if (!detailState || detailState.status === 'loading') body = <Typography variant="body2" color="text.secondary">loading</Typography>;
+  else if (detailState.status === 'error') body = <Alert severity="error">{detailState.error.message}</Alert>;
+  else if (mode === 'external') {
+    body = (
+      <>
+        <PackageList list={openPackages(id, packages)} dispatchState={dispatchState} />
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{"fleet cannot see an external worker's session"}</Typography>
+      </>
+    );
+  } else if (session) {
+    body = (
+      <>
+        <SessionBlock detail={detail} dispatchState={dispatchState} packages={packages} now={now} />
+        <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+          <Button size="small" onClick={onShow}>Show log and worktree</Button>
+          {LIVE.includes(session.status) && session.alive && (
+            <Button size="small" color="error" onClick={onStop}>Stop</Button>
+          )}
+        </Stack>
+      </>
+    );
+  } else {
+    const list = openPackages(id, packages);
+    body = (
+      <>
+        <Typography variant="body2" color="text.secondary">no session</Typography>
+        {list.length > 0 && <PackageList list={list} dispatchState={dispatchState} />}
+      </>
+    );
+  }
+  return (
+    <Card component="article" aria-label={`worker ${id}`} variant="outlined" sx={{ width: 320 }}>
+      <CardContent sx={{ '&:last-child': { pb: 2 } }}>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+          <Typography variant="subtitle1" component="h3">{`Worker ${id}`}</Typography>
+          <Chip size="small" variant="outlined" label={mode} />
+          {state && <Chip size="small" color={STATE_COLOR[state]} label={state} />}
+        </Stack>
+        {body}
+        {note && <Alert severity={note.severity} sx={{ mt: 1 }}>{note.text}</Alert>}
+      </CardContent>
+    </Card>
+  );
+}
+
+function DetailPanel({ detail }) {
+  const { log, worktree } = detail;
+  let logBody;
+  if (!log) logBody = <Typography variant="body2" color="text.secondary">no log path in the session record</Typography>;
+  else if (!log.exists) logBody = <Typography variant="body2">{`no log file at ${log.path}`}</Typography>;
+  else {
+    logBody = (
+      <>
+        <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>{log.path}</Typography>
+        <Typography variant="caption" color="text.secondary">
+          {log.truncated ? `the last ${log.lines.length} lines` : `${log.lines.length} lines`}
+        </Typography>
+        <Box component="pre" data-testid="log-tail" sx={{ m: 0, p: 1, bgcolor: 'action.hover', overflow: 'auto', maxHeight: 400, fontSize: 12 }}>
+          {log.lines.join('\n')}
+        </Box>
+      </>
+    );
+  }
+  let wtBody;
+  if (!worktree) wtBody = <Typography variant="body2" color="text.secondary">no worktree in the session record</Typography>;
+  else if (!worktree.exists) wtBody = <Typography variant="body2">{`no worktree at ${worktree.path}`}</Typography>;
+  else {
+    wtBody = (
+      <>
+        <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>{`${worktree.path} on ${worktree.branch ?? 'an unknown branch'}`}</Typography>
+        {worktree.lastCommit && (
+          <Typography variant="body2">{`last commit ${String(worktree.lastCommit.sha).slice(0, 7)} ${worktree.lastCommit.subject}`}</Typography>
+        )}
+        {Array.isArray(worktree.status) && (worktree.status.length === 0
+          ? <Typography variant="body2">worktree clean</Typography>
+          : (
+            <Box component="pre" data-testid="worktree-status" sx={{ m: 0, p: 1, bgcolor: 'action.hover', overflow: 'auto', fontSize: 12 }}>
+              {worktree.status.join('\n')}
+            </Box>
+          ))}
+        {(worktree.errors || []).map(e => <Alert key={e} severity="error" sx={{ mt: 1 }}>{e}</Alert>)}
+      </>
+    );
+  }
+  return (
+    <Paper component="section" aria-label={`worker ${detail.worker} detail`} variant="outlined" sx={{ mt: 3, p: 2 }}>
+      <Typography variant="h6" component="h3" sx={{ mb: 1 }}>{`Worker ${detail.worker}: log and worktree`}</Typography>
+      <Typography variant="subtitle2" component="h4">Log tail</Typography>
+      {logBody}
+      <Typography variant="subtitle2" component="h4" sx={{ mt: 2 }}>Worktree</Typography>
+      {wtBody}
+    </Paper>
+  );
+}
+
+// A peer's workers: the worker labels on its packages, in package order. Its
+// sessions are on its own machine, so a card shows the open packages labeled
+// for the worker, from GitHub, and no button.
+export function peerWorkers(packages) {
+  const ids = [];
+  for (const p of packages) if (p.worker && !ids.includes(p.worker)) ids.push(p.worker);
+  return ids.map(id => ({ id, open: openPackages(id, packages) }));
+}
+
+function PeerWorkers({ packages }) {
+  const workers = peerWorkers(packages.packages);
+  return (
+    <>
+      <PeerNote />
+      {workers.length === 0 && <Typography color="text.secondary">no package of this peer is labeled for a worker</Typography>}
+      <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap', rowGap: 2, alignItems: 'flex-start' }}>
+        {workers.map(w => (
+          <Card key={w.id} component="article" aria-label={`worker ${w.id}`} variant="outlined" sx={{ width: 320 }}>
+            <CardContent sx={{ '&:last-child': { pb: 2 } }}>
+              <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                <Typography variant="subtitle1" component="h3">{`Worker ${w.id}`}</Typography>
+                <Chip size="small" variant="outlined" label="peer" />
+                <Chip size="small" color={STATE_COLOR[w.open.length ? 'assigned' : 'idle']} label={w.open.length ? 'assigned' : 'idle'} />
+              </Stack>
+              {w.open.length === 0 && <Typography variant="body2" color="text.secondary">no open package</Typography>}
+              <Stack spacing={1}>
+                {w.open.map(p => (
+                  <Box key={p.issue}>
+                    <Typography variant="body2">{packageLine(p.id, p.issue, p.title)}</Typography>
+                    <Typography variant="body2">{p.branch ? `branch ${p.branch}` : 'no branch'}</Typography>
+                    <PullRequest pr={p.pr} />
+                  </Box>
+                ))}
+              </Stack>
+            </CardContent>
+          </Card>
+        ))}
+      </Stack>
+    </>
+  );
+}
+
+// One fleet's workers, or with all (the shell's "All fleets" entries) every
+// fleet's, grouped by fleet. A peer's have no button.
+export default function Workers({ fleet, packages, all }) {
+  const one = (f, data) => (f.peer ? <PeerWorkers packages={data} /> : <FleetWorkers fleet={f} packages={data} />);
+  return (
+    <Box>
+      <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Workers</Typography>
+      {all
+        ? all.map(entry => <FleetGroup key={entry.fleet.id} entry={entry}>{data => one(entry.fleet, data)}</FleetGroup>)
+        : one(fleet, packages)}
+    </Box>
+  );
+}
+Workers.allFleets = true;
+
+function FleetWorkers({ fleet, packages }) {
+  const workers = Object.entries(fleet.workers || {});
+  const [dispatchState, setDispatchState] = useState({ status: 'loading' });
+  const [details, setDetails] = useState({});
+  const [selected, setSelected] = useState(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [stopping, setStopping] = useState(null);   // { worker, session } while the dialog is open
+  const [busy, setBusy] = useState(false);
+  const [notes, setNotes] = useState({});           // worker -> { severity, text }
+  const [reload, setReload] = useState(0);
+
+  const runStop = reason => {
+    const { worker, session } = stopping;
+    setBusy(true);
+    send('POST', `/api/fleets/${encodeURIComponent(fleet.id)}/actions/stop`, { issue: session.issue, reason }).then(
+      r => setNotes(n => ({ ...n, [worker]: stopNote(r) })),
+      e => setNotes(n => ({ ...n, [worker]: { severity: 'error', text: e.message } })),
+    ).finally(() => {
+      setBusy(false);
+      setStopping(null);
+      setReload(x => x + 1);
+    });
+  };
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), TICK_MS);
+    return () => clearInterval(t);
+  }, []);
+
+  const ids = workers.map(([id]) => id).join('\n');
+  useEffect(() => {
+    let live = true;
+    const base = `/api/fleets/${encodeURIComponent(fleet.id)}`;
+    setDispatchState({ status: 'loading' });
+    get(`${base}/sessions`).then(
+      s => { if (live) setDispatchState({ status: 'ok', dispatches: (s && s.dispatches) || {} }); },
+      e => { if (live) setDispatchState({ status: 'error', error: e }); },
+    );
+    const list = ids ? ids.split('\n') : [];
+    setDetails(Object.fromEntries(list.map(id => [id, { status: 'loading' }])));
+    for (const id of list) {
+      get(`${base}/workers/${encodeURIComponent(id)}`).then(
+        data => { if (live) setDetails(d => ({ ...d, [id]: { status: 'ok', data } })); },
+        e => { if (live) setDetails(d => ({ ...d, [id]: { status: 'error', error: e } })); },
+      );
+    }
+    return () => { live = false; };
+  }, [fleet.id, ids, reload]);
+
+  const rows = packages.packages;
+  const shown = selected && details[selected] && details[selected].status === 'ok' ? details[selected].data : null;
+
+  return (
+    <Box>
+      {dispatchState.status === 'error' && <Alert severity="error" sx={{ mb: 2 }}>{dispatchState.error.message}</Alert>}
+      {workers.length === 0 && <Typography color="text.secondary">this fleet configures no worker</Typography>}
+      <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap', rowGap: 2, alignItems: 'flex-start' }}>
+        {workers.map(([id, mode]) => (
+          <WorkerCard
+            key={id}
+            id={id}
+            mode={mode}
+            detailState={details[id]}
+            dispatchState={dispatchState}
+            packages={rows}
+            now={now}
+            onShow={() => setSelected(id)}
+            onStop={() => setStopping({ worker: id, session: details[id].data.session })}
+            note={notes[id]}
+          />
+        ))}
+      </Stack>
+      {shown && <DetailPanel detail={shown} />}
+      <StopDialog target={stopping} busy={busy} onCancel={() => setStopping(null)} onStop={runStop} />
+    </Box>
+  );
+}

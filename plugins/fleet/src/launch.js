@@ -51,15 +51,267 @@ function targetFor(cfg, issue) {
   return cfg.targets.find(t => t.repo === declared) || null;
 }
 
-function buildPrompt(cfg, { issue, id, sc, workerId, target, attempt, reason, handoffPresent }) {
+// The prefix rule for "does this rule apply to the lane": the literal prefix of
+// a glob is the text before its first *, ?, [ or {, trailing / trimmed, and two
+// globs overlap when one prefix is a string prefix of the other. Deliberately
+// coarse: it can name a rule that matches nothing in the lane (packages/webapp
+// against packages/web), never omit one that does.
+function literalPrefix(glob) {
+  const s = String(glob);
+  const i = s.search(/[*?[{]/);
+  return (i === -1 ? s : s.slice(0, i)).replace(/\/+$/, '');
+}
+function pathsOverlap(a, b) {
+  const pa = literalPrefix(a), pb = literalPrefix(b);
+  return pa.startsWith(pb) || pb.startsWith(pa);
+}
+// A rule with no paths applies everywhere.
+function applicableRules(manifest, allowedPaths) {
+  const lane = allowedPaths || [];
+  return manifest.rules.filter(r => r.paths === null || r.paths.some(p => lane.some(a => pathsOverlap(p, a))));
+}
+
+function checkStandardsModule(cfg) {
+  return require(path.join(cfg.scriptsDir, 'check-standards.js'));
+}
+
+// The branch a target's workers start from and open their PRs against: its
+// integrationBranch when it names one (config.js), else its defaultBranch.
+// baseRef is that branch on origin, as the local clone knows it. The manifest
+// and settings reads, the worktree start point and the prompt all use it.
+function baseBranch(target) { return target.integrationBranch || target.defaultBranch; }
+function baseRef(target) { return `origin/${baseBranch(target)}`; }
+
+// The SCOPE.json a launch commits: the issue's block, plus baseBranch for a
+// target with integrationBranch, so the worker's hooks measure the lane from
+// the branch it was cut from rather than from the default branch.
+function laneScope(target, sc) {
+  return target.integrationBranch ? { ...sc, baseBranch: target.integrationBranch } : sc;
+}
+
+// baseRefExists -> { ok, exists } | { ok:false, error }
+function baseRefExists(cfg, target) {
+  const r = run(cfg.bins.git, ['-C', target.localPath, 'rev-parse', '--verify', '--quiet', `refs/remotes/${baseRef(target)}^{commit}`], { timeoutMs: 60000 });
+  if (r.status === 0) return { ok: true, exists: true };
+  if (r.status === 1) return { ok: true, exists: false };
+  return { ok: false, error: r.error || r.stderr.trim() || `exit ${r.status}` };
+}
+
+// The command that creates a target's missing integration branch from its
+// default branch. Run it in the local clone: the push updates its origin/ ref.
+function createIntegrationCommand(target) {
+  return `git push origin ${target.defaultBranch}:${target.integrationBranch}`;
+}
+
+// checkIntegrationBranch -> { ok } | { ok:false, stage, error }
+// A target without integrationBranch passes untouched.
+function checkIntegrationBranch(cfg, target) {
+  if (!target.integrationBranch) return { ok: true };
+  const e = baseRefExists(cfg, target);
+  const fix = `create it from ${target.defaultBranch} by running ${createIntegrationCommand(target)} in ${target.localPath}`;
+  if (!e.ok) return { ok: false, stage: 'integration-branch-missing', error: `${target.repo}: cannot read ${baseRef(target)} in ${target.localPath}, so no worker is launched: ${e.error}; if the branch does not exist, ${fix}` };
+  if (!e.exists) return { ok: false, stage: 'integration-branch-missing', error: `${target.repo}: integrationBranch ${target.integrationBranch} does not exist as ${baseRef(target)} in ${target.localPath}, so no worker is launched; ${fix}` };
+  return { ok: true };
+}
+
+// readBranchStandards -> { ok, manifest } | { ok:false, stage, error }
+// The manifest as published on the base ref of the local clone, with the
+// tracked file list of that same tree, validated by check-standards.js.
+function readBranchStandards(cfg, target) {
+  const ref = baseRef(target);
+  const rel = path.posix.normalize(target.standards.manifest);
+  const g = args => run(cfg.bins.git, ['-C', target.localPath, ...args], { timeoutMs: 60000 });
+  const why = r => r.error || r.stderr.trim() || `exit ${r.status}`;
+  const ls = g(['ls-tree', '-r', '-z', '--name-only', ref]);
+  if (ls.status !== 0) return { ok: false, stage: 'standards-unreadable', error: `${target.repo}: git ls-tree -r --name-only ${ref} failed in ${target.localPath}, so the standards manifest cannot be read and no worker is launched: ${why(ls)}` };
+  const files = ls.stdout.split('\0').filter(Boolean);
+  if (!files.includes(rel)) return { ok: false, stage: 'standards-missing', error: `${target.repo} has no ${rel} on ${ref}; publish a standards manifest there, or set targets[].standards to "off" in fleet.config.json` };
+  const show = g(['show', `${ref}:${rel}`]);
+  if (show.status !== 0) return { ok: false, stage: 'standards-unreadable', error: `${target.repo}: git show ${ref}:${rel} failed in ${target.localPath}: ${why(show)}` };
+  const v = checkStandardsModule(cfg).validateStandards({ text: show.stdout, files });
+  if (!v.ok) return { ok: false, stage: 'standards-invalid', error: `${target.repo}: ${rel} on ${ref} is not a valid standards manifest, so no worker is launched: ${v.defects.join('; ')}` };
+  return { ok: true, manifest: v.manifest };
+}
+
+// The worktree's copy, read after prepareWorktree and validated again. A copy
+// that differs from the one read on the base ref (it changed between the two
+// reads, or an adopted branch carries another) is refused standards-invalid:
+// the prompt must describe the manifest the dry run reported.
+function readWorktreeStandards(cfg, target, worktree, expected) {
+  const rel = path.posix.normalize(target.standards.manifest);
+  const refuse = msg => ({ ok: false, stage: 'standards-invalid', error: `${target.repo}: ${rel} in ${worktree} ${msg}` });
+  let text;
+  try { text = fs.readFileSync(path.join(worktree, rel), 'utf8'); } catch (e) { return refuse(`cannot be read (${e.code || e.message}), so it differs from ${baseRef(target)}`); }
+  const ls = run(cfg.bins.git, ['-C', worktree, 'ls-files', '-z'], { timeoutMs: 60000 });
+  if (ls.status !== 0) return refuse(`cannot be validated: git ls-files failed: ${ls.error || ls.stderr.trim()}`);
+  const v = checkStandardsModule(cfg).validateStandards({ text, files: ls.stdout.split('\0').filter(Boolean) });
+  if (!v.ok) return refuse(`is not a valid standards manifest: ${v.defects.join('; ')}`);
+  if (JSON.stringify(v.manifest) !== JSON.stringify(expected)) return refuse(`differs from the one on ${baseRef(target)} read before the worktree was prepared`);
+  return { ok: true, manifest: v.manifest };
+}
+
+// An isolated worker (isolateWorkers, config.js) reads settings from the repo
+// only, so the target's own .claude/settings.json on the base ref has
+// to provide the worker hooks and the plugins the manifest declares. A hook
+// counts when a hook command there names its file by path, or when
+// agentic-work-packages is enabled there from any marketplace.
+const PROJECT_SETTINGS = '.claude/settings.json';
+const WORKER_HOOKS = ['enforce-scope', 'require-handoff'];
+const HOOKS_PLUGIN = 'agentic-work-packages';
+
+// readBranchSettings -> { ok, settings } | { ok:false, stage, error }
+// settings is null when the file is absent from the branch.
+function readBranchSettings(cfg, target) {
+  const ref = baseRef(target);
+  const g = args => run(cfg.bins.git, ['-C', target.localPath, ...args], { timeoutMs: 60000 });
+  const why = r => r.error || r.stderr.trim() || `exit ${r.status}`;
+  const refuse = msg => ({ ok: false, stage: 'hooks-missing', error: `${target.repo}: ${PROJECT_SETTINGS} on ${ref} ${msg}, so the worker hooks cannot be confirmed and no isolated worker is launched` });
+  const ls = g(['ls-tree', '--name-only', ref, '--', PROJECT_SETTINGS]);
+  if (ls.status !== 0) return refuse(`cannot be read: git ls-tree failed in ${target.localPath}: ${why(ls)}`);
+  if (!ls.stdout.trim()) return { ok: true, settings: null };
+  const show = g(['show', `${ref}:${PROJECT_SETTINGS}`]);
+  if (show.status !== 0) return refuse(`cannot be read: git show failed in ${target.localPath}: ${why(show)}`);
+  let settings;
+  try { settings = JSON.parse(show.stdout); } catch (e) { return refuse(`is not valid JSON (${e.message})`); }
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return refuse('is not a JSON object');
+  return { ok: true, settings };
+}
+
+function pluginEnabled(settings, key) {
+  const ep = settings && settings.enabledPlugins;
+  return Boolean(ep && typeof ep === 'object' && ep[key] === true);
+}
+
+function hookWiredByPath(settings, name) {
+  const file = new RegExp(`(^|[\\\\/"'\\s])${name}\\.js(["'\\s]|$)`);
+  const events = settings && settings.hooks && typeof settings.hooks === 'object' ? Object.values(settings.hooks) : [];
+  return events.some(groups => Array.isArray(groups) && groups.some(g => g && Array.isArray(g.hooks)
+    && g.hooks.some(h => h && typeof h.command === 'string' && file.test(h.command))));
+}
+
+// checkIsolation -> { ok } | { ok:false, stage, error }
+// manifest: the validated standards manifest, or null when standards is "off".
+function checkIsolation(cfg, target, manifest) {
+  const s = readBranchSettings(cfg, target);
+  if (!s.ok) return s;
+  const ref = baseRef(target);
+  const settings = s.settings;
+  const viaPlugin = settings && settings.enabledPlugins && typeof settings.enabledPlugins === 'object'
+    && Object.keys(settings.enabledPlugins).some(k => k.startsWith(`${HOOKS_PLUGIN}@`) && pluginEnabled(settings, k));
+  const absent = viaPlugin ? [] : WORKER_HOOKS.filter(h => !hookWiredByPath(settings, h));
+  if (absent.length) {
+    const where = settings ? `${PROJECT_SETTINGS} on ${ref} does not provide` : `there is no ${PROJECT_SETTINGS} on ${ref} to provide`;
+    return { ok: false, stage: 'hooks-missing', error: `${target.repo}: ${where} ${absent.join(' or ')}, and an isolated worker (--setting-sources project,local) loads no plugin enabled only in user settings, so ${absent.length > 1 ? 'those hooks' : 'that hook'} would not run. Fix it in that file either way: wire each hook by path in a hooks command (node "$CLAUDE_PROJECT_DIR/.claude/hooks/<hook>.js"), or set enabledPlugins["${HOOKS_PLUGIN}@<marketplace>"] to true. Or set isolateWorkers to false in fleet.config.json` };
+  }
+  const missing = manifest ? manifest.plugins.map(p => `${p.name}@${p.marketplace}`).filter(k => !pluginEnabled(settings, k)) : [];
+  if (missing.length) {
+    return { ok: false, stage: 'plugin-missing', error: `${target.repo}: the standards manifest declares ${missing.join(', ')}, which ${PROJECT_SETTINGS} on ${ref} does not enable; an isolated worker (--setting-sources project,local) loads no plugin enabled only in user settings. Set enabledPlugins["<name>@<marketplace>"] to true there for each, or set isolateWorkers to false in fleet.config.json` };
+  }
+  return { ok: true };
+}
+
+// Claude Code loads CLAUDE.md and .claude/CLAUDE.md from every ancestor of the
+// working directory as project instructions, and --setting-sources does not
+// keep them out: a worktree under $HOME loads the operator's
+// ~/.claude/CLAUDE.md. Isolation holds only when no ancestor of the worktree
+// holds an instruction file.
+const INSTRUCTION_FILES = ['CLAUDE.md', 'CLAUDE.local.md', path.join('.claude', 'CLAUDE.md')];
+
+// instructionFilesFrom(dir) -> the instruction files in dir and each of its
+// ancestors to /, nearest first.
+function instructionFilesFrom(dir) {
+  const found = [];
+  for (let d = path.resolve(dir); ; d = path.dirname(d)) {
+    for (const f of INSTRUCTION_FILES) if (fs.existsSync(path.join(d, f))) found.push(path.join(d, f));
+    if (path.dirname(d) === d) return found;
+  }
+}
+
+// checkInstructionsLeak -> { ok } | { ok:false, stage, error }
+// worktree: the path the launch will use; the walk starts at its parent.
+function checkInstructionsLeak(worktree) {
+  const found = instructionFilesFrom(path.dirname(worktree));
+  if (!found.length) return { ok: true };
+  return { ok: false, stage: 'instructions-leak', error: `${worktree} has ${found.join(', ')} in an ancestor directory, and Claude Code loads an instruction file from every ancestor of the working directory, so an isolated worker (--setting-sources project,local) would read ${found.length > 1 ? 'them' : 'it'}. Set worktreesDir in fleet.config.json to a directory with no CLAUDE.md, CLAUDE.local.md or .claude/CLAUDE.md in it or any ancestor, or set isolateWorkers to false` };
+}
+
+// Fleet's own commits (the scope commit and its re-cut) are made under the
+// human identity configured in the target clone, never one fleet makes up.
+// readIdentity -> { ok, name, email } | { ok:false, stage, error }
+// git config exits 1 for an unset key; anything else is a failure to read.
+function readIdentity(git, localPath) {
+  const fix = `git -C ${localPath} config user.name "<your name>" and git -C ${localPath} config user.email "<your email>"`;
+  const values = {};
+  for (const key of ['user.name', 'user.email']) {
+    const r = run(git, ['-C', localPath, 'config', key], { timeoutMs: 15000 });
+    if (r.status !== 0 && r.status !== 1) return { ok: false, stage: 'identity-unreadable', error: `git -C ${localPath} config ${key} failed, so the identity fleet commits under cannot be read: ${r.error || r.stderr.trim() || `exit ${r.status}`}` };
+    values[key] = r.status === 0 ? r.stdout.trim() : '';
+  }
+  const missing = Object.keys(values).filter(k => !values[k]);
+  if (missing.length) return { ok: false, stage: 'identity-missing', error: `${localPath} has no ${missing.join(' and no ')} configured, and fleet commits the scope under the clone's own identity, never a made-up one, so no worker is launched. Set it with ${fix}` };
+  return { ok: true, name: values['user.name'], email: values['user.email'] };
+}
+
+// The identity as author and committer: -c for the config, and the GIT_*
+// variables, which git would otherwise let override it from the environment.
+function commitAs(identity) {
+  return {
+    args: ['-c', `user.name=${identity.name}`, '-c', `user.email=${identity.email}`],
+    env: { ...process.env, GIT_AUTHOR_NAME: identity.name, GIT_AUTHOR_EMAIL: identity.email, GIT_COMMITTER_NAME: identity.name, GIT_COMMITTER_EMAIL: identity.email },
+  };
+}
+
+function standardsRecord(manifest, sc) {
+  if (!manifest) return 'off';
+  return { checks: manifest.checks.map(c => c.name), rules: manifest.rules.length, applicable: applicableRules(manifest, sc.allowedPaths).length };
+}
+
+function standardsLines(target, title, sc, manifest) {
+  const rel = target.standards.manifest;
+  const lines = [`Standards for ${target.repo} are in ${rel} in this worktree. Before you claim ${title}, run every check in order and quote each command with its summary in the VERIFIED stamp: ${manifest.checks.map(c => `${c.name}: ${c.command}`).join('; ')}`];
+  const rules = applicableRules(manifest, sc.allowedPaths);
+  lines.push(rules.length
+    ? `Rules for your lane; read each doc before changing code under its paths: ${rules.map(r => `${r.doc} (${r.paths ? r.paths.join(', ') : 'all paths'})`).join('; ')}`
+    : `No rule in ${rel} names paths in your lane; the checks still apply.`);
+  if (manifest.plugins.length) lines.push(`This repo's standards expect ${manifest.plugins.map(p => `${p.name}@${p.marketplace}`).join(', ')}; if a skill or hook from it is absent in this session, say so in HANDOFF.md.`);
+  return lines;
+}
+
+// A target with verify (config.js) admits one verifier run at a time, so the
+// worker stops at a "[VERIFY]:" PR the queue picks up. These lines replace the
+// contract's "[READY]:" title and VERIFIED stamp; "[READY]" is never said.
+// The worker cannot read outside its worktree, so the in-repo contract wins
+// when the worktree has one; the plugin's copy is named only when it does not.
+// standards: the worktree's validated manifest ({ manifest }); launch() passes
+// it whenever the target's standards is not "off", and refuses the launch when
+// it cannot. Absent, the prompt carries no standards lines.
+// openPr: the number of the package's open PR, set only by fleet claim
+// --resume; the worker updates that PR instead of opening one. launch() never
+// passes it.
+function buildPrompt(cfg, { issue, id, sc, workerId, target, attempt, reason, handoffPresent, worktree, standards, openPr }) {
+  const queued = Boolean(target.verify);
+  const title = queued ? `[VERIFY]: ${id}` : `[READY]: ${id}`;
+  const inRepo = Boolean(worktree) && fs.existsSync(path.join(worktree, '.claude', 'worker-contract.md'));
   const lines = [
     `You are worker ${workerId} executing work package ${id} (issue #${issue.number} in ${cfg.repo}) in repository ${target.repo}.`,
-    `Follow the worker contract at ${cfg.contractPath}, in order. It governs everything below.`,
+    `Follow the worker contract at ${inRepo ? '.claude/worker-contract.md in this worktree' : cfg.contractPath}, in order. It governs everything below.`,
     `Your lane is .agentic/cells/${sc.branch}/SCOPE.json in this worktree. Execution pattern: ${(sc.execution && sc.execution.pattern) || 'solo'}.`,
+    ...(standards ? standardsLines(target, title, sc, standards.manifest) : []),
     `Read the package with: gh issue view ${issue.number} --repo ${cfg.repo}`,
-    `Branch ${sc.branch} is checked out and already pushed. Commit on it. Open the PR against ${target.defaultBranch} with a title starting "[READY]: ${id}" and a body containing "Closes #${issue.number}".`,
+    openPr
+      ? `Branch ${sc.branch} is checked out and already pushed. PR #${openPr} is open: commit on the branch and push to update it; do not open another PR. Keep its title starting "${title}" and its body containing "Closes #${issue.number}".`
+      : `Branch ${sc.branch} is checked out and already pushed. Commit on it. Open the PR against ${baseBranch(target)} with a title starting "${title}" and a body containing "Closes #${issue.number}".`,
     'Do not change any cell:* or worker:* label. Do not edit SCOPE.json. If you need a file outside allowedPaths, stop and write BLOCKER.md.',
   ];
+  if (queued) {
+    lines.push(
+      `${target.repo} is verified through a queue that admits one run at a time (${target.verify.kind}, suite ${target.verify.suite}). For this target the PR title above and the steps below replace the contract's completion title and its VERIFIED stamp.`,
+      'Do not run the verifier, and do not claim any lock it uses. Do not post a VERIFIED stamp: the queue runs the verifier and stamps the PR.',
+      `In the PR body, paste the selection this target's tooling lists for your change. How to list it: ${target.ci.verifiedBy}.`,
+    );
+  } else if (target.ci && target.ci.gate === 'external') {
+    lines.push(`No GitHub Actions workflow verifies ${target.repo}. Verification for this target: ${target.ci.verifiedBy}. Your VERIFIED stamp must come from that run, not from a pipeline.`);
+  }
   if (attempt > 1) lines.push(`This is attempt ${attempt}.${handoffPresent ? ' HANDOFF.md is present: read it first, you are resuming.' : ''}${reason ? ` The previous attempt ended with: ${reason}.` : ''}`);
   return lines.join('\n');
 }
@@ -70,6 +322,7 @@ function buildArgs(cfg, { prompt, tier, sessionId }) {
     '--max-budget-usd', String(cfg.maxBudgetUsd), '--session-id', sessionId];
   const model = cfg.models[tier || 'default'];
   if (model) args.push('--model', model);
+  if (cfg.isolateWorkers) args.push('--setting-sources', 'project,local');
   return args;
 }
 
@@ -83,12 +336,19 @@ function workerEnv({ workerId, issue, id }) {
 }
 
 // prepareWorktree -> { ok, worktree, headSha, created } | { ok:false, stage, error }
-function prepareWorktree(cfg, tracker, { target, id, sc }) {
+// identity: readIdentity's result for target.localPath, read again here when
+// absent, since a commit is never made without one.
+function prepareWorktree(cfg, tracker, { target, id, sc, identity }) {
   const git = cfg.bins.git;
   const worktree = scope.worktreePath(cfg.worktreesDir, target.repo, id);
   const g = (args, cwd) => run(git, ['-C', cwd || target.localPath, ...args], { timeoutMs: 120000 });
 
   if (!fs.existsSync(target.localPath)) return { ok: false, stage: 'clone', error: `no clone at ${target.localPath}` };
+
+  const who = identity || readIdentity(git, target.localPath);
+  if (!who.ok) return who;
+  const as = commitAs(who);
+  const commit = (args, cwd) => run(git, ['-C', cwd, ...as.args, 'commit', ...args], { timeoutMs: 120000, env: as.env });
 
   const f = g(['fetch', 'origin', '--prune']);
   if (f.status !== 0) return { ok: false, stage: 'fetch', error: f.error || f.stderr.trim() };
@@ -104,18 +364,33 @@ function prepareWorktree(cfg, tracker, { target, id, sc }) {
     // it (a parked package whose lane was wrong), the committed copy follows,
     // as its own commit, so the hook enforces the lane that was decided.
     const rel = path.join('.agentic', 'cells', ...sc.branch.split('/'), 'SCOPE.json');
-    const want = JSON.stringify(sc, null, 2) + '\n';
+    const want = JSON.stringify(laneScope(target, sc), null, 2) + '\n';
     let have = null; try { have = fs.readFileSync(path.join(worktree, rel), 'utf8'); } catch { /* absent */ }
-    let recut = false;
-    if (have !== want) {
+    const recut = have !== want;
+    if (recut) {
       fs.mkdirSync(path.dirname(path.join(worktree, rel)), { recursive: true });
       fs.writeFileSync(path.join(worktree, rel), want);
+    }
+    // A lane on disk is not a claim. A launch that died before its commit (an
+    // ignored .agentic/, say) left the file untracked, so commit it here: a
+    // never-committed lane as "<ID>: scope", like a new worktree's, and a lane
+    // that changed against HEAD as a re-cut. Only the lane is committed.
+    const tracked = g(['ls-files', '--error-unmatch', '--', rel], worktree).status === 0;
+    if (!tracked || g(['diff', '--quiet', 'HEAD', '--', rel], worktree).status !== 0) {
       const a = g(['add', '--', rel], worktree);
-      const c = a.status === 0 ? g(['-c', 'user.name=fleet', '-c', 'user.email=fleet@nodots.invalid', 'commit', '-q', '-m', `${id}: scope re-cut`], worktree) : a;
-      if (c.status !== 0) return { ok: false, stage: 'recut', error: c.error || c.stderr.trim() };
-      const p = g(['push', 'origin', sc.branch], worktree);
-      if (p.status !== 0) return { ok: false, stage: 'push', error: p.error || p.stderr.trim(), worktree };
-      recut = true;
+      if (a.status !== 0) return { ok: false, stage: 'commit', error: a.error || a.stderr.trim() };
+      const c = commit(['-q', '-m', tracked ? `${id}: scope re-cut` : `${id}: scope`, '--', rel], worktree);
+      if (c.status !== 0) return { ok: false, stage: tracked ? 'recut' : 'commit', error: c.error || c.stderr.trim() };
+    }
+    // Push when the branch does not track its own remote branch, or is ahead
+    // of it. Plain push, never forced: a rejection is someone else's claim.
+    const u = g(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], worktree);
+    const ownUpstream = u.status === 0 && u.stdout.trim() === `origin/${sc.branch}`;
+    const ahead = ownUpstream ? g(['rev-list', '--count', '@{u}..HEAD'], worktree) : null;
+    if (ahead && ahead.status !== 0) return { ok: false, stage: 'worktree', error: ahead.error || ahead.stderr.trim() };
+    if (!ownUpstream || Number(ahead.stdout.trim()) > 0) {
+      const p = g(['push', '-u', 'origin', sc.branch], worktree);
+      if (p.status !== 0) return { ok: false, stage: 'claim', error: `push of adopted ${sc.branch} was rejected; another worker may own it: ${p.error || p.stderr.trim()}`, worktree };
     }
     const h = g(['rev-parse', 'HEAD'], worktree);
     return { ok: true, worktree, headSha: h.stdout.trim(), created: false, adopted: true, recut, remoteExisted: exists.exists };
@@ -124,15 +399,15 @@ function prepareWorktree(cfg, tracker, { target, id, sc }) {
   if (exists.exists) return { ok: false, stage: 'claim', error: `branch ${sc.branch} already exists on origin and no local worktree holds it; another worker may own it` };
 
   fs.mkdirSync(cfg.worktreesDir, { recursive: true });
-  const w = g(['worktree', 'add', '-b', sc.branch, worktree, `origin/${target.defaultBranch}`]);
+  const w = g(['worktree', 'add', '-b', sc.branch, worktree, baseRef(target)]);
   if (w.status !== 0) return { ok: false, stage: 'worktree', error: w.error || w.stderr.trim() };
 
   const rel = path.join('.agentic', 'cells', ...sc.branch.split('/'), 'SCOPE.json');
   fs.mkdirSync(path.dirname(path.join(worktree, rel)), { recursive: true });
-  fs.writeFileSync(path.join(worktree, rel), JSON.stringify(sc, null, 2) + '\n');
+  fs.writeFileSync(path.join(worktree, rel), JSON.stringify(laneScope(target, sc), null, 2) + '\n');
   const a = g(['add', '--', rel], worktree);
   if (a.status !== 0) return { ok: false, stage: 'commit', error: a.error || a.stderr.trim() };
-  const c = g(['-c', 'user.name=fleet', '-c', 'user.email=fleet@nodots.invalid', 'commit', '-q', '-m', `${id}: scope`], worktree);
+  const c = commit(['-q', '-m', `${id}: scope`], worktree);
   if (c.status !== 0) return { ok: false, stage: 'commit', error: c.error || c.stderr.trim() };
 
   // Plain push. No --force of any kind: a rejection means the branch appeared
@@ -143,6 +418,32 @@ function prepareWorktree(cfg, tracker, { target, id, sc }) {
   crashPoint('after-push');
   const h = g(['rev-parse', 'HEAD'], worktree);
   return { ok: true, worktree, headSha: h.stdout.trim(), created: true, remoteExisted: false };
+}
+
+// checkoutWorktree(cfg, { target, id, sc }) -> { ok, worktree, headSha, reused } | { ok:false, stage, error, worktree? }
+// fleet claim --resume (claim.js): a branch already on origin, checked out as
+// the clone knows origin/<branch>, with no commit, no push and no fetch. A
+// worktree already at the path is fast-forwarded; else the local branch is
+// checked out and fast-forwarded; else origin/<branch>, tracking it. The
+// caller has checked that a worktree there is clean and on the branch, and
+// that neither it nor the local branch has a commit origin/<branch> lacks.
+function checkoutWorktree(cfg, { target, id, sc }) {
+  const g = (args, cwd) => run(cfg.bins.git, ['-C', cwd || target.localPath, ...args], { timeoutMs: 120000 });
+  const why = r => r.error || r.stderr.trim() || `exit ${r.status}`;
+  const worktree = scope.worktreePath(cfg.worktreesDir, target.repo, id);
+  const remote = `origin/${sc.branch}`;
+  const reused = fs.existsSync(worktree);
+  if (!reused) {
+    fs.mkdirSync(cfg.worktreesDir, { recursive: true });
+    const local = g(['rev-parse', '--verify', '--quiet', `refs/heads/${sc.branch}`]).status === 0;
+    const w = local ? g(['worktree', 'add', worktree, sc.branch]) : g(['worktree', 'add', '--track', '-b', sc.branch, worktree, remote]);
+    if (w.status !== 0) return { ok: false, stage: 'worktree', error: `git worktree add ${worktree} failed: ${why(w)}` };
+  }
+  const m = g(['merge', '--ff-only', '-q', remote], worktree);
+  if (m.status !== 0) return { ok: false, stage: 'worktree', error: `${worktree}: git merge --ff-only ${remote} failed: ${why(m)}`, worktree };
+  const h = g(['rev-parse', 'HEAD'], worktree);
+  if (h.status !== 0) return { ok: false, stage: 'worktree', error: `${worktree}: git rev-parse HEAD failed: ${why(h)}`, worktree };
+  return { ok: true, worktree, headSha: h.stdout.trim(), reused };
 }
 
 // launch(cfg, tracker, store, req, persist) -> { ok, session } | { ok:false, stage, error }
@@ -157,35 +458,40 @@ function launch(cfg, tracker, store, req, persist) {
   const target = targetFor(cfg, req.issue);
   if (!target) return { ok: false, stage: 'target', error: `package names a repo that is not in targets: ${declaredRepo(req.issue.body, cfg.repo)}` };
 
-  const t = trust.isTrusted(cfg.bins.git, target.localPath);
-  if (!t.trusted) return { ok: false, stage: 'trust', error: `${target.localPath} is not a trusted workspace, so the worker's permissions.allow rules would be ignored under -p and it could not commit, push or open a PR; ${trust.howToTrust(t)}${t.error ? ` (${t.error})` : ''}` };
-
-  // Unattended edits are only as safe as the CI that catches them. Blast
-  // radius is not measured here; see references/scope-contract.md.
-  const ci = tracker.ciStatus(target.repo, target.defaultBranch);
-  if (!ci.ok) return { ok: false, stage: 'ci-check-failed', error: `cannot read CI state for ${target.repo}, so no worker is launched: ${ci.error}` };
-  if (ci.enabledWorkflows === 0) return { ok: false, stage: 'ci-disabled', error: `${target.repo} has no enabled CI workflow; enable one before unattended workers run there` };
-  const ageDays = ci.lastRunAt ? (Date.now() - Date.parse(ci.lastRunAt)) / 86400000 : Infinity;
-  if (!(ageDays <= cfg.ciMaxAgeDays)) return { ok: false, stage: 'ci-stale', error: `${target.repo}: ${ci.lastRunAt ? `the last workflow run on ${target.defaultBranch} was ${ci.lastRunAt}` : `no workflow run on ${target.defaultBranch}`}, outside the ${cfg.ciMaxAgeDays}-day window (ciMaxAgeDays)` };
+  const pre = preflight(cfg, target, req.issue, req.sc, { tracker, id: req.id });
+  if (!pre.ok) return pre;
+  const { identity, ciRecord } = pre;
+  const standardsOff = target.standards === 'off';
+  const branchStandards = pre.standards;
+  const standards = standardsRecord(branchStandards, req.sc);
 
   if (req.dryRun) {
-    return { ok: true, dryRun: true, session: { issue: req.issue.number, id: req.id, branch: req.sc.branch, worktree: scope.worktreePath(cfg.worktreesDir, target.repo, req.id), target: target.repo, tier: req.tier || 'default', mode } };
+    return { ok: true, dryRun: true, session: { issue: req.issue.number, id: req.id, branch: req.sc.branch, worktree: scope.worktreePath(cfg.worktreesDir, target.repo, req.id), target: target.repo, tier: req.tier || 'default', mode, ci: ciRecord, standards } };
   }
 
-  const prep = prepareWorktree(cfg, tracker, { target, id: req.id, sc: req.sc });
+  const prep = prepareWorktree(cfg, tracker, { target, id: req.id, sc: req.sc, identity });
   if (!prep.ok) return prep;
+
+  // The worktree now exists and its branch is pushed; a refusal here leaves
+  // them for the next cycle to adopt, and starts no worker.
+  let worktreeStandards = null;
+  if (!standardsOff) {
+    const s = readWorktreeStandards(cfg, target, prep.worktree, branchStandards);
+    if (!s.ok) return s;
+    worktreeStandards = { manifest: s.manifest };
+  }
 
   const attempt = req.attempt || 1;
   const sessionId = crypto.randomUUID();
   const handoffPresent = fs.existsSync(path.join(prep.worktree, 'HANDOFF.md'))
     || fs.existsSync(path.join(prep.worktree, '.agentic', 'cells', ...req.sc.branch.split('/'), 'HANDOFF.md'));
-  const prompt = buildPrompt(cfg, { issue: req.issue, id: req.id, sc: req.sc, workerId: req.workerId, target, attempt, reason: req.reason, handoffPresent });
+  const prompt = buildPrompt(cfg, { issue: req.issue, id: req.id, sc: req.sc, workerId: req.workerId, target, attempt, reason: req.reason, handoffPresent, worktree: prep.worktree, standards: worktreeStandards });
   const args = buildArgs(cfg, { prompt, tier: req.tier, sessionId });
 
   const record = {
     issue: req.issue.number, id: req.id, worker: req.workerId, mode, target: target.repo,
     branch: req.sc.branch, worktree: prep.worktree, attempt, tier: req.tier || 'default',
-    sessionId, pid: null, procStart: null,
+    sessionId, pid: null, procStart: null, ci: ciRecord, standards,
     logPath: store.logPath(req.issue.number, attempt), exitPath: store.exitPath(req.issue.number, attempt),
     startedAt: new Date().toISOString(), launchHeadSha: prep.headSha,
     issueHash: crypto.createHash('sha256').update(`${req.issue.title}\n${req.issue.body || ''}`).digest('hex'),
@@ -204,6 +510,68 @@ function launch(cfg, tracker, store, req, persist) {
   return { ok: true, session: record, args, adopted: Boolean(prep.adopted), recut: Boolean(prep.recut) };
 }
 
+// preflight(cfg, target, issue, sc, deps) -> { ok, standards, ciRecord, identity } | { ok:false, stage, error }
+// deps: { tracker, id }. Every check launch() runs before anything exists:
+// the lane's base, trust, the commit identity, the CI gate, the integration
+// branch, the standards manifest on the base ref, isolation and the
+// instructions leak. Reads only; writes nothing. standards is the validated
+// manifest on the base ref, or null when targets[].standards is "off".
+// fleet claim (claim.js) runs the same checks, so a refusal reads the same.
+function preflight(cfg, target, issue, sc, deps) {
+  const { tracker, id } = deps;
+
+  // The lane is measured from the integration branch the worker is cut from.
+  // An issue block naming another would have the hooks measure from the wrong
+  // base; refused before anything exists.
+  if (target.integrationBranch && sc.baseBranch !== undefined && sc.baseBranch !== target.integrationBranch) {
+    return { ok: false, stage: 'scope-base-mismatch', error: `${id}: the SCOPE.json block names baseBranch ${sc.baseBranch}, but ${target.repo} cuts its workers from integrationBranch ${target.integrationBranch}, so no worker is launched; set baseBranch to ${target.integrationBranch} in the issue block, or remove it` };
+  }
+
+  const t = trust.isTrusted(cfg.bins.git, target.localPath);
+  if (!t.trusted) return { ok: false, stage: 'trust', error: `${target.localPath} is not a trusted workspace, so the worker's permissions.allow rules would be ignored under -p and it could not commit, push or open a PR; ${trust.howToTrust(t)}${t.error ? ` (${t.error})` : ''}` };
+
+  const identity = readIdentity(cfg.bins.git, target.localPath);
+  if (!identity.ok) return identity;
+
+  // Unattended edits are only as safe as the CI that catches them. Blast
+  // radius is not measured here; see references/scope-contract.md.
+  // A target declared ci.gate "external" is verified elsewhere; its verifiedBy
+  // goes to the worker and onto the session record instead of this check.
+  const ciGate = (target.ci && target.ci.gate) || 'github-actions';
+  if (ciGate === 'github-actions') {
+    const ci = tracker.ciStatus(target.repo, target.defaultBranch);
+    if (!ci.ok) return { ok: false, stage: 'ci-check-failed', error: `cannot read CI state for ${target.repo}, so no worker is launched: ${ci.error}` };
+    if (ci.enabledWorkflows === 0) return { ok: false, stage: 'ci-disabled', error: `${target.repo} has no enabled CI workflow; enable one before unattended workers run there` };
+    const ageDays = ci.lastRunAt ? (Date.now() - Date.parse(ci.lastRunAt)) / 86400000 : Infinity;
+    if (!(ageDays <= cfg.ciMaxAgeDays)) return { ok: false, stage: 'ci-stale', error: `${target.repo}: ${ci.lastRunAt ? `the last workflow run on ${target.defaultBranch} was ${ci.lastRunAt}` : `no workflow run on ${target.defaultBranch}`}, outside the ${cfg.ciMaxAgeDays}-day window (ciMaxAgeDays)` };
+  }
+  const ciRecord = ciGate === 'external' ? { gate: 'external', verifiedBy: target.ci.verifiedBy } : { gate: 'github-actions' };
+
+  // A target whose integration branch is not on origin has no base ref to
+  // read from or cut from; refused before any worktree, branch or worker.
+  const ib = checkIntegrationBranch(cfg, target);
+  if (!ib.ok) return ib;
+
+  // A target without a valid standards manifest is refused like one without
+  // CI: before any worktree, branch or worker exists.
+  const standardsOff = target.standards === 'off';
+  let branchStandards = null;
+  if (!standardsOff) {
+    const s = readBranchStandards(cfg, target);
+    if (!s.ok) return s;
+    branchStandards = s.manifest;
+  }
+
+  if (cfg.isolateWorkers) {
+    const iso = checkIsolation(cfg, target, branchStandards);
+    if (!iso.ok) return iso;
+    const leak = checkInstructionsLeak(scope.worktreePath(cfg.worktreesDir, target.repo, id));
+    if (!leak.ok) return leak;
+  }
+
+  return { ok: true, standards: branchStandards, ciRecord, identity };
+}
+
 // A worktree this machine already holds on the package branch: a launch that
 // crashed between its push and its record left one behind, and it is ours to adopt.
 function localWorktreeOnBranch(cfg, target, id, branch) {
@@ -213,4 +581,4 @@ function localWorktreeOnBranch(cfg, target, id, branch) {
   return r.status === 0 && r.stdout.trim() === branch ? wt : null;
 }
 
-module.exports = { localWorktreeOnBranch, launch, prepareWorktree, buildPrompt, buildArgs, workerEnv, declaredRepo, targetFor, tierUp, TIERS };
+module.exports = { localWorktreeOnBranch, launch, preflight, baseRef, baseBranch, laneScope, baseRefExists, createIntegrationCommand, prepareWorktree, checkoutWorktree, readIdentity, buildPrompt, buildArgs, workerEnv, declaredRepo, targetFor, tierUp, TIERS, pathsOverlap, applicableRules, instructionFilesFrom };

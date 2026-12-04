@@ -6,14 +6,26 @@
  *
  *   fleet cycle  [--apply] [--json] [--config <file>]   one pass; dry run unless --apply
  *   fleet launch <issue> [--apply] [--config <file>]    launch one package through the cycle's own path
- *   fleet reap   [--apply] [--json]                     classify finished sessions only
+ *   fleet reap  [--apply] [--json]                     classify finished sessions only
  *   fleet status [--json]                               local state and live sessions, read-only
  *   fleet resume --reason <text>                        clear the stop latch
- *   fleet doctor                                        binaries, plugin, labels, contract, hooks
+ *   fleet doctor                                        binaries, plugin, labels, contract, worker files, worktreesDir, identity, base ref, broad allow rules, label provenance
+ *   fleet stop <issue> [--apply] [--reason <text>]      stop one worker and hold its package; dry run unless --apply
+ *   fleet daemon --config <a.json> [--config <b.json> ...] [--interval <minutes>]
+ *                                                       cycle --apply per config on an interval and on worker exit
+ *   fleet standards init --target <owner/repo> [--write] draft the target's .claude/standards.json and validate it
+ *   fleet install --target <owner/repo> [--apply]       write the target's worker files on a branch; dry run unless --apply
+ *   fleet claim  [--resume] [--dry-run] [--interactive] <issue> <worker>
+ *                                                       an external worker starts on the package assigned to it;
+ *                                                       --resume restarts its rework on a PR that failed review
+ *   fleet ui [--config <file> ...] [--peer <spec> ...] [--port <n>]
+ *                                                       serve the fleet UI on 127.0.0.1; the arguments go to
+ *                                                       bin/fleet-ui.js as given (fleet ui --help)
  *
  * Config: --config, else FLEET_CONFIG, else ./fleet.config.json.
- * Exit codes: 0 ok · 1 a label write failed · 64 usage · 69 missing binary ·
- * 70 internal · 75 collection truncated · 78 latched · 79 another cycle holds the lock
+ * Exit codes: 0 ok · 1 a label write failed, a claim refused, or a stop's tracker write failed ·
+ * 64 usage · 69 missing binary · 70 internal · 75 collection truncated · 78 latched ·
+ * 79 another cycle holds the lock
  */
 
 const fs = require('fs');
@@ -26,15 +38,19 @@ const reapMod = require('../src/reap');
 const report = require('../src/report');
 const { run, isAlive } = require('../src/exec');
 const trust = require('../src/trust');
+const scope = require('../src/scope');
+const provenance = require('../src/provenance');
 
 function parse(argv) {
-  const out = { _: [], flags: {} };
+  // flags.config keeps the last --config, as before; configs keeps every one,
+  // for the daemon.
+  const out = { _: [], flags: {}, configs: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
       const k = a.slice(2);
       const next = argv[i + 1];
-      if (['config', 'reason', 'issue'].includes(k)) { out.flags[k] = next; i++; }
+      if (['config', 'reason', 'issue', 'interval', 'target'].includes(k)) { out.flags[k] = next; i++; if (k === 'config') out.configs.push(next); }
       else out.flags[k] = true;
     } else out._.push(a);
   }
@@ -42,8 +58,33 @@ function parse(argv) {
 }
 
 function usage(code = EXIT.usage) {
-  process.stderr.write(fs.readFileSync(__filename, 'utf8').split('\n').slice(4, 17).map(l => l.replace(/^ \*\s?/, '')).join('\n') + '\n');
+  process.stderr.write(fs.readFileSync(__filename, 'utf8').split('\n').slice(4, 27).map(l => l.replace(/^ \*\s?/, '')).join('\n') + '\n');
   process.exit(code);
+}
+
+// An allow rule that lets a worker run any command through one of these is as
+// broad as no lane at all: Bash(node *) runs any script, including one that
+// writes outside allowedPaths. Doctor warns on Bash(<name> *) and Bash(<name>:*).
+const BROAD_BINS = ['node', 'python', 'python3', 'bash', 'sh', 'zsh', 'pwsh', 'docker', 'podman', 'npx', 'deno', 'bun', 'ruby', 'perl', 'sqlcmd', 'psql', 'mysql'];
+const BROAD_RULE = new RegExp(`^Bash\\((${BROAD_BINS.join('|')})(?: \\*|:\\*)\\)$`);
+
+// broadAllowRules -> { ok, ref, rules } | { ok:false, ref, error }
+// The broad permissions.allow rules in the target's .claude/settings.json on
+// origin/<defaultBranch>, the branch workers are cut from. No file is no rules.
+function broadAllowRules(cfg, t) {
+  const ref = `origin/${t.defaultBranch}`;
+  const file = '.claude/settings.json';
+  const g = args => run(cfg.bins.git, ['-C', t.localPath, ...args], { timeoutMs: 60000 });
+  const why = r => r.error || r.stderr.trim() || `exit ${r.status}`;
+  const ls = g(['ls-tree', '--name-only', ref, '--', file]);
+  if (ls.status !== 0) return { ok: false, ref, error: `git ls-tree failed: ${why(ls)}` };
+  if (!ls.stdout.trim()) return { ok: true, ref, rules: [] };
+  const show = g(['show', `${ref}:${file}`]);
+  if (show.status !== 0) return { ok: false, ref, error: `git show failed: ${why(show)}` };
+  let s;
+  try { s = JSON.parse(show.stdout); } catch (e) { return { ok: false, ref, error: `not valid JSON (${e.message})` }; }
+  const allow = s && s.permissions && Array.isArray(s.permissions.allow) ? s.permissions.allow : [];
+  return { ok: true, ref, rules: allow.filter(r => typeof r === 'string' && BROAD_RULE.test(r)) };
 }
 
 function config(flags) {
@@ -53,9 +94,29 @@ function config(flags) {
 }
 
 function main() {
-  const { _: pos, flags } = parse(process.argv.slice(2));
+  // fleet ui is fleet-ui.js with its arguments as given: its flags are its own,
+  // so they are not parsed here.
+  if (process.argv[2] === 'ui') {
+    const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'fleet-ui.js'), ...process.argv.slice(3)], { stdio: 'inherit' });
+    if (r.error) { process.stderr.write(`fleet ui: ${r.error.message}\n`); process.exit(EXIT.internal); }
+    process.exit(r.status === null ? EXIT.internal : r.status);
+  }
+  const { _: pos, flags, configs } = parse(process.argv.slice(2));
   const cmd = pos[0];
   if (!cmd || flags.help || cmd === 'help') usage(cmd ? EXIT.ok : EXIT.usage);
+
+  if (cmd === 'daemon') {
+    // Runs until SIGTERM/SIGINT; each cycle is `fleet cycle --apply` for one config.
+    const files = configs.length ? configs : [process.env.FLEET_CONFIG || 'fleet.config.json'];
+    if (files.some(f => f === undefined)) { process.stderr.write('fleet daemon: --config needs a file\n'); process.exit(EXIT.usage); }
+    if ('interval' in flags && flags.interval === undefined) { process.stderr.write('fleet daemon: --interval needs a number of minutes\n'); process.exit(EXIT.usage); }
+    try { require('../src/daemon').start({ files, intervalMinutes: flags.interval, fleetBin: __filename }); }
+    catch (e) {
+      if (e.code !== 'EUSAGE' && e.code !== 'ECONFIG') throw e;
+      process.stderr.write(`${e.message}\n`); process.exit(EXIT.usage);
+    }
+    return;
+  }
 
   if (cmd === 'cycle') {
     const cfg = config(flags);
@@ -78,6 +139,111 @@ function main() {
     const alarms = r.alarms.filter(a => a.issue === n);
     process.stdout.write(JSON.stringify({ cycleId: r.cycleId, launched: mine, alarms, dryRun: r.dryRun }, null, 2) + '\n');
     process.exit(mine.length ? EXIT.ok : (alarms.length ? EXIT.internal : exit));
+  }
+
+  if (cmd === 'claim') {
+    // An external worker's operator starts on its assigned package. Exit 1 on
+    // a refusal, which changes nothing; 64 on bad arguments.
+    const n = Number(pos[1]);
+    const worker = pos[2];
+    // An unknown flag is refused, never ignored: a mistyped --dry-run would
+    // otherwise push the branch and start a real session.
+    const unknown = Object.keys(flags).filter(k => !['dry-run', 'interactive', 'resume', 'config'].includes(k));
+    if (unknown.length) { process.stderr.write(`fleet claim: unknown option ${unknown.map(k => `--${k}`).join(', ')}\n`); }
+    if (unknown.length || !/^\d+$/.test(String(pos[1] || '')) || !Number.isInteger(n) || n <= 0 || typeof worker !== 'string' || pos.length !== 3) {
+      process.stderr.write('fleet claim: usage: fleet claim [--resume] [--dry-run] [--interactive] <issue> <worker>\n');
+      process.exit(EXIT.usage);
+    }
+    const cfg = config(flags);
+    const resume = Boolean(flags.resume);
+    const r = require('../src/claim').claim(cfg, { issue: n, worker, dryRun: Boolean(flags['dry-run']), interactive: Boolean(flags.interactive), resume }, { tracker: new Tracker(cfg.bins) });
+    if (!r.ok) { process.stderr.write(`fleet claim: ${r.source === 'claim' ? 'claim' : 'launch'}-${r.stage}: ${r.error}\n`); process.exit(1); }
+    const p = r.plan;
+    const head = [`issue: #${p.issue} ${p.id}`, `worktree: ${p.worktree}`, `branch: ${p.branch}`, `base: ${p.base}`, `identity: ${p.identity}`, `session: ${p.session}`];
+    if (resume) head.push(`pr: #${p.pr} at ${p.head}`, `reason: ${p.reason}`);
+    if (r.dryRun) {
+      process.stdout.write(`${head.join('\n')}\nlane:\n${JSON.stringify(p.lane, null, 2)}\nprompt:\n${r.prompt}\n`);
+      process.stderr.write('fleet claim: dry run; nothing written\n');
+      process.exit(EXIT.ok);
+    }
+    if (r.status !== undefined) process.exit(r.status);
+    process.stdout.write(`${head.join('\n')}\npid: ${r.pid}\nlog: ${r.logPath}\n`);
+    process.stderr.write(`fleet claim: ${p.branch} ${resume ? 'checked out at the PR head, nothing pushed' : 'pushed'}; claude -p started detached in ${p.worktree}\n`);
+    process.exit(EXIT.ok);
+  }
+
+  if (cmd === 'standards') {
+    // Drafts a manifest for a human to commit. Reads the clone, writes at most
+    // one new file with --write, and never stages, commits or pushes.
+    if (pos[1] !== 'init') usage();
+    if (typeof flags.target !== 'string') { process.stderr.write('fleet standards init: --target <owner/repo> is required\n'); process.exit(EXIT.usage); }
+    const cfg = config(flags);
+    const target = cfg.targets.find(t => t.repo === flags.target);
+    if (!target) {
+      process.stderr.write(`fleet standards init: ${flags.target} is not in targets[] (${cfg.targets.map(t => t.repo).join(', ')})\n`);
+      process.exit(EXIT.usage);
+    }
+    const manifestPath = path.join(target.localPath, '.claude', 'standards.json');
+    if (flags.write && fs.existsSync(manifestPath)) {
+      process.stderr.write(`fleet standards init: ${manifestPath} exists; refusing to overwrite it\n`);
+      process.exit(1);
+    }
+    let draft;
+    try { draft = require('../src/standards').draftManifest(target.localPath); }
+    catch (e) { process.stderr.write(`fleet standards init: ${e.message}\n`); process.exit(1); }
+    const text = JSON.stringify(draft.manifest, null, 2) + '\n';
+    process.stdout.write(text);
+    for (const n of draft.notes) process.stderr.write(`fleet standards init: ${n}\n`);
+    if (flags.write) {
+      fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
+      fs.writeFileSync(manifestPath, text, { flag: 'wx' });
+      process.stderr.write(`fleet standards init: wrote ${manifestPath}; review it and commit it yourself\n`);
+    }
+    const checker = path.join(cfg.scriptsDir, 'check-standards.js');
+    if (!fs.existsSync(checker)) { process.stderr.write(`fleet standards init: no validator at ${checker}; the draft is not validated\n`); process.exit(1); }
+    const ls = run(cfg.bins.git, ['-C', target.localPath, 'ls-files', '-z'], { timeoutMs: 60000 });
+    if (ls.status !== 0) {
+      process.stderr.write(`fleet standards init: git ls-files failed in ${target.localPath}: ${ls.error || ls.stderr.trim()}; the draft is not validated\n`);
+      process.exit(1);
+    }
+    const files = ls.stdout.split('\0').filter(Boolean);
+    const v = require(checker).validateStandards({ text, files });
+    for (const w of v.warnings) process.stderr.write(`fleet standards init: warning: ${w}\n`);
+    if (!v.ok) {
+      for (const d of v.defects) process.stderr.write(`fleet standards init: defect: ${d}\n`);
+      process.stderr.write('fleet standards init: the draft does not validate\n');
+      process.exit(1);
+    }
+    process.stderr.write('fleet standards init: the draft validates\n');
+    process.exit(EXIT.ok);
+  }
+
+  if (cmd === 'install') {
+    // Writes the worker files on a new branch and pushes it; never opens a PR.
+    if (typeof flags.target !== 'string') { process.stderr.write('fleet install: --target <owner/repo> is required\n'); process.exit(EXIT.usage); }
+    const cfg = config(flags);
+    const target = cfg.targets.find(t => t.repo === flags.target);
+    if (!target) {
+      process.stderr.write(`fleet install: ${flags.target} is not in targets[] (${cfg.targets.map(t => t.repo).join(', ')})\n`);
+      process.exit(EXIT.usage);
+    }
+    const install = require('../src/install');
+    const list = p => { for (const x of p.files) process.stdout.write(`${x.status.padEnd(6)} ${x.path}\n`); };
+    if (!flags.apply) {
+      let p;
+      try { p = install.plan(cfg, target); } catch (e) { process.stderr.write(`fleet install: ${e.message}\n`); process.exit(1); }
+      list(p);
+      process.stderr.write(`fleet install: dry run against ${p.ref}; nothing written. Run with --apply to write the files on a branch\n`);
+      process.exit(EXIT.ok);
+    }
+    let r;
+    try { r = install.apply(cfg, target); } catch (e) { process.stderr.write(`fleet install: ${e.message}\n`); process.exit(1); }
+    if (!r.ok) { process.stderr.write(`fleet install: ${r.stage}: ${r.error}\n`); process.exit(1); }
+    list(r.plan);
+    if (!r.branch) { process.stderr.write(`fleet install: every worker file in ${target.repo} is the same as the plugin's on ${r.plan.ref}; no branch created\n`); process.exit(EXIT.ok); }
+    process.stderr.write(`fleet install: committed and pushed ${r.branch} from ${r.worktree}; open the PR with:\n`);
+    process.stdout.write(`${r.prCommand}\n`);
+    process.exit(EXIT.ok);
   }
 
   if (cmd === 'reap') {
@@ -120,35 +286,100 @@ function main() {
     process.exit(EXIT.ok);
   }
 
+  if (cmd === 'stop') {
+    // A coordinator stops one worker (src/stop.js). An unknown flag is refused,
+    // never ignored: a mistyped --apply would otherwise be a silent dry run.
+    const n = Number(pos[1]);
+    const unknown = Object.keys(flags).filter(k => !['apply', 'reason', 'config'].includes(k));
+    if (unknown.length) process.stderr.write(`fleet stop: unknown option ${unknown.map(k => `--${k}`).join(', ')}\n`);
+    const badReason = 'reason' in flags && (typeof flags.reason !== 'string' || !flags.reason.trim() || flags.reason.includes('\0'));
+    if (unknown.length || badReason || !/^\d+$/.test(String(pos[1] || '')) || !Number.isInteger(n) || n <= 0 || pos.length !== 2) {
+      process.stderr.write('fleet stop: usage: fleet stop <issue> [--apply] [--reason <text>]; a --reason must not be blank\n');
+      process.exit(EXIT.usage);
+    }
+    const cfg = config(flags);
+    const r = require('../src/stop').stop(cfg, { issue: n, apply: Boolean(flags.apply), reason: flags.reason }, { store: new Store(cfg.stateDir), tracker: new Tracker(cfg.bins) });
+    process.stdout.write(JSON.stringify(r.report, null, 2) + '\n');
+    process.stderr.write(`fleet stop: ${r.summary}\n`);
+    process.exit(r.exit);
+  }
+
   if (cmd === 'doctor') {
     const cfg = config(flags);
     let bad = 0;
     const check = (ok, label, detail) => { process.stdout.write(`${ok ? 'ok   ' : 'FAIL '} ${label}${detail ? `: ${detail}` : ''}\n`); if (!ok) bad++; };
+    const warn = (label, detail) => process.stdout.write(`WARN  ${label}: ${detail}\n`);
     for (const [name, bin] of Object.entries(cfg.bins)) { const r = run(bin, ['--version'], { timeoutMs: 15000 }); check(r.status === 0, `${name} (${bin})`, r.status === 0 ? r.stdout.trim().split('\n')[0] : (r.error || r.stderr.trim())); }
     check(fs.existsSync(path.join(cfg.scriptsDir, 'sync-cells.sh')), 'sync-cells.sh', cfg.scriptsDir);
     check(fs.existsSync(path.join(cfg.scriptsDir, 'assign-cells.sh')), 'assign-cells.sh', cfg.scriptsDir);
     check(fs.existsSync(cfg.contractPath), 'worker-contract.md', cfg.contractPath);
     const emit = run('bash', [path.join(cfg.scriptsDir, 'sync-cells.sh'), '--help'], { timeoutMs: 15000 });
     check(/--emit-state/.test(emit.stdout), 'sync-cells.sh supports --emit-state', 'needs agentic-work-packages >= 1.4.1');
+    check(/--epic/.test(emit.stdout), 'sync-cells.sh supports --epic', 'needs an agentic-work-packages with sync-cells.sh --epic');
+    // The launch precondition instructions-leak, for every worktree under worktreesDir.
+    if (cfg.isolateWorkers) {
+      const leaks = require('../src/launch').instructionFilesFrom(cfg.worktreesDir);
+      check(!leaks.length, `no instruction file in worktreesDir or an ancestor: ${cfg.worktreesDir}`, leaks.length ? `${leaks.join(', ')}; an isolated worker would read ${leaks.length > 1 ? 'them' : 'it'}, so launch refuses instructions-leak. Set worktreesDir to a directory with no CLAUDE.md, CLAUDE.local.md or .claude/CLAUDE.md in it or any ancestor, or set isolateWorkers to false` : '');
+    } else check(true, `no instruction file in worktreesDir or an ancestor: ${cfg.worktreesDir}`, 'not checked, isolateWorkers is false');
     for (const t of cfg.targets) {
       check(fs.existsSync(t.localPath), `clone ${t.repo}`, t.localPath);
-      const settings = path.join(t.localPath, '.claude', 'settings.json');
-      let hooks = false;
-      try { const s = JSON.parse(fs.readFileSync(settings, 'utf8')); hooks = JSON.stringify(s).includes('enforce-scope') && JSON.stringify(s).includes('require-handoff'); } catch { /* absent */ }
-      check(hooks, `scope + handoff hooks committed in ${t.repo}`, hooks ? settings : `${settings} lacks enforce-scope/require-handoff; a cloud worker sees only committed hooks`);
+      // The ref workers are cut from and open PRs against (launch.js baseRef).
+      const launchMod = require('../src/launch');
+      const base = launchMod.baseRef(t);
+      const be = launchMod.baseRefExists(cfg, t);
+      check(be.ok && be.exists, `base ref ${t.repo}: ${base}`, !be.ok ? `cannot be read: ${be.error}`
+        : be.exists ? `exists${t.integrationBranch ? ` (integrationBranch; PRs open against ${t.integrationBranch})` : ''}`
+        : `missing${t.integrationBranch ? `; launch refuses integration-branch-missing. Create it by running ${launchMod.createIntegrationCommand(t)} in ${t.localPath}` : `; fetch origin in ${t.localPath}`}`);
+      // The installed worker files on the base ref against the plugin's; a
+      // cloud or isolated worker sees only committed hooks.
+      require('../src/install').doctor(cfg, t, check);
+      // A WARN names a broad allow rule; it does not fail doctor or refuse a launch.
+      const broad = broadAllowRules(cfg, t);
+      if (!broad.ok) warn(`allow rules in ${t.repo}`, `.claude/settings.json on ${broad.ref} cannot be read, so its allow rules are not checked: ${broad.error}`);
+      else for (const r of broad.rules) warn(`broad allow rule in ${t.repo}: ${r}`, `.claude/settings.json on ${broad.ref} lets a worker run any command through ${r.slice(5, r.search(/[ :]\*\)$/))} without a prompt, so the lane's allowedPaths do not bound it; allow the package's own commands instead, e.g. Bash(node scripts/*)`);
       const tr = trust.isTrusted(cfg.bins.git, t.localPath);
       check(tr.trusted, `workspace trusted for -p permission rules: ${t.repo}`, tr.trusted ? tr.key : `not trusted; ${trust.howToTrust(tr)}`);
-      const contract = path.join(t.localPath, '.claude', 'worker-contract.md');
-      check(fs.existsSync(contract), `worker contract installed in ${t.repo}`, contract);
+      // The launch precondition identity-missing: whose name the scope commit carries.
+      const id = require('../src/launch').readIdentity(cfg.bins.git, t.localPath);
+      check(id.ok, `commit identity for ${t.repo}`, id.ok ? `${id.name} <${id.email}>` : id.error);
     }
     const tracker = new Tracker(cfg.bins);
     const labels = run(cfg.bins.gh, ['label', 'list', '--repo', cfg.repo, '--limit', '200', '--json', 'name', '--jq', '[.[].name]'], { timeoutMs: 60000 });
     if (labels.status === 0) {
       let have = []; try { have = JSON.parse(labels.stdout); } catch { /* ignore */ }
-      for (const l of ['agent-ready', 'cell:queued', 'cell:active', 'cell:awaiting-review', 'cell:blocked', 'cell:merged', 'cell:contract-change', ...cfg.workerIds.map(w => `worker:${w}`)]) check(have.includes(l), `label ${l}`, have.includes(l) ? '' : 'run bootstrap-github-labels.sh');
+      for (const l of ['agent-ready', 'cell:queued', 'cell:active', 'cell:awaiting-review', 'cell:blocked', 'cell:merged', 'cell:contract-change', ...cfg.workerIds.map(w => `worker:${w}`), ...(cfg.readyForReview ? ['ready-for-review'] : [])]) check(have.includes(l), `label ${l}`, have.includes(l) ? '' : 'run bootstrap-github-labels.sh');
     } else check(false, `gh label list ${cfg.repo}`, labels.error || labels.stderr.trim());
+    // Label provenance (X0.3): who applied agent-ready, cell:* and worker:* on
+    // every open issue in the host repo, the epic's or not. Off, it reads nothing.
+    const list = tracker.listIssues(cfg.repo);
+    if (!cfg.coordinators.length) warn('coordinators', 'not set; fleet trusts agent-ready, cell:* and worker:* from any account');
+    else {
+      const me = tracker.login();
+      if (!me.ok) check(false, "fleet's gh login", `cannot be read: ${me.error}`);
+      // Logins compare lowercased, as the cycle's coordinator check does (X0.3b).
+      else if (!cfg.coordinators.some(c => String(c).toLowerCase() === me.login.toLowerCase())) check(false, `fleet's gh login ${me.login} is not in coordinators`, `${cfg.coordinators.join(', ')}; sync, assign and promote write labels as it, so the cycle refuses config-invalid`);
+      if (!list.ok) check(false, 'label provenance', `not checked, issue list ${cfg.repo} cannot be read: ${list.error}`);
+      else {
+        const open = list.issues.filter(i => String(i.state).toUpperCase() === 'OPEN');
+        const byNumber = new Map(open.map(i => [i.number, i]));
+        const outside = n => (scope.partOf(byNumber.get(n).body) === cfg.epic ? '' : ` (outside epic #${cfg.epic})`);
+        const judged = open.filter(i => i.labels.some(provenance.JUDGED)).length;
+        const p = provenance.foreign(cfg, open, tracker);
+        for (const e of p.errors) check(false, `label provenance on #${e.number} ${e.id}`, `timeline cannot be read: ${e.error}${outside(e.number)}`);
+        for (const f of p.flagged) check(false, `label ${f.label} on #${f.number} ${f.id}`, `applied by ${f.actor === null ? 'an unknown account (no labeled event by a known login)' : f.actor}, not a coordinator${outside(f.number)}`);
+        if (!p.errors.length && !p.flagged.length) check(true, 'label provenance', `${judged} issues, all from coordinators`);
+      }
+    }
     const epic = tracker.viewIssue(cfg.repo, cfg.epic);
     check(epic.ok, `epic #${cfg.epic}`, epic.ok ? epic.issue.title : epic.error);
+    // A package is an open issue that is agent-ready or already carries a
+    // cell:* label; a cycle acts only on those whose **Part of** names the epic.
+    if (list.ok) {
+      const packages = list.issues.filter(i => String(i.state).toUpperCase() === 'OPEN'
+        && i.labels.some(l => l === 'agent-ready' || l.startsWith('cell:')));
+      const inEpic = packages.filter(i => scope.partOf(i.body) === cfg.epic).length;
+      check(true, `packages of epic #${cfg.epic}`, `${inEpic} open in ${cfg.repo}, ${packages.length - inEpic} open outside the epic`);
+    } else check(false, `issue list ${cfg.repo}`, list.error);
     process.exit(bad ? EXIT.internal : EXIT.ok);
   }
 

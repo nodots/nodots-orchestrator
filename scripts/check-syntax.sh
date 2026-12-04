@@ -6,6 +6,8 @@
 # parses passes.
 #
 # Exits 0 when every file parses, non-zero on any parse error or when no file matches.
+# Skips node_modules/ and the UI build output (plugins/fleet/ui/dist/). The ESM files
+# under plugins/fleet/ui/ parse as modules through that package's "type": "module".
 # REPO_ROOT overrides the tree under test.
 set -uo pipefail
 
@@ -15,8 +17,8 @@ cd "$REPO_ROOT" || exit 1
 status=0
 js=()
 sh=()
-while IFS= read -r f; do js+=("$f"); done < <(find plugins -type f -name '*.js' -not -path '*/node_modules/*' 2>/dev/null | sort)
-while IFS= read -r f; do sh+=("$f"); done < <(find plugins -type f -name '*.sh' -not -path '*/node_modules/*' 2>/dev/null | sort)
+while IFS= read -r f; do js+=("$f"); done < <(find plugins -type f -name '*.js' -not -path '*/node_modules/*' -not -path 'plugins/fleet/ui/dist/*' 2>/dev/null | sort)
+while IFS= read -r f; do sh+=("$f"); done < <(find plugins -type f -name '*.sh' -not -path '*/node_modules/*' -not -path 'plugins/fleet/ui/dist/*' 2>/dev/null | sort)
 
 if [ ${#js[@]} -eq 0 ] && [ ${#sh[@]} -eq 0 ]; then
   echo "FAIL  No .js or .sh files found under plugins/ - the glob matched nothing."

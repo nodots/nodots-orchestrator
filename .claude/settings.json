@@ -1,4 +1,7 @@
 {
+  "attribution": {
+    "commit": "Agent-Assisted: yes"
+  },
   "permissions": {
     "allow": [
       "Bash(gh issue view:*)",
@@ -6,18 +9,37 @@
       "Bash(gh pr list:*)",
       "Bash(gh pr create:*)",
       "Bash(gh pr comment:*)",
+      "Bash(gh run view:*)",
+      "Bash(gh run list:*)",
+      "Bash(gh pr checks:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
       "Bash(git log:*)",
       "Bash(git add:*)",
       "Bash(git commit:*)",
       "Bash(git push:*)",
+      "Bash(git merge:*)",
+      "Bash(git fetch:*)",
       "Bash(bash scripts/*)",
       "Bash(bash plugins/*)",
-      "Bash(node:*)"
+      "Bash(node plugins/*)",
+      "Bash(node scripts/*)",
+      "Bash(node evals/*)",
+      "Bash(npm --prefix plugins/fleet/ui:*)"
     ]
   },
   "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/standards-preamble.js\""
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Edit|Write",
@@ -25,6 +47,15 @@
           {
             "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/enforce-scope.js\""
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-coordinator.js\""
           }
         ]
       }

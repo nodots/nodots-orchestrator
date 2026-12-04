@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","session_id":"00000000-0000-4000-8000-000000000012"}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Reading SCOPE.json for feat/p1-2."}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Writing the failing test for the API layer."}]}}

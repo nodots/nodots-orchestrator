@@ -16,7 +16,10 @@ const path = require('path');
 const MODES = new Set(['local', 'cloud', 'external']);
 const PERMISSION_MODES = new Set(['acceptEdits', 'auto', 'dontAsk', 'default', 'plan', 'bypassPermissions']);
 const APPROVAL_MODES = new Set(['off', 'branch-protection', 'ruleset']);
+const CI_GATES = new Set(['github-actions', 'external']);
 const WORKER_ID = /^[A-Za-z0-9_-]+$/;
+const VERIFY_KINDS = new Set(['lab-runner', 'manual']);
+const SUITE_ID = /^[A-Za-z0-9_-]+$/;
 
 const DEFAULTS = {
   wipCap: 4,
@@ -31,6 +34,17 @@ const DEFAULTS = {
   externalStartTimeoutMinutes: 240,
   ciMaxAgeDays: 14,
   approvalEnforcement: 'off',
+  // isolateWorkers: workers run under --setting-sources project,local, so the
+  // operator's user settings, user-enabled plugins and user instruction file do
+  // not reach a target repo. The spike on #128 found a plugin enabled only in
+  // user settings does not load then, so its hooks do not run; a plugin enabled
+  // in the repo's .claude/settings.json, or hooks wired there by path, do. Launch
+  // refuses a target that provides neither (hooks-missing, plugin-missing).
+  isolateWorkers: true,
+  // readyForReview: each cycle labels the open PRs a person is the next step on
+  // `ready-for-review`, and takes it off the others (ready.js). Off by default,
+  // so an existing config writes no new labels.
+  readyForReview: false,
   models: { cheapest: 'haiku', default: null, strongest: 'opus' },
 };
 
@@ -67,21 +81,170 @@ function loadConfig(file) {
   return validate(raw, path.dirname(abs));
 }
 
+// verify: a target whose verifier admits one run at a time. A worker there does
+// not run the verifier; it stops at a "[VERIFY]:" PR the queue picks up. The
+// verifier is reached on loopback only, and the suite id goes into a request,
+// so both are checked here rather than trusted. ci.gate must be external: a
+// target verified by GitHub Actions has no queue to hand the PR to.
+// kind "manual": the verifier is a person or a script outside fleet. fleet
+// makes no request, so a url is refused rather than ignored. suite is optional;
+// the worker prompt (launch.js) names it, and prints "undefined" without it.
+function isLoopback(hostname) {
+  const h = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  return h === 'localhost' || h === '::1' || /^127(\.\d{1,3}){3}$/.test(h);
+}
+function validateVerify(v, ci, i) {
+  const at = `targets[${i}].verify`;
+  if (!v || typeof v !== 'object' || Array.isArray(v)) fail(`${at} must be an object {kind, url, suite}`);
+  if (!VERIFY_KINDS.has(v.kind)) fail(`${at}.kind [${v.kind}] must be one of ${[...VERIFY_KINDS].join(', ')}`);
+  if (v.kind === 'manual') {
+    if (ci.gate !== 'external') fail(`${at} requires targets[${i}].ci.gate external: a target with a verify queue is not verified by GitHub Actions`);
+    if (v.url !== undefined) fail(`${at}.url is not used by kind manual: fleet makes no request to a manual verifier; remove it`);
+    if (v.suite !== undefined && (typeof v.suite !== 'string' || !SUITE_ID.test(v.suite))) fail(`${at}.suite [${v.suite}] must match ${SUITE_ID}`);
+    return v.suite === undefined ? { kind: 'manual' } : { kind: 'manual', suite: v.suite };
+  }
+  let u;
+  try { u = new URL(String(v.url)); } catch { fail(`${at}.url [${v.url}] is not a URL`); }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') fail(`${at}.url must be http or https`);
+  if (!isLoopback(u.hostname)) fail(`${at}.url host [${u.hostname}] must be loopback (127.0.0.0/8, localhost or ::1)`);
+  if (typeof v.suite !== 'string' || !SUITE_ID.test(v.suite)) fail(`${at}.suite [${v.suite}] must match ${SUITE_ID}`);
+  if (ci.gate !== 'external') fail(`${at} requires targets[${i}].ci.gate external: a target with a verify queue is not verified by GitHub Actions`);
+  return { kind: v.kind, url: v.url, suite: v.suite };
+}
+
+// standards: where the target publishes its standards manifest. Launch reads it
+// from the default branch and refuses a target without a valid one (launch.js).
+// The string "off" launches without one, and the dry run and report say so.
+const DEFAULT_STANDARDS_MANIFEST = '.claude/standards.json';
+function validateStandardsField(s, i) {
+  const at = `targets[${i}].standards`;
+  if (s === undefined) return { manifest: DEFAULT_STANDARDS_MANIFEST };
+  if (s === 'off') return 'off';
+  if (!s || typeof s !== 'object' || Array.isArray(s)) fail(`${at} must be {"manifest": "<relative path>"} or "off"`);
+  const m = s.manifest;
+  if (typeof m !== 'string' || !m) fail(`${at}.manifest must be a non-empty relative path`);
+  if (path.isAbsolute(m) || m.startsWith('/')) fail(`${at}.manifest [${m}] must be relative to the target repo root`);
+  if (m.split(/[\\/]/).includes('..')) fail(`${at}.manifest [${m}] must not contain a ".." segment`);
+  return { manifest: m };
+}
+
+// integrationBranch: the branch a target's workers are cut from and open PRs
+// against (launch.js baseRef). It must not be a branch people merge to by hand:
+// the built-in names, the target's defaultBranch, and protectedBranches are
+// refused. autoMerge (default false) means nothing without one.
+const BUILTIN_PROTECTED = ['main', 'master', 'develop', 'development'];
+const BRANCH_NAME = /^[A-Za-z0-9._][A-Za-z0-9._\/-]*$/;
+function validBranchName(b) {
+  return typeof b === 'string' && BRANCH_NAME.test(b) && !b.includes('..') && !b.includes('//') && !b.endsWith('/') && !b.endsWith('.lock');
+}
+function isProtected(cfg, target, branch) {
+  return BUILTIN_PROTECTED.includes(branch) || branch === target.defaultBranch || (cfg.protectedBranches || []).includes(branch);
+}
+function validateIntegration(c, t, target, i) {
+  if (t.integrationBranch !== undefined) {
+    const b = t.integrationBranch;
+    if (!validBranchName(b)) fail(`targets[${i}].integrationBranch [${b}] must be a branch name (letters, digits, ., _, - and /, not starting with - or /)`);
+    if (isProtected(c, target, b)) fail(`targets[${i}].integrationBranch [${b}] is a protected branch (${[...BUILTIN_PROTECTED, target.defaultBranch, ...c.protectedBranches].filter((x, j, a) => a.indexOf(x) === j).join(', ')}); name a branch workers may merge to`);
+    target.integrationBranch = b;
+  }
+  if (t.autoMerge !== undefined && typeof t.autoMerge !== 'boolean') fail(`targets[${i}].autoMerge [${t.autoMerge}] must be true or false`);
+  if (t.autoMerge === true && t.integrationBranch === undefined) fail(`targets[${i}].autoMerge requires targets[${i}].integrationBranch: auto-merge applies only to an integration branch`);
+  target.autoMerge = t.autoMerge === true;
+}
+
+// reviewers: the commands the review stage (review.js) runs, in this order, on
+// a PR that its repo's review policy holds at cell:awaiting-reviewer. A
+// reviewer is any command; fleet names no vendor and parses no flag of it.
+// In argv, {prompt}, {worktree} and {out} are replaced by the prompt file, the
+// reviewer's worktree and the verdict file.
+const REVIEWER_NAME = /^[A-Za-z0-9_.-]+$/;
+const DEFAULT_REVIEW_TIMEOUT_MINUTES = 20;
+function validateReviewers(list) {
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) fail('reviewers must be an array of {name, argv, timeoutMinutes}');
+  const names = new Set();
+  return list.map((r, i) => {
+    const at = `reviewers[${i}]`;
+    if (!r || typeof r !== 'object' || Array.isArray(r)) fail(`${at} must be an object {name, argv, timeoutMinutes}`);
+    if (typeof r.name !== 'string' || !REVIEWER_NAME.test(r.name)) fail(`${at}.name [${r.name}] must match ${REVIEWER_NAME}`);
+    if (names.has(r.name)) fail(`${at}.name [${r.name}] is used by an earlier reviewer; each reviewer stamps under its own name`);
+    names.add(r.name);
+    if (!Array.isArray(r.argv) || r.argv.length === 0 || !r.argv.every(a => typeof a === 'string') || !r.argv[0]) fail(`${at}.argv must be a non-empty array of strings, the command first`);
+    const timeoutMinutes = r.timeoutMinutes === undefined ? DEFAULT_REVIEW_TIMEOUT_MINUTES : r.timeoutMinutes;
+    if (!Number.isInteger(timeoutMinutes) || timeoutMinutes <= 0) fail(`${at}.timeoutMinutes [${r.timeoutMinutes}] must be a positive integer`);
+    return { name: r.name, argv: [...r.argv], timeoutMinutes };
+  });
+}
+
+// The review policy is the target repo's (its .claude/standards.json on the
+// default branch), so it is known only once the sync has read it. The cycle
+// calls this with the sync's reviewPolicies: a target with a policy and no
+// reviewer to meet it is a config that fails validation, naming the target.
+function requireReviewers(c, policies) {
+  if (c.reviewers.length) return;
+  const held = c.targets.filter(t => policies && policies[t.repo]).map(t => t.repo);
+  if (held.length) fail(`${held.join(', ')} ${held.length === 1 ? 'has' : 'have'} a review policy (review in .claude/standards.json) and reviewers is empty; configure at least one reviewer, or no PR there leaves cell:awaiting-reviewer`);
+}
+
+// coordinators: the GitHub logins trusted to apply agent-ready, cell:* and
+// worker:* (decision X-D1 on #242). A package carrying one of those labels
+// from any other account is held (src/provenance.js). Absent or [] turns the
+// check off. Fleet's own login has to be in the list, because sync, assign and
+// promote write those labels as it; the cycle checks that (it needs gh).
+// GitHub logins are case-insensitive, so every comparison goes through
+// loginKey (lower-cased); the list keeps the case it was written in.
+const loginKey = l => String(l).toLowerCase();
+function validateCoordinators(list) {
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) fail(`coordinators [${JSON.stringify(list)}] must be an array of GitHub logins`);
+  const seen = new Set();
+  list.forEach((l, i) => {
+    if (typeof l !== 'string' || !l.trim()) fail(`coordinators[${i}] [${JSON.stringify(l)}] must be a non-empty GitHub login`);
+    if (seen.has(loginKey(l))) fail(`coordinators[${i}] [${l}] is listed twice (logins are case-insensitive); name each login once`);
+    seen.add(loginKey(l));
+  });
+  return [...list];
+}
+
+// The cycle reads the login gh runs as, once, and calls this with it.
+function requireFleetCoordinator(c, login) {
+  if (!c.coordinators.length || c.coordinators.some(l => loginKey(l) === loginKey(login))) return;
+  fail(`coordinators (${c.coordinators.join(', ')}) does not include ${login}, the account fleet's gh runs as; sync, assign and promote write labels as it, so every package would be held. Add ${login} to coordinators`);
+}
+
 function validate(raw, baseDir) {
   const c = { ...DEFAULTS, ...raw, models: { ...DEFAULTS.models, ...(raw.models || {}) } };
 
   if (typeof c.repo !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(c.repo)) fail('repo must be "owner/name"');
   if (!Number.isInteger(c.epic) || c.epic <= 0) fail('epic must be a positive issue number');
 
+  if (c.protectedBranches === undefined) c.protectedBranches = [];
+  if (!Array.isArray(c.protectedBranches) || !c.protectedBranches.every(validBranchName)) fail(`protectedBranches [${c.protectedBranches}] must be an array of branch names`);
+
   if (!Array.isArray(c.targets) || c.targets.length === 0) fail('targets must list at least one {repo, localPath, defaultBranch}');
   c.targets = c.targets.map((t, i) => {
     if (!t || typeof t.repo !== 'string') fail(`targets[${i}].repo is required`);
     if (typeof t.localPath !== 'string') fail(`targets[${i}].localPath is required`);
-    return {
+    // ci: where this target's changes are verified. "github-actions" (the default) makes launch
+    // require an enabled workflow and a recent run on defaultBranch. "external" is for a target
+    // whose verification runs outside GitHub Actions (another CI, a lab, a device farm); launch
+    // then skips that check, and verifiedBy has to say what verifies the work instead, because
+    // the worker is told it and the dry run reports it. It is never silent.
+    const ci = t.ci === undefined ? { gate: 'github-actions' } : t.ci;
+    if (!ci || typeof ci !== 'object' || !CI_GATES.has(ci.gate)) fail(`targets[${i}].ci.gate must be one of ${[...CI_GATES].join(', ')}`);
+    if (ci.gate === 'external' && (typeof ci.verifiedBy !== 'string' || !ci.verifiedBy.trim())) {
+      fail(`targets[${i}].ci.verifiedBy is required when ci.gate is external: name what verifies this target's changes`);
+    }
+    const target = {
       repo: t.repo.includes('/') ? t.repo : `${c.repo.split('/')[0]}/${t.repo}`,
       localPath: path.resolve(baseDir, t.localPath),
       defaultBranch: t.defaultBranch || 'main',
+      ci: ci.gate === 'external' ? { gate: 'external', verifiedBy: ci.verifiedBy.trim() } : { gate: 'github-actions' },
     };
+    if (t.verify !== undefined) target.verify = validateVerify(t.verify, ci, i);
+    target.standards = validateStandardsField(t.standards, i);
+    validateIntegration(c, t, target, i);
+    return target;
   });
 
   if (!c.workers || typeof c.workers !== 'object' || Object.keys(c.workers).length === 0) fail('workers must map at least one id to {mode}');
@@ -98,6 +261,10 @@ function validate(raw, baseDir) {
   if (typeof c.maxBudgetUsd !== 'number' || c.maxBudgetUsd <= 0) fail('maxBudgetUsd must be a positive number');
   if (!PERMISSION_MODES.has(c.permissionMode)) fail(`permissionMode [${c.permissionMode}] is not a Claude Code permission mode`);
   if (c.permissionPrompts !== 'none' && c.permissionPrompts !== 'host') fail('permissionPrompts must be "none" or "host"');
+  if (typeof c.isolateWorkers !== 'boolean') fail(`isolateWorkers [${c.isolateWorkers}] must be true or false`);
+  if (typeof c.readyForReview !== 'boolean') fail(`readyForReview [${c.readyForReview}] must be true or false`);
+  c.reviewers = validateReviewers(raw.reviewers);
+  c.coordinators = validateCoordinators(raw.coordinators);
 
   const first = c.targets[0];
   const repoName = first.repo.split('/')[1];
@@ -149,4 +316,4 @@ function approvalGate(c, pr) {
   return { blocked: true, mechanism: c.approvalEnforcement, reason: `PR #${pr.number} has no human approval` };
 }
 
-module.exports = { loadConfig, validate, defaultPluginRoot, approvalGate, approvalPayload, DEFAULTS, MODES };
+module.exports = { loadConfig, validate, requireReviewers, requireFleetCoordinator, loginKey, defaultPluginRoot, approvalGate, approvalPayload, isProtected, DEFAULTS, MODES };

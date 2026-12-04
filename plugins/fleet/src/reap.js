@@ -19,6 +19,14 @@ const scope = require('./scope');
 
 const KINDS = new Set(['tracked-task', 'human-decision', 'external', 'foreign-lease', 'not-before']);
 
+// Any process left in the group session.pid leads (spawnDetached makes every
+// worker's wrapper a group leader). The group only, never the pid alone: once
+// the leader is gone its pid may belong to a process fleet does not own.
+function groupAlive(pid) {
+  if (!pid) return false;
+  try { process.kill(-pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
 function readExit(exitPath) {
   try { const t = fs.readFileSync(exitPath, 'utf8').trim(); return t === '' ? null : Number(t); } catch { return null; }
 }
@@ -55,9 +63,27 @@ function prFor(session, pulls) {
 }
 
 // classify(session, facts) -> { outcome, detail, next }
-//   outcome: pr | parked | escalate | relaunch
+//   outcome: pr | parked | stopped | escalate | relaunch | vanished
 //   next:    'escalate' | 'relaunch' | null
-// Pure: facts = { exitCode, blocker, pr, logEmpty }
+// Pure: facts = { exitCode, blocker, pr, logEmpty, livedMs, lastWriteMs, logBytes }
+//   livedMs:     launch to now, the most the process can have lived
+//   lastWriteMs: launch to its last log write, the least it lived (0 if none)
+//   logBytes:    what this run wrote to the log
+//
+// vanished: the record reached `running`, so a process was spawned, and the
+// launcher's wrapper writes the exit file on every exit it lives through
+// (src/exec.js spawnDetached). No exit file means the wrapper was killed too:
+// a supervisor killing its control group, a reboot. A timeout kill also takes
+// the wrapper (signal() targets the process group), so a session reap killed
+// on timeout is classified by the timeout row, not here.
+//
+// stopped: a coordinator ran `fleet stop` (src/stop.js), which records
+// stopRequested before it signals. The kill is not the worker's failure, so it
+// is a relaunch, not an escalation; and it comes before the vanished, timeout
+// and exit rows, because the group kill takes the wrapper and leaves no exit
+// file. The stop removed agent-ready, so the cycle holds the relaunch until a
+// coordinator puts the label back. A PR or a BLOCKER.md the worker left first
+// still wins.
 function classify(session, facts) {
   if (facts.pr) {
     const draft = facts.pr.isDraft ? ' (draft)' : '';
@@ -70,6 +96,20 @@ function classify(session, facts) {
     }
     return { outcome: 'escalate', detail: `BLOCKER.md without a recognized Kind (${facts.blocker.kind || 'none'})`, next: 'escalate', reason: 'blocker:none' };
   }
+  if (session.stopRequested) {
+    const s = session.stopRequested;
+    return { outcome: 'stopped', detail: `stopped by the coordinator at ${s.at}: ${s.reason}`, next: 'relaunch', reason: 'stopped' };
+  }
+  if (session.status === 'running' && session.pid && !session.killedAt && facts.exitCode === null) {
+    const livedSeconds = Math.max(0, Math.round((facts.livedMs || 0) / 1000));
+    const livedMinSeconds = Math.min(livedSeconds, Math.max(0, Math.round((facts.lastWriteMs || 0) / 1000)));
+    const logBytes = facts.logBytes || 0;
+    return {
+      outcome: 'vanished', next: 'relaunch', reason: 'worker-vanished',
+      detail: `pid ${session.pid} gone with no exit file; lived ${livedMinSeconds}s to ${livedSeconds}s (last log write to reap); log ${logBytes} bytes`,
+      vanished: { pid: session.pid, livedSeconds, livedMinSeconds, logBytes },
+    };
+  }
   if (session.status === 'launching' || (facts.logEmpty && facts.exitCode === null)) {
     return { outcome: 'relaunch', detail: 'process never ran (crash before or at spawn)', next: 'relaunch', reason: 'crash-before-run' };
   }
@@ -79,8 +119,10 @@ function classify(session, facts) {
 }
 
 // reap(cfg, state, pulls, now) -> { live, reaped[], requests[] }
-// Mutates session records in state (status, outcome, termSentAt). Does not
-// save; the cycle saves once at the end.
+// Mutates session records in state (status, outcome, termSentAt) and
+// state.vanished (package id -> [{ at, attempt, logPath, logSize }], one per
+// vanishing inside sessionTimeoutMinutes). Does not save; the
+// cycle saves once at the end.
 function reap(cfg, state, pulls, now = Date.now(), blockerOnBranch = null) {
   const live = [];
   const reaped = [];
@@ -93,6 +135,17 @@ function reap(cfg, state, pulls, now = Date.now(), blockerOnBranch = null) {
     // untrusted, push rejected) is asked for again, so a package is never
     // stranded behind a one-time failure.
     if (session.status === 'retry' && session.retry) {
+      // A package whose PR merged while it was held is closed. An open PR
+      // does not end the retry: a review or verify failure re-dispatches
+      // onto its own open PR.
+      const pr = prFor(session, pulls);
+      if (pr && String(pr.state).toUpperCase() === 'MERGED') {
+        const c = classify(session, { pr });
+        session.status = 'closed'; session.outcome = c.outcome; session.endedAt = new Date(now).toISOString();
+        delete session.retry;
+        reaped.push({ issue: session.issue, id: session.id, attempt: session.attempt, tier: session.tier, ...c });
+        continue;
+      }
       requests.push({ session, next: session.retry.next, reason: session.retry.reason, retry: true });
       continue;
     }
@@ -119,7 +172,10 @@ function reap(cfg, state, pulls, now = Date.now(), blockerOnBranch = null) {
     }
     if (!['launching', 'running'].includes(session.status)) continue;
 
-    const alive = session.pid && isAlive(session.pid) && (!session.procStart || processStart(session.pid) === session.procStart);
+    const leaderAlive = session.pid && isAlive(session.pid) && (!session.procStart || processStart(session.pid) === session.procStart);
+    // A stop's SIGTERM takes the wrapper first; a worker left in its group
+    // until the SIGKILL is still live, and still holds its WIP slot.
+    const alive = leaderAlive || (session.stopRequested && groupAlive(session.pid));
     if (alive) {
       const age = now - Date.parse(session.startedAt);
       if (age > timeoutMs) {
@@ -130,13 +186,38 @@ function reap(cfg, state, pulls, now = Date.now(), blockerOnBranch = null) {
       continue;
     }
 
+    const log = fs.existsSync(session.logPath) ? fs.statSync(session.logPath) : null;
+    const logSize = log ? log.size : 0;
+    const started = Date.parse(session.startedAt);
+    // A same-attempt relaunch appends to the same log, so this run's bytes are
+    // the size now less the size when this attempt last vanished.
+    const prior = ((state.vanished || {})[session.id] || []).filter(v => v.attempt === session.attempt && v.logPath === session.logPath).pop();
+    const runBytes = Math.max(0, logSize - (prior ? prior.logSize : 0));
     const facts = {
       exitCode: readExit(session.exitPath),
       blocker: blockerFor(session),
       pr: prFor(session, pulls),
-      logEmpty: !fs.existsSync(session.logPath) || fs.statSync(session.logPath).size === 0,
+      logEmpty: logSize === 0,
+      livedMs: now - started,
+      lastWriteMs: runBytes > 0 ? log.mtimeMs - started : 0,
+      logBytes: runBytes,
     };
     const c = classify(session, facts);
+    // Two vanishings of one package inside sessionTimeoutMinutes hold it: a
+    // worker that keeps being killed from outside will not be saved by a third
+    // launch. The history is keyed by package id because a relaunch replaces
+    // the session record.
+    if (c.outcome === 'vanished') {
+      state.vanished = state.vanished || {};
+      const recent = (state.vanished[session.id] || []).filter(v => now - Date.parse(v.at) <= timeoutMs);
+      recent.push({ at: new Date(now).toISOString(), attempt: session.attempt, logPath: session.logPath, logSize });
+      state.vanished[session.id] = recent;
+      if (recent.length >= 2) {
+        c.next = null;
+        c.reason = 'worker-vanished-repeat';
+        c.detail += `; vanished ${recent.length} times within ${cfg.sessionTimeoutMinutes} min, holding`;
+      }
+    }
     session.status = c.outcome === 'parked' ? 'parked' : 'closed';
     session.outcome = c.outcome;
     session.exitCode = facts.exitCode;
@@ -147,4 +228,4 @@ function reap(cfg, state, pulls, now = Date.now(), blockerOnBranch = null) {
   return { live, reaped, requests };
 }
 
-module.exports = { reap, classify, blockerFor, prFor, readExit, KINDS };
+module.exports = { reap, classify, blockerFor, prFor, readExit, groupAlive, KINDS };

@@ -1,0 +1,37 @@
+{
+  "feature": "x1-1-progress-check",
+  "project": "nodots-orchestrator",
+  "branch": "feat/x1-1-progress-check",
+  "allowedPaths": [
+    "plugins/fleet/src/progress.js",
+    "plugins/fleet/src/cycle.js",
+    "plugins/fleet/tests/progress.test.sh"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/review.js",
+    "plugins/fleet/src/config.js",
+    "plugins/fleet/src/tracker.js",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/tests/stubs/**",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**"
+  ],
+  "dependsOn": [
+    "test/xv0-provenance-gate"
+  ],
+  "estimatedScope": "one new decision module, one hook point in the re-dispatch loop, one test file",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+review",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}

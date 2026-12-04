@@ -7,19 +7,31 @@
 # label is a hint that the next sync overwrites.
 #
 # Precedence, first match wins:
-#   1. PR merged                              -> cell:merged
-#   2. PR open with a current VERIFIED stamp   -> cell:awaiting-review
-#   3. BLOCKER.md present on the branch        -> cell:blocked
-#   4. branch exists, no PR                    -> cell:active
-#   5. none of the above                       -> unchanged
+#   1. PR merged, into any base               -> cell:merged
+#      the reason ends " (into <base>)" when the base is not the repo's
+#      default branch, such as an epic's integration branch
+#   2. PR open with a current VERIFIED stamp, and the review policy met
+#                                              -> cell:awaiting-review
+#      ... and the review policy not met       -> cell:awaiting-reviewer
+#   3. PR open, title [VERIFY]:, no current stamp -> cell:awaiting-lab
+#   4. BLOCKER.md present on the branch        -> cell:blocked
+#   5. branch exists, no PR                    -> cell:active
+#   6. none of the above                       -> unchanged
 #
 # "Current" means the stamp's sha is the PR's head sha. A push after the stamp
 # voids it: the evidence was produced by a tree that is no longer the one under
-# review. See references/working-agreements.md §Evidence stamps.
+# review. The same holds for a REVIEWED stamp. See
+# references/working-agreements.md §Evidence is stamped to a sha.
+#
+# The review policy is the `review` key of the target repo's
+# .claude/standards.json on its default branch (references/standards.md). It
+# is read only for a repo with a verified open PR. A repo without the key, or
+# without the file, has no policy and rule 2 is awaiting-review as before. A
+# policy with a defect, or a manifest that cannot be read, fails the run.
 #
 # Usage:
-#   sync-cells.sh --repo <owner/repo> [--target <owner/repo>]... [--apply]
-#   sync-cells.sh --state <file.json> [--apply]
+#   sync-cells.sh --repo <owner/repo> [--target <owner/repo>]... [--epic <n>] [--apply]
+#   sync-cells.sh --state <file.json> [--epic <n>] [--apply]
 #
 #   --repo    the host repo holding the issue graph
 #   --target  a repo holding branches and PRs. Repeatable: pass one per target
@@ -30,12 +42,23 @@
 #   --state   read collected state from a file instead of calling gh; the gh
 #             collector writes exactly this shape, so the derivation runs over
 #             a fixture and over a live repo through one code path
+#   --epic    derive only the packages of epic #<n>: those whose header line
+#             says **Part of** #<n>. The per-package BLOCKER.md and PR-comment
+#             calls are made for those packages only, so a host repo with a
+#             long history of other programs syncs in seconds, and a package of
+#             another program that names an uncollected repo does not fail the
+#             run. Each collected package records its epic as `partOf`.
 #   --apply   write the labels. Without it, nothing is written.
 #   --emit-state <file>
 #             after collecting (or reading --state), write the state JSON the
 #             derivation ran over to <file>. A runtime that drives this script
 #             reads its decisions from that file rather than parsing the rows,
-#             so there is one derivation and one shape.
+#             so there is one derivation and one shape. The collector records
+#             each policy it read under reviewPolicies, keyed by repo, and
+#             each default branch it read under defaultBranches.
+#
+# Exit 78 when a target's review policy has a defect, naming the repo and the
+# defect.
 #
 # Dependencies: bash, node (builtins only), and gh — gh only when --state is
 # absent.
@@ -45,6 +68,7 @@ APPLY=0
 STATE=""
 REPO=""
 EMIT=""
+EPIC=""
 TARGETS=()
 
 while [ $# -gt 0 ]; do
@@ -54,7 +78,8 @@ while [ $# -gt 0 ]; do
     --repo) REPO="${2:-}"; shift 2 ;;
     --target) TARGETS+=("${2:-}"); shift 2 ;;
     --emit-state) EMIT="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,37p' "$0"; exit 0 ;;
+    --epic) EPIC="${2:-}"; shift 2 ;;
+    -h|--help) sed -n '2,64p' "$0"; exit 0 ;;
     *) printf 'sync-cells: unknown argument: %s\n' "$1" >&2; exit 64 ;;
   esac
 done
@@ -63,30 +88,76 @@ if [ -z "$STATE" ] && [ -z "$REPO" ]; then
   printf 'sync-cells: one of --state or --repo is required.\n' >&2
   exit 64
 fi
+if [ -n "$EPIC" ] && ! [[ "$EPIC" =~ ^[0-9]+$ ]]; then
+  printf 'sync-cells: --epic needs an issue number, got: %s\n' "$EPIC" >&2
+  exit 64
+fi
 [ ${#TARGETS[@]} -gt 0 ] || TARGETS=("$REPO")
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
+
+# The stamp rules and the review-policy rules live beside this script; the node
+# steps run from the temp directory, so the paths are passed in.
+HERE="$(cd "$(dirname "$0")" && pwd -P)"
+export SYNC_CELLS_STAMP_MODULE="$HERE/stamp.js"
+export SYNC_CELLS_STANDARDS_MODULE="$HERE/check-standards.js"
 
 # --- the derivation: one code path for fixtures and for live state ----------
 cat > "$TMP/derive.js" <<'JS'
 'use strict';
 const fs = require('fs');
 
-// The stamp pattern and the current-stamp rule live in stamp.js, beside this
-// script. This file runs from a temp directory, so the path is passed in.
-const { currentStamp } = require(process.env.SYNC_CELLS_STAMP_MODULE);
+const { currentStamp, currentReviews, reviewMet } = require(process.env.SYNC_CELLS_STAMP_MODULE);
 
-function derive(issue) {
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// The reviews found at the head and, when the policy is not met, what is short.
+function reviewReason(policy, reviews) {
+  const found = reviews.length ? reviews.map(r => r.reviewer).join(', ') : 'none';
+  const short = policy.passes - reviews.length;
+  return `REVIEWED ${found}; needs ${count(policy.passes, 'review', 'reviews')}` +
+         (short > 0 ? `, missing ${count(short, 'review', 'reviews')}` : '');
+}
+
+// A merge into an integration branch is a merge: the package is done at the
+// first level, and a person merges the branch into the default branch later.
+// The reason names the base when it is not the default branch, so the report
+// shows where the package landed. The comparison needs the repo's default
+// branch, and a state without it fails rather than guessing.
+function mergedReason(issue, pr, defaults) {
+  const plain = `PR #${pr.number} merged`;
+  if (!pr.base) return plain;
+  const dflt = defaults[issue.repo];
+  if (!dflt) {
+    throw new Error(`#${issue.number}: PR #${pr.number} merged into ${pr.base}, but the default branch ` +
+                    `of ${issue.repo || '(no repo)'} is not recorded under defaultBranches`);
+  }
+  return pr.base === dflt ? plain : `${plain} (into ${pr.base})`;
+}
+
+function derive(issue, policies, defaults) {
   const pr = issue.pr || null;
   if (pr && String(pr.state).toUpperCase() === 'MERGED') {
-    return ['cell:merged', `PR #${pr.number} merged`];
+    return ['cell:merged', mergedReason(issue, pr, defaults)];
   }
   if (pr && String(pr.state).toUpperCase() === 'OPEN') {
     const stamp = currentStamp(pr);
     if (stamp) {
-      return ['cell:awaiting-review',
-              `PR #${pr.number} open, VERIFIED ${stamp.suite} @ ${stamp.sha.slice(0, 7)}`];
+      const verified = `PR #${pr.number} open, VERIFIED ${stamp.suite} @ ${stamp.sha.slice(0, 7)}`;
+      const policy = policies[issue.repo] || null;
+      if (!policy) return ['cell:awaiting-review', verified];
+      // A verified PR short of its repo's review policy waits on reviewers,
+      // not on the person who merges. Reviewer names are free text, so the
+      // reason is kept to one line for the tab-separated row.
+      const reviews = currentReviews(pr);
+      const why = `${verified}, ${reviewReason(policy, reviews)}`.replace(/\s+/g, ' ');
+      return [reviewMet(policy, reviews) ? 'cell:awaiting-review' : 'cell:awaiting-reviewer', why];
+    }
+    // A [VERIFY]: PR is the verifier's queue. Without a current stamp it is
+    // waiting on the lab, not on a worker, so it must not read as active.
+    if (/^\[VERIFY\]:/.test(String(pr.title || ''))) {
+      return ['cell:awaiting-lab', `PR #${pr.number} open, [VERIFY] awaiting the lab`];
     }
   }
   if (issue.blockerOnBranch) {
@@ -99,10 +170,14 @@ function derive(issue) {
 }
 
 const state = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const policies = state.reviewPolicies || {};
+const defaults = state.defaultBranches || {};
 const rows = [];
 for (const issue of state.issues || []) {
   const from = issue.label || '';
-  const [to, why] = derive(issue);
+  let to, why;
+  try { [to, why] = derive(issue, policies, defaults); }
+  catch (e) { process.stderr.write(`sync-cells: ${e.message}\n`); process.exit(70); }
   const target = to || from;
   rows.push([issue.number, from, target, target === from ? 'keep' : 'change', why].join('\t'));
 }
@@ -135,7 +210,7 @@ collect_state() {
   printf '[]' > "$TMP/branches.json"
   for t in "${TARGETS[@]}"; do
     "$GH" pr list --repo "$t" --state all --limit "$PAGE_LIMIT" \
-       --json number,title,body,state,headRefName,headRefOid > "$TMP/prs.one.json" || exit 70
+       --json number,title,body,state,baseRefName,headRefName,headRefOid > "$TMP/prs.one.json" || exit 70
     n=$(node -e 'const a=require(process.argv[1]);process.stdout.write(String(a.length))' "$TMP/prs.one.json")
     if [ "$n" -ge "$PAGE_LIMIT" ]; then
       printf 'sync-cells: the pr query for %s returned %s rows, filling the page limit of %s.\n' \
@@ -178,7 +253,7 @@ JS
   # One pass in node: match PRs to issues by the issue reference in the PR, and
   # branches to issues by the package id, which the numbering rules require to
   # appear in the issue title, the branch name and the PR title alike.
-  node - "$TMP" "$REPO" "${TARGETS[@]}" <<'JS' > "$TMP/state.json" || exit 70
+  SYNC_CELLS_EPIC="$EPIC" node - "$TMP" "$REPO" "${TARGETS[@]}" <<'JS' > "$TMP/state.json" || exit 70
 'use strict';
 const fs = require('fs'), path = require('path');
 const [dir, repo, ...targets] = process.argv.slice(2);
@@ -210,8 +285,8 @@ const refsIssue = (pr, n) =>
 
 // Each package names its target repo on its header line:
 //   **Part of** #1 · **Phase 1 · name** · **Repo:** `owner/repo`
-// A bare name is qualified with the host's owner, so `backgammon-core` and
-// `nodots/backgammon-core` mean the same thing.
+// A bare name is qualified with the host's owner, so `acme-core` and
+// `acme/acme-core` mean the same thing.
 const owner = String(repo).split('/')[0];
 const qualify = r => (r.includes('/') ? r : `${owner}/${r}`);
 const declaredRepo = body => {
@@ -219,11 +294,22 @@ const declaredRepo = body => {
   return m ? qualify(m[1]) : null;
 };
 
+// The epic a package belongs to, from the same header line: **Part of** #<n>.
+const partOf = body => {
+  const m = /\*\*Part of\*\*\s*#(\d+)(?!\d)/.exec(String(body || ''));
+  return m ? Number(m[1]) : null;
+};
+const epic = process.env.SYNC_CELLS_EPIC ? Number(process.env.SYNC_CELLS_EPIC) : null;
+
 const out = { repo, targets, issues: [] };
 const uncovered = [];
 for (const issue of issues) {
   const label = (issue.labels || []).map(l => l.name).find(n => /^cell:/.test(n));
   if (!label) continue;                       // not a package
+  const parent = partOf(issue.body);
+  // Filter before anything else, so another program's package costs no
+  // per-package call and its repo need not be collected.
+  if (epic !== null && parent !== epic) continue;
   const id = packageId(issue.title);
   const declared = declaredRepo(issue.body);
 
@@ -241,7 +327,7 @@ for (const issue of issues) {
   const brPool = branches.filter(inScope);
 
   const pr = prPool.find(p => refsIssue(p, issue.number))
-          || (id && prPool.find(p => String(p.title).includes(id)))
+          || (id && prPool.find(p => idMatcher(id).test(String(p.title))))
           || null;
   const brMatch = pr ? null : (id ? brPool.find(b => idMatcher(id).test(b.name)) : null);
   const branch = pr ? pr.headRefName : (brMatch ? brMatch.name : null);
@@ -250,11 +336,13 @@ for (const issue of issues) {
     number: issue.number,
     title: issue.title,
     label,
+    partOf: parent,
     repo: declared || (pr && pr.repo) || (brMatch && brMatch.repo) || targets[0],
     branch,
     branchExists: Boolean(branch && (brMatch || pr)),
     blockerOnBranch: false,                   // filled in by the shell below
-    pr: pr ? { number: pr.number, state: pr.state, headSha: pr.headRefOid, comments: [] } : null,
+    pr: pr ? { number: pr.number, title: pr.title, state: pr.state, base: pr.baseRefName,
+               headSha: pr.headRefOid, comments: [] } : null,
   });
 }
 if (uncovered.length) {
@@ -316,11 +404,125 @@ for (const line of fs.readFileSync(process.argv[3], 'utf8').split('\n')) {
 process.stdout.write(JSON.stringify(state, null, 2));
 JS
   mv "$TMP/state.final.json" "$TMP/state.json"
+
+  # The review policy decides rule 2 only, so read it only for a repo with an
+  # open PR carrying a current VERIFIED stamp. No ref: the default branch is
+  # the repo's policy; a PR branch could rewrite its own.
+  node - "$TMP/state.json" <<'JS' > "$TMP/policy-repos.txt" || exit 70
+'use strict';
+const fs = require('fs');
+const { currentStamp } = require(process.env.SYNC_CELLS_STAMP_MODULE);
+const s = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const repos = new Set(s.issues
+  .filter(i => i.pr && String(i.pr.state).toUpperCase() === 'OPEN' && currentStamp(i.pr))
+  .map(i => i.repo));
+process.stdout.write([...repos].map(r => `${r}\n`).join(''));
+JS
+  : > "$TMP/policies.tsv"
+  local k=0 prepo
+  while IFS= read -r prepo; do
+    [ -n "$prepo" ] || continue
+    k=$((k + 1))
+    if "$GH" api "repos/$prepo/contents/.claude/standards.json" -H 'Accept: application/vnd.github.raw+json' \
+         > "$TMP/manifest.$k" 2> "$TMP/manifest.$k.err"; then
+      printf '%s\t%s\n' "$prepo" "$TMP/manifest.$k" >> "$TMP/policies.tsv"
+    elif grep -q 'HTTP 404' "$TMP/manifest.$k.err"; then
+      printf '%s\t\n' "$prepo" >> "$TMP/policies.tsv"   # no manifest, no policy
+    else
+      printf 'sync-cells: could not read .claude/standards.json from %s: %s\n' \
+        "$prepo" "$(tr '\n' ' ' < "$TMP/manifest.$k.err")" >&2
+      exit 70
+    fi
+  done < "$TMP/policy-repos.txt"
+
+  node - "$TMP/state.json" "$TMP/policies.tsv" <<'JS' > "$TMP/state.policy.json"
+'use strict';
+const fs = require('fs');
+const { validateReview } = require(process.env.SYNC_CELLS_STANDARDS_MODULE);
+const state = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const policies = {};
+const defects = [];
+for (const line of fs.readFileSync(process.argv[3], 'utf8').split('\n')) {
+  if (!line) continue;
+  const [repo, file] = line.split('\t');
+  if (!file) { policies[repo] = null; continue; }
+  const at = `${repo}: .claude/standards.json`;
+  let m;
+  try { m = JSON.parse(fs.readFileSync(file, 'utf8')); }
+  catch (e) { defects.push(`${at}: not valid JSON: ${e.message}`); continue; }
+  if (m === null || typeof m !== 'object' || Array.isArray(m)) { defects.push(`${at}: manifest: must be a JSON object`); continue; }
+  const review = Object.prototype.hasOwnProperty.call(m, 'review') ? m.review : null;
+  const found = validateReview(review);
+  if (found.length) { defects.push(...found.map(d => `${at}: ${d}`)); continue; }
+  policies[repo] = review === null ? null : { passes: review.passes };
+}
+if (defects.length) {
+  process.stderr.write(defects.map(d => `sync-cells: ${d}\n`).join('') +
+    '  The review policy decides which verified PRs wait on reviewers, so\n' +
+    '  nothing was derived. Fix the manifest on the default branch.\n');
+  process.exit(78);
+}
+state.reviewPolicies = policies;
+process.stdout.write(JSON.stringify(state, null, 2));
+JS
+  local rc=$?
+  [ "$rc" -eq 0 ] || exit "$rc"
+  mv "$TMP/state.policy.json" "$TMP/state.json"
+
+  # The default branch decides only the merged reason's (into <base>) suffix,
+  # so read it only for a repo with a merged PR that names its base.
+  node -e '
+    const s = require(process.argv[1]);
+    const repos = new Set(s.issues
+      .filter(i => i.pr && String(i.pr.state).toUpperCase() === "MERGED" && i.pr.base)
+      .map(i => i.repo));
+    process.stdout.write([...repos].map(r => `${r}\n`).join(""));
+  ' "$TMP/state.json" > "$TMP/default-repos.txt" || exit 70
+  : > "$TMP/defaults.tsv"
+  local drepo dflt
+  while IFS= read -r drepo; do
+    [ -n "$drepo" ] || continue
+    if ! dflt=$("$GH" api "repos/$drepo" --jq .default_branch 2> "$TMP/default.err"); then
+      printf 'sync-cells: could not read the default branch of %s: %s\n' \
+        "$drepo" "$(tr '\n' ' ' < "$TMP/default.err")" >&2
+      exit 70
+    fi
+    if ! [[ "$dflt" =~ ^[^[:space:]]+$ ]]; then
+      printf 'sync-cells: the default branch of %s read as [%s], not a branch name.\n' "$drepo" "$dflt" >&2
+      exit 70
+    fi
+    printf '%s\t%s\n' "$drepo" "$dflt" >> "$TMP/defaults.tsv"
+  done < "$TMP/default-repos.txt"
+
+  node -e '
+    const fs = require("fs");
+    const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    s.defaultBranches = {};
+    for (const line of fs.readFileSync(process.argv[2], "utf8").split("\n")) {
+      if (!line) continue;
+      const [repo, branch] = line.split("\t");
+      s.defaultBranches[repo] = branch;
+    }
+    process.stdout.write(JSON.stringify(s, null, 2));
+  ' "$TMP/state.json" "$TMP/defaults.tsv" > "$TMP/state.defaults.json" || exit 70
+  mv "$TMP/state.defaults.json" "$TMP/state.json"
   STATE="$TMP/state.json"
 }
 
 [ -n "$STATE" ] || collect_state
 [ -f "$STATE" ] || { printf 'sync-cells: no such state file: %s\n' "$STATE" >&2; exit 66; }
+
+# The same filter over a state file, so --state and the collector agree on what
+# --epic means and --emit-state holds only the epic's packages.
+if [ -n "$EPIC" ]; then
+  node -e '
+    const fs = require("fs");
+    const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    s.issues = (s.issues || []).filter(i => i.partOf === Number(process.argv[2]));
+    process.stdout.write(JSON.stringify(s, null, 2));
+  ' "$STATE" "$EPIC" > "$TMP/state.epic.json" || exit 70
+  STATE="$TMP/state.epic.json"
+fi
 
 if [ -n "$EMIT" ]; then
   # Write to a sibling and rename, so a reader never sees a half-written file.
@@ -328,8 +530,7 @@ if [ -n "$EMIT" ]; then
     || { printf 'sync-cells: could not write --emit-state %s\n' "$EMIT" >&2; exit 70; }
 fi
 
-SYNC_CELLS_STAMP_MODULE="$(cd "$(dirname "$0")" && pwd -P)/stamp.js" \
-  node "$TMP/derive.js" "$STATE" > "$TMP/rows.tsv" || exit 70
+node "$TMP/derive.js" "$STATE" > "$TMP/rows.tsv" || exit 70
 
 changes=0
 while IFS=$'\t' read -r number from to action why; do

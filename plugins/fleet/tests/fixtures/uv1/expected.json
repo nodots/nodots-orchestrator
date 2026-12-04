@@ -1,0 +1,65 @@
+{
+  "description": "UV1 gate: what each of the six views must show for the ui fixture fleet (tests/fixtures/ui/), written out by hand from the fixture files rather than derived at test time, so the gate checks the views against a fixed answer.",
+  "board": {
+    "Queued": ["P1.4", "P1.5", "P1.6", "P1.7", "P1.9", "P1.10", "P1.11"],
+    "Active": ["P1.2", "P1.8", "P1.12"],
+    "Awaiting review": ["P1.3"],
+    "Merged": ["P1.1"]
+  },
+  "notOnBoard": ["Q9.1"],
+  "edges": [
+    { "from": "P1.1", "to": "P1.2" },
+    { "from": "P1.1", "to": "P1.3" },
+    { "from": "P1.1", "to": "P1.4" },
+    { "from": "P1.2", "to": "P1.5" },
+    { "from": "P1.1", "to": "P1.6" },
+    { "from": "P1.3", "to": "P1.7" },
+    { "from": "P1.5", "to": "P1.7" },
+    { "from": "P1.7", "to": "P1.8" },
+    { "from": "P1.1", "to": "P1.10" },
+    { "from": "P1.1", "to": "P1.11" },
+    { "from": "P1.1", "to": "P1.12" }
+  ],
+  "workers": [
+    { "id": "a", "package": "P1.2 #12 · P1.2 API layer" },
+    { "id": "b", "package": "P1.3 #13 · P1.3 Web client" },
+    { "id": "jack", "package": "P1.6 #16 · P1.6 Partner sync" }
+  ],
+  "logTail": {
+    "worker": "a",
+    "lines": [
+      "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"00000000-0000-4000-8000-000000000012\"}",
+      "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Reading SCOPE.json for feat/p1-2.\"}]}}",
+      "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Writing the failing test for the API layer.\"}]}}"
+    ]
+  },
+  "alarms": {
+    "open": ["escalation-cap", "latched", "unlaunchable"],
+    "resolved": ["pulls-failed", "wip-cap", "worker-vanished"]
+  },
+  "cycles": [
+    "20261128T080000Z-0005",
+    "20261127T080000Z-0004",
+    "20261126T080000Z-0003",
+    "20261125T080000Z-0002",
+    "20261124T080000Z-0001"
+  ],
+  "config": {
+    "fields": {
+      "epic": "1",
+      "wipCap": "4",
+      "workers.a.mode": "local",
+      "workers.b.mode": "local",
+      "workers.jack.mode": "external"
+    },
+    "wipCapNote": "The fixture config sets no wipCap; 4 is the loader's default (src/config.js), shown with 'not in the file'."
+  },
+  "doctor": {
+    "verdict": "doctor failed (exit 1)",
+    "lines": [
+      ["ok", "gh (gh): gh version 2.0.0"],
+      ["warn", "coordinators: not set; fleet trusts agent-ready, cell:* and worker:* from any account"],
+      ["fail", "label cell:queued: run bootstrap-github-labels.sh"]
+    ]
+  }
+}

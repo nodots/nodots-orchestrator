@@ -3,14 +3,56 @@
 /*
  * The tracker is the bus. This is the only module that talks to gh, so what
  * the runtime reads and writes there is listable in one place:
- *   reads:  issue list (with bodies), issue view, PR list, issue comments
- *   writes: add/remove one label, post one comment
- * It never edits an issue body or a SCOPE.json, and never touches a session.
+ *   reads:  issue list (with bodies), issue view, PR list, the open PRs against
+ *           one base with their checks, comments and labels (the ready stage),
+ *           PR view, PR checks, issue comments, an issue's timeline (who
+ *           applied each label), the login gh runs as
+ *   writes: add/remove one label, post one comment, post one PR comment on a
+ *           target repo, edit one PR title (the verify stage's retitle), add or
+ *           remove one PR label (the ready stage's ready-for-review), merge
+ *           one PR at a given head (the merge stage)
+ * It never edits an issue body, a PR body or a SCOPE.json, and never touches a session.
  */
 
 const { run, runJson } = require('./exec');
 
 const PAGE_LIMIT = Number(process.env.FLEET_PAGE_LIMIT || 1000);
+
+// `gh api --paginate` without --jq or --slurp prints each page's JSON array in
+// turn, with nothing guaranteed between them: `[..][..]`. Split the text at
+// each top-level value's end (strings and their escapes skipped), parse each
+// page, and return the events of every page in order. Anything else, a page
+// that is not an array or text that is not JSON, throws.
+function timelineEvents(text) {
+  const events = [];
+  let depth = 0, start = -1, inStr = false, esc = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (depth === 0) {
+      if (/\s/.test(ch)) continue;
+      if (ch !== '[') throw new Error(`a page is not a JSON array at offset ${i}: ${text.slice(i, i + 80)}`);
+      start = i;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === '[' || ch === '{') depth += 1;
+    else if (ch === ']' || ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        let page;
+        try { page = JSON.parse(text.slice(start, i + 1)); } catch (e) { throw new Error(`a page is not JSON (${e.message}): ${text.slice(start, start + 80)}`); }
+        events.push(...page);
+      }
+    }
+  }
+  if (depth !== 0 || inStr) throw new Error(`the last page is cut off: ${text.slice(start, start + 80)}`);
+  return events;
+}
 
 class Tracker {
   constructor(bins) { this.gh = bins.gh; this.git = bins.git; }
@@ -37,6 +79,26 @@ class Tracker {
     return { ok: true, pulls: r.json };
   }
 
+  // The open PRs against <base>, with what the ready stage (ready.js) judges.
+  // gh's output is read from its stdout, never passed on as an argument.
+  listOpenPullsForReview(repo, base) {
+    const r = runJson(this.gh, ['pr', 'list', '--repo', repo, '--state', 'open', '--base', base, '--limit', String(PAGE_LIMIT),
+      '--json', 'number,title,headRefName,headRefOid,statusCheckRollup,comments,labels']);
+    if (r.json === null) return { ok: false, error: r.error || r.stderr.trim() || `gh exited ${r.status}`, pulls: [] };
+    if (r.json.length >= PAGE_LIMIT) return { ok: false, error: `PR list for ${repo}@${base} filled the page limit of ${PAGE_LIMIT}; raise FLEET_PAGE_LIMIT`, pulls: [] };
+    return { ok: true, pulls: r.json.map(p => ({ ...p, labels: (p.labels || []).map(l => (typeof l === 'string' ? l : l.name)) })) };
+  }
+
+  addPrLabel(repo, number, label) {
+    const r = run(this.gh, ['pr', 'edit', String(number), '--repo', repo, '--add-label', label]);
+    return r.status === 0 ? { ok: true } : { ok: false, error: r.error || r.stderr.trim() || `gh exited ${r.status}` };
+  }
+
+  removePrLabel(repo, number, label) {
+    const r = run(this.gh, ['pr', 'edit', String(number), '--repo', repo, '--remove-label', label]);
+    return r.status === 0 ? { ok: true } : { ok: false, error: r.error || r.stderr.trim() || `gh exited ${r.status}` };
+  }
+
   listComments(repo, number) {
     // --paginate emits one result per page; one JSON value per line survives that.
     const r = run(this.gh, ['api', `repos/${repo}/issues/${number}/comments`, '--paginate', '--jq', '.[] | {id, body, created_at} | @json']);
@@ -44,6 +106,31 @@ class Tracker {
     const all = [];
     for (const line of r.stdout.split('\n')) { if (!line.trim()) continue; try { all.push(JSON.parse(line)); } catch { /* skip */ } }
     return { ok: true, comments: all };
+  }
+
+  // For each label name, the login of its latest `labeled` event. The timeline
+  // is oldest first, so a later event overwrites an earlier one. A deleted
+  // account's events carry no actor: its login is null, which no coordinator
+  // list matches. The raw pages are read and the events selected here, not by
+  // a --jq filter, so the selection is the code the fixture tests run.
+  labelActors(repo, number) {
+    const r = run(this.gh, ['api', `repos/${repo}/issues/${number}/timeline`, '--paginate']);
+    if (r.status !== 0) return { ok: false, error: r.error || r.stderr.trim() || `gh exited ${r.status}` };
+    let events;
+    try { events = timelineEvents(r.stdout); } catch (e) { return { ok: false, error: `timeline of #${number}: ${e.message}` }; }
+    const actors = {};
+    for (const e of events) {
+      if (!e || e.event !== 'labeled' || !e.label || typeof e.label.name !== 'string') continue;
+      actors[e.label.name] = e.actor && typeof e.actor.login === 'string' ? e.actor.login : null;
+    }
+    return { ok: true, actors };
+  }
+
+  // The login gh runs as: the account fleet's own label writes come from.
+  login() {
+    const r = run(this.gh, ['api', 'user', '--jq', '.login']);
+    const login = r.status === 0 ? r.stdout.trim() : '';
+    return login ? { ok: true, login } : { ok: false, error: r.error || r.stderr.trim() || `gh exited ${r.status} with no login` };
   }
 
   addLabel(repo, number, label) {
@@ -59,6 +146,42 @@ class Tracker {
   comment(repo, number, body) {
     const r = run(this.gh, ['issue', 'comment', String(number), '--repo', repo, '--body-file', '-'], { input: body });
     return r.status === 0 ? { ok: true, url: r.stdout.trim() } : { ok: false, error: r.error || r.stderr.trim() };
+  }
+
+  // A comment on a pull request in the repo that holds it (a target, not the host).
+  prComment(repo, number, body) {
+    const r = run(this.gh, ['pr', 'comment', String(number), '--repo', repo, '--body-file', '-'], { input: body });
+    return r.status === 0 ? { ok: true, url: r.stdout.trim() } : { ok: false, error: r.error || r.stderr.trim() };
+  }
+
+  editPrTitle(repo, number, title) {
+    const r = run(this.gh, ['pr', 'edit', String(number), '--repo', repo, '--title', title]);
+    return r.status === 0 ? { ok: true } : { ok: false, error: r.error || r.stderr.trim() };
+  }
+
+  // One PR, fresh: the merge stage judges it at this head, not the list's.
+  viewPull(repo, number) {
+    const r = runJson(this.gh, ['pr', 'view', String(number), '--repo', repo, '--json', 'number,state,baseRefName,headRefOid,mergeable,mergeCommit']);
+    if (r.json === null) return { ok: false, error: r.error || r.stderr.trim() || `gh exited ${r.status}` };
+    return { ok: true, pull: r.json };
+  }
+
+  // The checks on a PR's head. gh exits 1 on a failed check and 8 on a pending
+  // one with the JSON still printed, so the JSON is read whatever the status;
+  // no JSON (no checks reported, or an error) is { ok:false }.
+  prChecks(repo, number) {
+    const r = run(this.gh, ['pr', 'checks', String(number), '--repo', repo, '--json', 'name,state,bucket']);
+    let json = null;
+    if (!r.error && [0, 1, 8].includes(r.status)) { try { json = JSON.parse(r.stdout); } catch { /* not JSON */ } }
+    if (!Array.isArray(json)) return { ok: false, error: r.stderr.trim() || r.error || `gh exited ${r.status}` };
+    return { ok: true, checks: json };
+  }
+
+  // A merge commit of <n>, only if its head is still <headSha>: a push after
+  // the merge condition was checked fails the merge instead of landing unchecked.
+  mergePr(repo, number, headSha) {
+    const r = run(this.gh, ['pr', 'merge', String(number), '--repo', repo, '--merge', '--match-head-commit', headSha]);
+    return r.status === 0 ? { ok: true } : { ok: false, error: r.stderr.trim() || r.error || `gh exited ${r.status}` };
   }
 
   // The CI state a worker would run under: enabled workflows, and the newest
@@ -93,4 +216,4 @@ class Tracker {
   }
 }
 
-module.exports = { Tracker };
+module.exports = { Tracker, timelineEvents };

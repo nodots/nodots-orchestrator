@@ -84,28 +84,48 @@ exceed about six checkboxes, or `allowedPaths` spans two subsystems, split it.
 **6. File them** — `references/adapter-github.md` or `references/adapter-jira.md`
 for the tracker mechanics: parentage, labels or statuses, and the create calls.
 
-**7. Install enforcement** in every target repo. Two hooks, both wired
+**7. Install enforcement** in every target repo. Three hooks, all wired
 automatically by the plugin; for a manual install, copy
-`assets/hooks/enforce-scope.js` and `assets/hooks/require-handoff.js` to
-`.claude/hooks/` and merge `assets/settings-snippet.json` into
-`.claude/settings.json`.
+`assets/hooks/enforce-scope.js`, `assets/hooks/require-handoff.js` and
+`assets/hooks/require-coordinator.js` to `.claude/hooks/` and merge
+`assets/settings-snippet.json` into `.claude/settings.json`.
 
 - `enforce-scope.js` (`PreToolUse`) blocks an `Edit`/`Write` outside the
   package's lane. Without it, `SCOPE.json` is a suggestion.
 - `require-handoff.js` (`Stop`) blocks a turn from ending on a dirty feature
   branch with neither `HANDOFF.md` nor `BLOCKER.md` written. Without it, a
   compacted worker's state is gone.
+- `require-coordinator.js` (`PreToolUse`, `Bash`) refuses, in a session with
+  `FLEET_WORKER_ID` set, a command that files an issue, writes `agent-ready`,
+  `cell:*` or `worker:*`, or edits an issue body or title. Without it, a worker
+  can assign itself work.
 
-Three more are opt-in, because the plugin cannot safely register them for every
-repository: the same handoff check as a `TaskCompleted` hook,
-`session-start-install-deps.sh` for remote sessions (`references/remote-execution.md`),
-and `enforce-scope-staged.js` as a git pre-commit check. Wire the first two from
-`assets/settings-snippet-optional.json`.
+Four more are opt-in, because the plugin cannot safely register them for every
+repository. Wire the first three from `assets/settings-snippet-optional.json`,
+after copying each one's script from `assets/hooks/` to `.claude/hooks/`, where
+the snippet runs it.
+
+- The same handoff check as a `TaskCompleted` hook.
+- `session-start-install-deps.sh` for remote sessions
+  (`references/remote-execution.md`).
+- `require-fleet-worker.js` (`PreToolUse`, `Edit|Write`) refuses, in a session
+  without `FLEET_WORKER_ID`, a write of a `SCOPE.json` lane file and any write
+  on a branch that has a lane, so package work runs through
+  `fleet cycle --apply` or `fleet claim`. Wired for every session, it would
+  also block a coordinator's sanctioned direct fix.
+- `enforce-scope-staged.js` as a git pre-commit check.
 
 Install the worker contract in the same pass: copy `assets/worker-contract.md`
 to `.claude/worker-contract.md` and import it with `@.claude/worker-contract.md`
 from the hand-authored part of the repo's `CLAUDE.md`. It is not shipped as
 `AGENTS.md` on purpose — see `references/coordination.md` §The worker contract.
+
+Install the standards manifest in the same pass: `.claude/standards.json`, next
+to the contract, generated with `fleet standards init` or written by hand, and
+checked with `assets/scripts/check-standards.js`. It names the repo's checks and
+rule documents; the plugin ships no standards (`references/standards.md`). The
+preamble hook, `assets/hooks/standards-preamble.js` (`SessionStart`), ships with
+the other two and prints the preamble the manifest names.
 
 **7a. Brief workers on the working agreements** — `references/working-agreements.md`:
 test-first, dead gates, no silent fallbacks, boundary round-trip tests, release
@@ -114,7 +134,9 @@ should name the failing test, and UI packages the browser E2E.
 
 **8. Dispatch and coordinate** — `references/coordination.md`: waves, the WIP
 cap, worktrees, `BLOCKER.md` / `HANDOFF.md`, and what to do when a package
-uncovers work nobody planned. When the workers run on other Claude accounts
+uncovers work nobody planned. `references/cheat-sheet.md` maps what the operator
+says at each stage to what the coordinator does; when the operator asks what
+they can say next, answer from it. When the workers run on other Claude accounts
 than the coordinator, add `references/multi-account.md`: the tracker is the bus,
 and `worker:<id>` labels say who owns what.
 
@@ -148,7 +170,8 @@ before filing the package.
       `forbiddenPaths` except the one package that owns them
 - [ ] Packages with no unmet dependencies are marked ready and queued
 - [ ] Packages needing human judgement are **not** marked agent-ready
-- [ ] Every target repo carries both hooks — scope and handoff — and the worker contract
+- [ ] Every target repo carries both hooks — scope and handoff — and the worker
+      contract, and a `.claude/standards.json` that `check-standards.js` accepts
 
 ## Files
 
@@ -169,13 +192,20 @@ before filing the package.
 | `references/context-management.md` | What belongs in a file rather than in a session's context |
 | `references/agent-teams.md` | Running a package with an agent team inside one lane |
 | `references/working-agreements.md` | Proof of done: test-first, dead gates, boundaries, release order, reporting |
+| `references/cheat-sheet.md` | The operator's side: what to say to a coordinator session at each stage, and what it does in response |
+| `references/standards.md` | The `.claude/standards.json` manifest: a repo's checks, rule documents and preamble |
 | `references/adapter-github.md` | GitHub Issues mechanics |
 | `references/adapter-jira.md` | Jira mechanics |
 | `assets/hooks/enforce-scope.js` | PreToolUse scope hook, no dependencies |
 | `assets/hooks/require-handoff.js` | Stop hook: no exit from a dirty lane without written state; also runs as an opt-in `TaskCompleted` hook |
+| `assets/hooks/require-coordinator.js` | PreToolUse Bash hook: with `FLEET_WORKER_ID` set, refuses issue filing, coordinator-label writes and issue body or title edits |
+| `assets/hooks/require-fleet-worker.js` | Opt-in PreToolUse Edit\|Write hook: without `FLEET_WORKER_ID`, refuses a `SCOPE.json` lane-file write and any write on a branch with a lane |
 | `assets/hooks/enforce-scope-staged.js` | Opt-in git pre-commit check: staged files against the lane, so it also catches shell-mediated writes |
 | `assets/hooks/session-start-install-deps.sh` | Opt-in `SessionStart` hook for remote sessions: installs dependencies and flags a wrong-repository checkout |
-| `assets/settings-snippet-optional.json` | Wiring for the opt-in `TaskCompleted` and `SessionStart` hooks |
+| `assets/hooks/standards-preamble.js` | `SessionStart` hook: prints the preamble the repo's manifest names, and nothing in a repo without one |
+| `assets/standards.schema.json` | JSON Schema for `.claude/standards.json` |
+| `assets/scripts/check-standards.js` | Validates a repo's `.claude/standards.json` against the schema |
+| `assets/settings-snippet-optional.json` | Wiring for the opt-in `PreToolUse` `Edit\|Write`, `TaskCompleted` and `SessionStart` hooks |
 | `assets/github-issue-templates/` | GitHub issue templates: work package, blocker, contract change |
 | `assets/retrospective-template.md` | Template for a per-program retrospective |
 | `../../agents/cell-worker.md` | The `cell-worker` agent: runs one package under the worker contract |

@@ -272,7 +272,7 @@ assert_contains "$(printf '%s' "$OUT" | grep -E '^#32 ' || true)" "cell:blocked"
 assert_contains "$(printf '%s' "$OUT" | grep -E '^#33 ' || true)" "unchanged" "no BLOCKER.md anywhere leaves an active package alone"
 
 # --- a PR that merely mentions an issue is not that issue's PR -------------
-# Regression from nodots-tms: T5.1c's PR body said "skips two routes (T5.1d,
+# Regression from a host repo: T5.1c's PR body said "skips two routes (T5.1d,
 # #363, must delete the list)", and sync relabelled #363 cell:merged on the
 # strength of T5.1c's merge. Only a title reference or a closing keyword counts.
 cat > "$STUB/gh" <<'GH'
@@ -314,6 +314,164 @@ assert_contains "$(printf '%s' "$OUT" | grep -E '^#42 ' || true)" "unchanged"   
 assert_not_contains "$(printf '%s' "$OUT" | grep -E '^#42 ' || true)" "merged" "the mentioned package is not relabelled merged"
 assert_contains "$(printf '%s' "$OUT" | grep -E '^#43 ' || true)" "cell:merged" "Fixes: owner/repo#43 claims the PR"
 assert_contains "$(printf '%s' "$OUT" | grep -E '^#44 ' || true)" "cell:merged" "#44 in the PR title claims the PR"
+
+# --- a PR title claims a package only by the bounded package id -------------
+# Regression from this repo: package S1.1 (#124) was relabelled cell:merged when
+# S1.1a's PR merged, because the title rule was a plain substring test and
+# "[READY]: S1.1a — ..." contains "S1.1". The matcher runs in the collector, so
+# the fixture goes through the gh stub; a --state file is already matched.
+cat > "$STUB/gh" <<'GH'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "issue list")
+    cat <<'JSON'
+[
+  {"number": 124, "title": "S1.1 — fleet standards init drafts each target's commands", "state": "OPEN",
+   "labels": [{"name": "cell:queued"}]},
+  {"number": 137, "title": "S1.1a — The text invariant exempts the file that drafts a target's commands", "state": "CLOSED",
+   "labels": [{"name": "cell:active"}]}
+]
+JSON
+    ;;
+  "pr list")
+    cat <<'JSON'
+[{"number": 139, "title": "[READY]: S1.1a — The text invariant exempts the file that drafts a target's commands",
+  "body": "Closes #137", "state": "MERGED",
+  "headRefName": "feat/s1-1a-invariant-exempts-init", "headRefOid": "1111111111111111111111111111111111111111"}]
+JSON
+    ;;
+  "api "*)
+    case "$*" in
+      *"/branches"*) printf '%s\n' development feat/s1-1a-invariant-exempts-init feat/s1-1-fleet-standards-init ;;
+      *"BLOCKER.md"*) exit 1 ;;
+      *) : ;;
+    esac
+    ;;
+  *) exit 1 ;;
+esac
+GH
+chmod +x "$STUB/gh"
+OUT=$(GH_BIN="$STUB/gh" bash "$SCRIPT" --repo example/host 2>/dev/null)
+r137=$(printf '%s' "$OUT" | grep -E '^#137 ' || true)
+r124=$(printf '%s' "$OUT" | grep -E '^#124 ' || true)
+assert_contains "$r137" "cell:merged" "S1.1a's merged PR claims S1.1a (#137)"
+assert_not_contains "$r124" "cell:merged" "S1.1 (#124) is not claimed by the PR titled S1.1a"
+assert_contains "$r124" "cell:active" "S1.1 (#124) derives from its own branch, with no PR"
+
+# The digit boundary, and the title rule still working with no closing keyword.
+cat > "$STUB/gh" <<'GH'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "issue list")
+    cat <<'JSON'
+[
+  {"number": 151, "title": "S1.1 Title only", "state": "OPEN", "labels": [{"name": "cell:active"}]},
+  {"number": 152, "title": "M1.3 Validation", "state": "OPEN", "labels": [{"name": "cell:queued"}]}
+]
+JSON
+    ;;
+  "pr list")
+    cat <<'JSON'
+[
+  {"number": 161, "title": "[READY]: S1.1 — x", "body": "no keyword here", "state": "MERGED",
+   "headRefName": "feat/s1-1-x", "headRefOid": "2222222222222222222222222222222222222222"},
+  {"number": 162, "title": "[READY]: M1.30 — x", "body": "no keyword here", "state": "MERGED",
+   "headRefName": "feat/m1-30-x", "headRefOid": "3333333333333333333333333333333333333333"}
+]
+JSON
+    ;;
+  "api "*)
+    case "$*" in
+      *"/branches"*) printf '%s\n' development ;;
+      *"BLOCKER.md"*) exit 1 ;;
+      *) : ;;
+    esac
+    ;;
+  *) exit 1 ;;
+esac
+GH
+chmod +x "$STUB/gh"
+OUT=$(GH_BIN="$STUB/gh" bash "$SCRIPT" --repo example/host 2>/dev/null)
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#151 ' || true)" "cell:merged" "S1.1 claims a PR titled [READY]: S1.1 — x with no closing keyword"
+assert_not_contains "$(printf '%s' "$OUT" | grep -E '^#152 ' || true)" "cell:merged" "M1.3 does not claim the PR titled [READY]: M1.30 — x"
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#152 ' || true)" "unchanged" "M1.3 with no PR and no branch is left alone"
+
+# --- an open [VERIFY] PR waiting on the verifier is awaiting-lab ------------
+# A [VERIFY]: PR with no current stamp is queued for the lab, not active: a
+# worker still writing code and a PR waiting for the verifier look identical
+# under the branch rule, and the queue was invisible. A stale stamp does not
+# count, and a [VERIFY] PR with a blocker still reads awaiting-lab, because the
+# precedence puts the lab queue above blocked.
+cat > "$TMP/state-verify.json" <<JSON
+{
+  "repo": "example/host",
+  "targets": ["example/host"],
+  "issues": [
+    { "number": 201, "title": "V1.1 verify queue", "label": "cell:active",
+      "branch": "feat/v1-1", "branchExists": true, "blockerOnBranch": false,
+      "pr": { "number": 301, "title": "[VERIFY]: V1.1", "state": "OPEN", "headSha": "$SHA_HEAD", "comments": [] } },
+    { "number": 202, "title": "V1.2 verify reviewed", "label": "cell:active",
+      "branch": "feat/v1-2", "branchExists": true, "blockerOnBranch": false,
+      "pr": { "number": 302, "title": "[VERIFY]: V1.2", "state": "OPEN", "headSha": "$SHA_HEAD",
+              "comments": ["VERIFIED: unit @ $SHA_HEAD\n\nnpm test\n40 passed"] } },
+    { "number": 203, "title": "V1.3 verify stale", "label": "cell:active",
+      "branch": "feat/v1-3", "branchExists": true, "blockerOnBranch": false,
+      "pr": { "number": 303, "title": "[VERIFY]: V1.3", "state": "OPEN", "headSha": "$SHA_HEAD",
+              "comments": ["VERIFIED: unit @ $SHA_OLD\n\nnpm test\n40 passed"] } },
+    { "number": 204, "title": "V1.4 verify merged", "label": "cell:awaiting-lab",
+      "branch": "feat/v1-4", "branchExists": true, "blockerOnBranch": false,
+      "pr": { "number": 304, "title": "[VERIFY]: V1.4", "state": "MERGED", "headSha": "$SHA_HEAD", "comments": [] } },
+    { "number": 205, "title": "V1.5 verify blocked", "label": "cell:active",
+      "branch": "feat/v1-5", "branchExists": true, "blockerOnBranch": true,
+      "pr": { "number": 305, "title": "[VERIFY]: V1.5", "state": "OPEN", "headSha": "$SHA_HEAD", "comments": [] } },
+    { "number": 206, "title": "V1.6 ready, not verify", "label": "cell:active",
+      "branch": "feat/v1-6", "branchExists": true, "blockerOnBranch": false,
+      "pr": { "number": 306, "title": "[READY]: V1.6", "state": "OPEN", "headSha": "$SHA_HEAD", "comments": [] } }
+  ]
+}
+JSON
+OUT_V=$(bash "$SCRIPT" --state "$TMP/state-verify.json" 2>"$TMP/err-verify"); EXIT_V=$?
+assert_eq 0 "$EXIT_V" "a [VERIFY] fixture run exits 0"
+vrow() { printf '%s' "$OUT_V" | grep -E "^#$1 " || true; }
+assert_contains "$(vrow 201)" "cell:awaiting-lab" "an open [VERIFY] PR with no stamp is awaiting-lab"
+assert_contains "$(vrow 202)" "cell:awaiting-review" "an open [VERIFY] PR with a current stamp is awaiting-review"
+assert_contains "$(vrow 203)" "cell:awaiting-lab" "an open [VERIFY] PR with a stale stamp is awaiting-lab"
+assert_contains "$(vrow 204)" "cell:merged" "a merged [VERIFY] PR is cell:merged"
+assert_contains "$(vrow 205)" "cell:awaiting-lab" "an open [VERIFY] PR without a stamp is awaiting-lab even with a blocker on its branch"
+assert_contains "$(vrow 206)" "unchanged" "an open PR that is not [VERIFY] and has no stamp is left alone"
+assert_not_contains "$(vrow 206)" "awaiting-lab" "only a [VERIFY] title earns awaiting-lab"
+
+# The collector carries the PR title into the state, so the rule works on a
+# live repo as well as on a fixture file.
+cat > "$STUB/gh" <<'GH'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "issue list")
+    cat <<'JSON'
+[
+  {"number": 91, "title": "W1.1 verify via collector", "state": "OPEN", "labels": [{"name": "cell:active"}]}
+]
+JSON
+    ;;
+  "pr list")
+    cat <<'JSON'
+[{"number": 92, "title": "[VERIFY]: W1.1", "body": "Closes #91", "state": "OPEN",
+  "headRefName": "feat/w1-1", "headRefOid": "3333333333333333333333333333333333333333"}]
+JSON
+    ;;
+  "api "*)
+    case "$*" in
+      *"/branches"*) printf '%s\n' development feat/w1-1 ;;
+      *"BLOCKER.md"*) exit 1 ;;
+      *) : ;;
+    esac
+    ;;
+  *) exit 1 ;;
+esac
+GH
+chmod +x "$STUB/gh"
+OUT=$(GH_BIN="$STUB/gh" bash "$SCRIPT" --repo example/host 2>/dev/null)
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#91 ' || true)" "cell:awaiting-lab" "the collector derives awaiting-lab for an open [VERIFY] PR"
 
 # --- a truncated collection must fail loudly, never derive from partial state
 # Deriving labels from half a backlog is worse than not running: a package
@@ -408,5 +566,384 @@ assert_ne 0 "$EXIT2" "a package whose target repo was not supplied fails the run
 assert_contains "$OUT2" "example/code-b" "the uncovered repo is named"
 assert_contains "$OUT2" "B1.1" "the package that needs it is named"
 assert_not_contains "$OUT2" "0 label(s) would change" "an uncovered repo never reports a clean result"
+
+# --- --epic limits the run to one epic's packages ---------------------------
+# Regression from a host repo with ~290 historical packages that made
+# the per-package BLOCKER.md and PR-comment calls run past fleet's 10-minute
+# limit, so a cycle for a six-package epic never derived anything. A package
+# belongs to an epic by its header line: **Part of** #<epic>.
+
+# Over a state file: the filter applies to the recorded partOf.
+cat > "$TMP/state-epic.json" <<JSON
+{
+  "repo": "example/host",
+  "targets": ["example/host"],
+  "issues": [
+    { "number": 61, "title": "L1.1 in the epic", "label": "cell:queued", "partOf": 60,
+      "branch": "feat/l1-1", "branchExists": true, "blockerOnBranch": false, "pr": null },
+    { "number": 71, "title": "T1.1 another epic", "label": "cell:queued", "partOf": 70,
+      "branch": "feat/t1-1", "branchExists": true, "blockerOnBranch": false, "pr": null },
+    { "number": 72, "title": "T1.2 no parent", "label": "cell:queued",
+      "branch": "feat/t1-2", "branchExists": true, "blockerOnBranch": false, "pr": null }
+  ]
+}
+JSON
+OUT=$(bash "$SCRIPT" --state "$TMP/state-epic.json" --epic 60 --emit-state "$TMP/emitted-epic.json" 2>"$TMP/err-epic"); EXIT=$?
+assert_eq 0 "$EXIT" "--epic over a state file exits 0"
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#61 ' || true)" "cell:active" "a package of the epic is derived"
+assert_empty "$(printf '%s' "$OUT" | grep -E '^#71 ' || true)" "a package of another epic is not reported"
+assert_empty "$(printf '%s' "$OUT" | grep -E '^#72 ' || true)" "a package with no Part of line is not reported"
+emitted=$(node -e 'process.stdout.write(require(process.argv[1]).issues.map(i=>i.number).join(","))' "$TMP/emitted-epic.json")
+assert_eq "61" "$emitted" "--emit-state under --epic holds only the epic's packages"
+
+# Without --epic the same file still reports every package.
+OUT=$(bash "$SCRIPT" --state "$TMP/state-epic.json" 2>/dev/null)
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#71 ' || true)" "cell:active" "without --epic every package is still derived"
+
+# A non-numeric epic is a usage error, not an empty run.
+OUT=$(bash "$SCRIPT" --state "$TMP/state-epic.json" --epic L 2>&1); EXIT=$?
+assert_eq 64 "$EXIT" "a non-numeric --epic is a usage error"
+assert_contains "$OUT" "--epic needs an issue number" "the usage error says what --epic takes"
+
+# Through the collector: no per-package call is made for another epic's
+# package, the epic is recorded, and an uncovered repo outside the epic does
+# not fail the run.
+cat > "$STUB/gh" <<'GH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB_CALLS"
+case "$1 $2" in
+  "issue list")
+    cat <<'JSON'
+[
+  {"number": 61, "title": "L1.1 in the epic", "state": "OPEN",
+   "body": "**Part of** #60 · **Phase 1** · **Repo:** `example/host`",
+   "labels": [{"name": "cell:queued"}]},
+  {"number": 71, "title": "T1.1 another epic", "state": "CLOSED",
+   "body": "**Part of** #70 · **Phase 1** · **Repo:** `example/host`",
+   "labels": [{"name": "cell:active"}]},
+  {"number": 73, "title": "U1.1 another epic, another repo", "state": "OPEN",
+   "body": "**Part of** #70 · **Repo:** `example/elsewhere`",
+   "labels": [{"name": "cell:queued"}]},
+  {"number": 600, "title": "L1.10 epic number prefix", "state": "OPEN",
+   "body": "**Part of** #600 · **Repo:** `example/host`",
+   "labels": [{"name": "cell:queued"}]}
+]
+JSON
+    ;;
+  "pr list")
+    cat <<'JSON'
+[{"number": 81, "title": "[READY]: T1.1", "body": "Closes #71", "state": "MERGED",
+  "headRefName": "feat/t1-1", "headRefOid": "1111111111111111111111111111111111111111"}]
+JSON
+    ;;
+  "api "*)
+    case "$*" in
+      *"/branches"*) printf '%s\n' development feat/l1-1-x feat/t1-1 ;;
+      *"BLOCKER.md"*) exit 1 ;;
+      *) : ;;
+    esac
+    ;;
+  *) exit 1 ;;
+esac
+GH
+chmod +x "$STUB/gh"
+: > "$STUB_CALLS"
+OUT=$(GH_BIN="$STUB/gh" STUB_CALLS="$STUB_CALLS" bash "$SCRIPT" --repo example/host --epic 60 \
+  --emit-state "$TMP/emitted-collector.json" 2>"$TMP/err-epic2"); EXIT=$?
+assert_eq 0 "$EXIT" "--epic through the collector exits 0 despite an uncovered repo in another epic"
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#61 ' || true)" "cell:active" "the epic's package derives from its branch"
+assert_empty "$(printf '%s' "$OUT" | grep -E '^#71 ' || true)" "another epic's merged package is not reported"
+assert_empty "$(printf '%s' "$OUT" | grep -E '^#600 ' || true)" "Part of #600 does not match --epic 60"
+calls=$(cat "$STUB_CALLS")
+assert_not_contains "$calls" "ref=feat/t1-1" "no BLOCKER.md lookup is made for another epic's branch"
+assert_not_contains "$calls" "issues/81/comments" "no PR comment fetch is made for another epic's PR"
+assert_contains "$calls" "ref=feat/l1-1-x" "the epic's own branch is still checked for a blocker"
+partof=$(node -e 'process.stdout.write(String(require(process.argv[1]).issues[0].partOf))' "$TMP/emitted-collector.json")
+assert_eq "60" "$partof" "the collector records each package's epic as partOf"
+
+# --- the REVIEWED stamp and the review policy (R0.1) ------------------------
+# A repo's manifest may require N independent reviews. A verified PR is held at
+# cell:awaiting-reviewer until the REVIEWED stamps at its head meet that policy.
+# A repo without the key behaves exactly as before.
+STAMP_JS="$(cd ../scripts && pwd -P)/stamp.js"
+out=$(node -e '
+  const { REVIEW_STAMP, currentReviews, reviewMet } = require(process.argv[1]);
+  const H = "1".repeat(40), O = "2".repeat(40);
+  const bad = [];
+  const eq = (label, want, got) => { if (JSON.stringify(want) !== JSON.stringify(got)) bad.push(`${label}: want ${JSON.stringify(want)} got ${JSON.stringify(got)}`); };
+  eq("pattern", true, REVIEW_STAMP.test(`REVIEWED: reviewer one @ ${H}`));
+  eq("pattern needs a reviewer", false, REVIEW_STAMP.test(`REVIEWED: @ ${H}`));
+  eq("pattern needs a full sha", false, REVIEW_STAMP.test(`REVIEWED: alice @ ${H.slice(0, 7)}`));
+  eq("pattern takes the whole name", "reviewer one", (`REVIEWED: reviewer one @ ${H}`).match(REVIEW_STAMP)[1]);
+  const pr = { headSha: H, comments: [
+    `VERIFIED: unit @ ${H}`,
+    `findings first\n\nREVIEWED: alice @ ${H}`,
+    `REVIEWED: bob @ ${O}`,
+    `REVIEWED: alice @ ${H}`,
+    `REVIEWED: carol @ ${H}`,
+  ] };
+  eq("currentReviews: head only, one per reviewer name", [
+    { reviewer: "alice", sha: H },
+    { reviewer: "carol", sha: H },
+  ], currentReviews(pr));
+  eq("currentReviews: no head sha", [], currentReviews({ comments: pr.comments }));
+  eq("currentReviews: no pr", [], currentReviews(null));
+  const r = currentReviews(pr);
+  eq("reviewMet: null policy", true, reviewMet(null, []));
+  eq("reviewMet: passes met", true, reviewMet({ passes: 2 }, r));
+  eq("reviewMet: passes short", false, reviewMet({ passes: 3 }, r));
+  eq("reviewMet: none at all", false, reviewMet({ passes: 1 }, []));
+  process.stdout.write(bad.length ? bad.join("; ") : "ok");
+' "$STAMP_JS" 2>&1)
+assert_eq "ok" "$out" "stamp.js: REVIEW_STAMP, currentReviews and reviewMet behave as specified"
+
+SHA_R=4444444444444444444444444444444444444444
+cat > "$TMP/state-review.json" <<JSON
+{
+  "repo": "example/host",
+  "targets": ["example/code", "example/other"],
+  "reviewPolicies": { "example/code": { "passes": 2 }, "example/other": null },
+  "issues": [
+    { "number": 401, "title": "R1.1 none yet", "label": "cell:active", "repo": "example/code",
+      "branch": "feat/r1-1", "branchExists": true, "blockerOnBranch": false,
+      "pr": { "number": 501, "title": "[READY]: R1.1", "state": "OPEN", "headSha": "$SHA_R",
+              "comments": ["VERIFIED: unit @ $SHA_R"] } },
+    { "number": 402, "title": "R1.2 met", "label": "cell:active", "repo": "example/code",
+      "branch": "feat/r1-2", "branchExists": true, "blockerOnBranch": false,
+      "pr": { "number": 502, "title": "[READY]: R1.2", "state": "OPEN", "headSha": "$SHA_R",
+              "comments": ["VERIFIED: unit @ $SHA_R", "REVIEWED: alice @ $SHA_R", "REVIEWED: bob @ $SHA_R"] } },
+    { "number": 403, "title": "R1.3 one short", "label": "cell:active", "repo": "example/code",
+      "branch": "feat/r1-3", "branchExists": true, "blockerOnBranch": false,
+      "pr": { "number": 503, "title": "[READY]: R1.3", "state": "OPEN", "headSha": "$SHA_R",
+              "comments": ["VERIFIED: unit @ $SHA_R", "REVIEWED: alice @ $SHA_R"] } },
+    { "number": 404, "title": "R1.4 pushed after review", "label": "cell:awaiting-review", "repo": "example/code",
+      "branch": "feat/r1-4", "branchExists": true, "blockerOnBranch": false,
+      "pr": { "number": 504, "title": "[READY]: R1.4", "state": "OPEN", "headSha": "$SHA_R",
+              "comments": ["VERIFIED: unit @ $SHA_R", "REVIEWED: alice @ $SHA_R", "REVIEWED: bob @ $SHA_OLD"] } },
+    { "number": 405, "title": "R1.5 same reviewer twice", "label": "cell:active", "repo": "example/code",
+      "branch": "feat/r1-5", "branchExists": true, "blockerOnBranch": false,
+      "pr": { "number": 505, "title": "[READY]: R1.5", "state": "OPEN", "headSha": "$SHA_R",
+              "comments": ["VERIFIED: unit @ $SHA_R", "REVIEWED: alice @ $SHA_R", "REVIEWED: alice @ $SHA_R"] } },
+    { "number": 406, "title": "R1.6 no policy", "label": "cell:active", "repo": "example/other",
+      "branch": "feat/r1-6", "branchExists": true, "blockerOnBranch": false,
+      "pr": { "number": 506, "title": "[READY]: R1.6", "state": "OPEN", "headSha": "$SHA_R",
+              "comments": ["VERIFIED: unit @ $SHA_R"] } },
+    { "number": 407, "title": "R1.7 reviewed, not verified", "label": "cell:active", "repo": "example/code",
+      "branch": "feat/r1-7", "branchExists": true, "blockerOnBranch": false,
+      "pr": { "number": 507, "title": "[READY]: R1.7", "state": "OPEN", "headSha": "$SHA_R",
+              "comments": ["REVIEWED: alice @ $SHA_R", "REVIEWED: bob @ $SHA_R"] } }
+  ]
+}
+JSON
+OUT_R=$(bash "$SCRIPT" --state "$TMP/state-review.json" 2>"$TMP/err-review"); EXIT_R=$?
+assert_eq 0 "$EXIT_R" "a review-policy fixture run exits 0"
+assert_empty "$(cat "$TMP/err-review")" "a review-policy fixture run writes nothing to stderr"
+rrow() { printf '%s' "$OUT_R" | grep -E "^#$1 " || true; }
+assert_contains "$(rrow 401)" "cell:awaiting-reviewer" "verified, policy 2, no reviews: awaiting-reviewer"
+assert_contains "$(rrow 401)" "REVIEWED none; needs 2 reviews, missing 2 reviews" "the reason names what is missing"
+assert_contains "$(rrow 402)" "cell:awaiting-review " "verified, two distinct reviewers: awaiting-review"
+assert_contains "$(rrow 402)" "REVIEWED alice, bob" "the reason names the reviews found"
+assert_contains "$(rrow 403)" "cell:awaiting-reviewer" "one review does not meet passes 2"
+assert_contains "$(rrow 403)" "missing 1 review" "the reason names the missing review"
+assert_contains "$(rrow 404)" "cell:awaiting-reviewer" "a push after a REVIEWED stamp makes it not current"
+assert_not_contains "$(rrow 404)" "bob" "the stale review is not listed as found"
+assert_contains "$(rrow 405)" "cell:awaiting-reviewer" "one reviewer that stamps twice counts once"
+assert_contains "$(rrow 406)" "cell:awaiting-review " "a repo with no policy is awaiting-review as before"
+assert_not_contains "$(rrow 407)" "awaiting-review" "REVIEWED stamps without a VERIFIED stamp promote nothing"
+
+# Through the collector: the policy is read from the target's default branch,
+# only when a verified PR needs it, and a defect in it fails the run.
+cat > "$STUB/gh" <<GH
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "\$STUB_CALLS"
+case "\$1 \$2" in
+  "issue list")
+    cat <<'JSON'
+[
+  {"number": 95, "title": "R9.1 policy via collector", "state": "OPEN",
+   "body": "**Part of** #94 · **Repo:** \`example/host\`", "labels": [{"name": "cell:active"}]}
+]
+JSON
+    ;;
+  "pr list")
+    cat <<'JSON'
+[{"number": 96, "title": "[READY]: R9.1", "body": "Closes #95", "state": "OPEN",
+  "headRefName": "feat/r9-1", "headRefOid": "$SHA_R"}]
+JSON
+    ;;
+  "api "*)
+    case "\$*" in
+      *"/branches"*) printf '%s\n' development feat/r9-1 ;;
+      *"BLOCKER.md"*) exit 1 ;;
+      *"/comments"*) printf '%s\n' '"VERIFIED: unit @ $SHA_R\n\nok"' '"REVIEWED: alice @ $SHA_R"' ;;
+      *"contents/.claude/standards.json"*)
+        case "\$STUB_MANIFEST" in
+          404) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+          500) echo 'gh: Server Error (HTTP 500)' >&2; exit 1 ;;
+          *) printf '%s\n' "\$STUB_MANIFEST" ;;
+        esac
+        ;;
+      *) : ;;
+    esac
+    ;;
+  *) exit 1 ;;
+esac
+GH
+chmod +x "$STUB/gh"
+run_policy() { : > "$STUB_CALLS"; GH_BIN="$STUB/gh" STUB_CALLS="$STUB_CALLS" STUB_MANIFEST="$1" \
+  bash "$SCRIPT" --repo example/host --emit-state "$TMP/emitted-review.json" 2>&1; }
+
+OUT=$(run_policy '{"version":1,"checks":[{"name":"t","command":"x"}],"rules":[],"review":{"passes":2}}'); EXIT=$?
+assert_eq 0 "$EXIT" "the collector reads a review policy and exits 0"
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#95 ' || true)" "cell:awaiting-reviewer" "the collector holds a verified PR short of its policy"
+calls=$(cat "$STUB_CALLS")
+assert_contains "$calls" "repos/example/host/contents/.claude/standards.json" "the policy is read from the target repo"
+assert_not_contains "$(printf '%s' "$calls" | grep standards.json || true)" "ref=" "the policy is read from the default branch, not the PR branch"
+assert_eq '{"passes":2}' \
+  "$(node -e 'process.stdout.write(JSON.stringify(require(process.argv[1]).reviewPolicies["example/host"]))' "$TMP/emitted-review.json")" \
+  "--emit-state records the policy per target repo"
+
+OUT=$(run_policy '{"version":1,"checks":[{"name":"t","command":"x"}],"rules":[],"review":{"passes":1}}'); EXIT=$?
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#95 ' || true)" "cell:awaiting-review " "the collector releases a PR whose policy is met"
+
+OUT=$(run_policy '{"version":1,"checks":[{"name":"t","command":"x"}],"rules":[]}'); EXIT=$?
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#95 ' || true)" "cell:awaiting-review " "a manifest without the key is awaiting-review as before"
+
+OUT=$(run_policy 404); EXIT=$?
+assert_eq 0 "$EXIT" "a target with no manifest exits 0"
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#95 ' || true)" "cell:awaiting-review " "a target with no manifest is awaiting-review as before"
+
+OUT=$(run_policy '{"version":1,"checks":[],"rules":[],"review":{"passes":1,"families":2}}'); EXIT=$?
+assert_ne 0 "$EXIT" "a review policy with a defect fails the run"
+assert_contains "$OUT" "example/host" "the failure names the repo"
+assert_contains "$OUT" "review.families: unknown key" "the failure names the defect"
+assert_not_contains "$OUT" "label(s) would change" "a bad policy never reports a result"
+
+OUT=$(run_policy '{"version": 1,'); EXIT=$?
+assert_ne 0 "$EXIT" "an unparsable manifest fails the run"
+assert_contains "$OUT" "not valid JSON" "the failure says the manifest did not parse"
+
+OUT=$(run_policy 500); EXIT=$?
+assert_ne 0 "$EXIT" "a manifest read that fails other than 404 fails the run"
+assert_contains "$OUT" "HTTP 500" "the failure carries what gh said"
+
+# --- a merge into an integration branch is a merge (C0.3) -------------------
+# Fleet merges a package PR into the epic's integration branch, and a person
+# merges that branch into the default branch later. The package is merged at
+# the first level: it reads cell:merged, its dependents promote, and the reason
+# says where it landed. A merge into the default branch keeps the plain reason.
+cat > "$TMP/state-integration.json" <<JSON
+{
+  "repo": "example/host",
+  "targets": ["example/code"],
+  "defaultBranches": { "example/code": "development" },
+  "issues": [
+    { "number": 701, "title": "C1.1 into the integration branch", "label": "cell:awaiting-review", "repo": "example/code",
+      "branch": "feat/c1-1", "branchExists": true, "blockerOnBranch": false,
+      "pr": { "number": 801, "title": "[READY]: C1.1", "state": "MERGED", "base": "collection/epic-9",
+              "headSha": "$SHA_HEAD", "comments": [] } },
+    { "number": 702, "title": "C1.2 into the default branch", "label": "cell:awaiting-review", "repo": "example/code",
+      "branch": "feat/c1-2", "branchExists": true, "blockerOnBranch": false,
+      "pr": { "number": 802, "title": "[READY]: C1.2", "state": "MERGED", "base": "development",
+              "headSha": "$SHA_HEAD", "comments": [] } }
+  ]
+}
+JSON
+OUT_I=$(bash "$SCRIPT" --state "$TMP/state-integration.json" 2>"$TMP/err-integration"); EXIT_I=$?
+assert_eq 0 "$EXIT_I" "an integration-branch fixture run exits 0"
+irow() { printf '%s' "$OUT_I" | grep -E "^#$1 " || true; }
+case "$(irow 701)" in
+  "#701  cell:awaiting-review -> cell:merged   (PR #801 merged (into collection/epic-9))") _pass "a PR merged into a non-default base is cell:merged, the reason naming the base" ;;
+  *) _fail "a PR merged into a non-default base is cell:merged, the reason naming the base" "got [$(irow 701)]" ;;
+esac
+case "$(irow 702)" in
+  "#702  cell:awaiting-review -> cell:merged   (PR #802 merged)") _pass "a PR merged into the default branch keeps the plain reason" ;;
+  *) _fail "a PR merged into the default branch keeps the plain reason" "got [$(irow 702)]" ;;
+esac
+
+# The suffix needs the repo's default branch. A state that records a base but
+# not the default branch it is compared with fails, rather than guessing.
+node -e '
+  const s = require(process.argv[1]); delete s.defaultBranches;
+  require("fs").writeFileSync(process.argv[2], JSON.stringify(s));
+' "$TMP/state-integration.json" "$TMP/state-integration-nodefault.json"
+OUT=$(bash "$SCRIPT" --state "$TMP/state-integration-nodefault.json" 2>&1); EXIT=$?
+assert_ne 0 "$EXIT" "a merged base with no recorded default branch fails the run"
+assert_contains "$OUT" "example/code" "the failure names the repo whose default branch is missing"
+assert_not_contains "$OUT" "label(s) would change" "a missing default branch never reports a result"
+
+# promote.js is not changed: its mergedBranches already counts a merge into an
+# integration branch, so the package's dependents promote. Pinned here.
+PROMOTE_JS="$(cd ../../../../../fleet/src && pwd -P)/promote.js"
+assert_file "$PROMOTE_JS" "promote.js exists in the fleet plugin"
+out=$(node -e '
+  const { mergedBranches } = require(process.argv[1]);
+  const s = require(process.argv[2]);
+  process.stdout.write([...mergedBranches(s)].sort().join(","));
+' "$PROMOTE_JS" "$TMP/state-integration.json" 2>&1)
+assert_eq "feat/c1-1,feat/c1-2" "$out" "mergedBranches counts a merge into the integration branch"
+
+# Through the collector: the PR's base is collected, and the default branch is
+# read once per repo with a merged PR, from the repo itself.
+cat > "$STUB/gh" <<'GH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB_CALLS"
+case "$1 $2" in
+  "issue list")
+    cat <<'JSON'
+[
+  {"number": 711, "title": "C2.1 into integration", "state": "OPEN",
+   "body": "**Part of** #710 · **Repo:** `example/host`", "labels": [{"name": "cell:awaiting-review"}]},
+  {"number": 712, "title": "C2.2 into default", "state": "CLOSED",
+   "body": "**Part of** #710 · **Repo:** `example/host`", "labels": [{"name": "cell:awaiting-review"}]}
+]
+JSON
+    ;;
+  "pr list")
+    cat <<'JSON'
+[
+  {"number": 721, "title": "[READY]: C2.1", "body": "Closes #711", "state": "MERGED", "baseRefName": "collection/epic-710",
+   "headRefName": "feat/c2-1", "headRefOid": "1111111111111111111111111111111111111111"},
+  {"number": 722, "title": "[READY]: C2.2", "body": "Closes #712", "state": "MERGED", "baseRefName": "development",
+   "headRefName": "feat/c2-2", "headRefOid": "2222222222222222222222222222222222222222"}
+]
+JSON
+    ;;
+  "api "*)
+    case "$*" in
+      *"/branches"*) printf '%s\n' development collection/epic-710 ;;
+      *"BLOCKER.md"*) exit 1 ;;
+      *".default_branch"*)
+        [ "$STUB_DEFAULT" = "fail" ] && { echo 'gh: Server Error (HTTP 500)' >&2; exit 1; }
+        printf '%s\n' "$STUB_DEFAULT" ;;
+      *) : ;;
+    esac
+    ;;
+  *) exit 1 ;;
+esac
+GH
+chmod +x "$STUB/gh"
+run_integration() { : > "$STUB_CALLS"; GH_BIN="$STUB/gh" STUB_CALLS="$STUB_CALLS" STUB_DEFAULT="$1" \
+  bash "$SCRIPT" --repo example/host --emit-state "$TMP/emitted-integration.json" 2>&1; }
+
+OUT=$(run_integration development); EXIT=$?
+assert_eq 0 "$EXIT" "the collector derives an integration-branch merge and exits 0"
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#711 ' || true)" "cell:merged   (PR #721 merged (into collection/epic-710))" "the collector reports the merge into the integration branch"
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#712 ' || true)" "cell:merged   (PR #722 merged)" "the collector keeps the plain reason for the default branch"
+calls=$(cat "$STUB_CALLS")
+assert_contains "$(printf '%s' "$calls" | grep '^pr list' || true)" "baseRefName" "the PR query collects each PR's base"
+assert_eq 1 "$(printf '%s\n' "$calls" | grep -c 'default_branch')" "the default branch is read once per repo"
+assert_eq "collection/epic-710 development" \
+  "$(node -e 'const s=require(process.argv[1]);process.stdout.write(s.issues[0].pr.base+" "+s.defaultBranches["example/host"])' "$TMP/emitted-integration.json")" \
+  "--emit-state records the PR base and the repo's default branch"
+
+OUT=$(run_integration fail); EXIT=$?
+assert_ne 0 "$EXIT" "a default-branch read that fails fails the run"
+assert_contains "$OUT" "HTTP 500" "the failure carries what gh said"
+assert_not_contains "$OUT" "label(s) would change" "a failed default-branch read never reports a result"
+
+OUT=$(run_integration ''); EXIT=$?
+assert_ne 0 "$EXIT" "an empty default branch fails the run"
+assert_contains "$OUT" "example/host" "the failure names the repo"
 
 finish

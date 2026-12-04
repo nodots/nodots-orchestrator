@@ -1,0 +1,236 @@
+// One entry per alarm code fleet raises: its kind, what it means and what to
+// do. The text follows skills/fleet/SKILL.md §Reading the report where that
+// section covers the code; a code it does not cover is described from the
+// alarm() call that raises it. test/alarms-codes.test.js fails when a code in
+// an alarm('<code>' call under plugins/fleet/src/ has no entry here.
+
+export const KINDS = {
+  halt: 'halts the fleet',
+  decision: 'needs a decision',
+  fix: 'needs a fix',
+};
+
+const HALT = new Set(['latched', 'verify-not-reverted', 'config-invalid']);
+const DECISION = new Set(['escalation-cap', 'blocker-overdue', 'label-foreign-actor']);
+
+const fix = (meaning, action) => ({ meaning, action });
+
+// The launch-<stage> codes: cycle.js raises `launch-${stage}` for the stage a
+// launch stopped at (launch.js, install.js).
+const LAUNCH = {
+  'launch-claim': fix(
+    'The branch already exists on origin with no local worktree. Another worker (or account) owns it.',
+    'Do not take it over; find out who.'),
+  'launch-push': fix(
+    'The plain push was rejected. Same meaning as launch-claim.',
+    'Do not take it over; find out who.'),
+  'launch-ci-disabled': fix(
+    'The target repo has no enabled CI workflow; nothing was launched for that target.',
+    'Enable one.'),
+  'launch-ci-stale': fix(
+    'The target\'s default branch has no workflow run inside ciMaxAgeDays (default 14).',
+    'Get CI running again, or raise the window. If the target is verified outside GitHub Actions, set its ci: { "gate": "external", "verifiedBy": "<what verifies it>" } in fleet.config.json instead.'),
+  'launch-ci-check-failed': fix(
+    'The CI state could not be read (auth, network, API error). The launch is refused, never assumed healthy.',
+    'Fix the cause in the detail.'),
+  'launch-identity-missing': fix(
+    'The target clone has no user.name or no user.email configured; the detail names the clone and the missing value. Nothing was launched.',
+    'Run git -C <localPath> config user.name "<name>" and git -C <localPath> config user.email "<email>" with the person whose commits these are.'),
+  'launch-identity-unreadable': fix(
+    'git could not read the clone\'s config at all; the detail says why.',
+    'Fix the clone\'s git config.'),
+  'launch-integration-branch-missing': fix(
+    'The target names an integrationBranch its local clone has no origin/ ref for. Nothing was launched for that target.',
+    'Create it from the default branch in the clone (git push origin <defaultBranch>:<integrationBranch>), or remove the key.'),
+  'launch-standards-missing': fix(
+    'The target\'s base ref has no standards manifest at targets[].standards.manifest (default .claude/standards.json). Nothing was launched for that target.',
+    'Publish one on that branch, or set "standards": "off" on the target to launch without one.'),
+  'launch-standards-unreadable': fix(
+    'git could not list or read the default branch in the local clone; the detail says which command failed and why.',
+    'Fix the clone or defaultBranch.'),
+  'launch-standards-invalid': fix(
+    'The manifest fails check-standards.js, or the worktree\'s copy differs from the one read on the default branch; the detail lists every defect.',
+    'Fix the manifest on the default branch.'),
+  'launch-hooks-missing': fix(
+    'With isolateWorkers on, the target\'s .claude/settings.json on its base ref does not provide enforce-scope or require-handoff. Nothing was launched for that target.',
+    'Wire each hook by path in a hooks command, or enable agentic-work-packages in enabledPlugins in that file.'),
+  'launch-plugin-missing': fix(
+    'With isolateWorkers on, the standards manifest declares a plugin the target\'s settings file does not enable; the detail names it.',
+    'Enable it there as enabledPlugins["<name>@<marketplace>"]: true.'),
+  'launch-instructions-leak': fix(
+    'With isolateWorkers on, an ancestor of the worktree path holds CLAUDE.md, CLAUDE.local.md or .claude/CLAUDE.md; the detail names each file. Nothing was launched.',
+    'Set worktreesDir to a directory with no such file in it or any ancestor, outside $HOME.'),
+};
+for (const stage of ['base-ref', 'branch-exists', 'clone', 'commit', 'fetch', 'ls-remote', 'mode', 'scope-base-mismatch', 'target', 'trust', 'worktree']) {
+  LAUNCH[`launch-${stage}`] = fix(
+    `The launch stopped at its ${stage} step; nothing was launched for the package. The detail says why.`,
+    'Fix the cause in the detail; the next cycle tries the launch again.');
+}
+
+const ENTRIES = {
+  'latched': fix(
+    'Consecutive cycles without movement reached the limit (three by default), or a verifier run left the lab unreverted. The runtime stops starting cycles.',
+    'Read the last reports, then fleet resume --reason "<what you concluded>".'),
+  'verify-not-reverted': fix(
+    'A verifier run finished without reverting the lab, so the lab may still hold that PR\'s change. The fleet is latched: nothing launches or verifies.',
+    'Restore the lab, then fleet resume --reason "<what you restored>".'),
+  'config-invalid': fix(
+    'A target\'s .claude/standards.json has a review policy and fleet.config.json has no reviewers, or fleet\'s own login is not in coordinators. Nothing ran after the sync, and the cycle exits 64.',
+    'Add a reviewer to fleet.config.json, or add fleet\'s login to coordinators (or run fleet as a coordinator account), as the detail names.'),
+
+  'escalation-cap': fix(
+    'A package failed maxEscalations times. The runtime holds it until you act.',
+    'Read its log under <stateDir>/logs/, then decide whether to split it, widen the plan, or re-cut it as a new package.'),
+  'blocker-overdue': fix(
+    'A parked BLOCKER.md carries a date that has passed.',
+    'Resolve the blocker per coordination.md §BLOCKER.md: record the decision on the epic, re-cut the lane in the issue if needed, and remove BLOCKER.md from the branch.'),
+  'label-foreign-actor': fix(
+    'With coordinators set, a package\'s agent-ready, cell:* or worker:* label was applied by an account not in that list (or by no known account). Fleet holds the package.',
+    'Read the issue timeline. A worker that labeled its own package self-promoted: remove the label and tell its operator. If the label is right, remove it and apply it again from a coordinator account.'),
+
+  'sync-failed': fix(
+    'The tracker read failed or was truncated; nothing was launched.',
+    'Fix the cause (page limit, auth) and run again.'),
+  'assign-failed': fix(
+    'The tracker read failed or was truncated; nothing was launched.',
+    'Fix the cause (page limit, auth) and run again.'),
+  'issues-failed': fix(
+    'The tracker read failed or was truncated; nothing was launched.',
+    'Fix the cause (page limit, auth) and run again.'),
+  'pulls-failed': fix(
+    'A target\'s PR list could not be read; that target\'s PRs are skipped this cycle.',
+    'Fix the cause in the detail (auth, network); the next cycle reads it again.'),
+  'sync-label-write-failed': fix(
+    'The sync could not write one or more labels, and the cycle exits 1.',
+    'Check fleet\'s account can label issues; the next cycle retries.'),
+  'promote-write-failed': fix(
+    'Promoting a package\'s label failed, and the cycle exits 1.',
+    'Fix the cause in the detail; the next cycle retries.'),
+  'assign-label-write-failed': fix(
+    'One or more worker: labels failed to write, and the cycle exits 1.',
+    'Check fleet\'s account can label issues; the next cycle retries.'),
+  'unlaunchable': fix(
+    'The issue\'s ### SCOPE.json block is missing, invalid, or names an empty lane. A cheapest package with no execution.verifiedBy is refused the same way.',
+    'Fix the issue body; the runtime never edits it.'),
+  'wip-cap': fix(
+    'The package waits: live sessions already fill the WIP cap.',
+    'Nothing, unless the cap is wrong; the package launches when a slot frees.'),
+  'worker-vanished': fix(
+    'A worker\'s process is gone with no exit file; it is relaunched.',
+    'Read its log under <stateDir>/logs/ if it keeps happening.'),
+  'worker-vanished-repeat': fix(
+    'A worker vanished again after a relaunch; it is held, not relaunched.',
+    'Read its log under <stateDir>/logs/ and find why the process dies.'),
+  'no-movement': fix(
+    'Packages were dispatchable and none launched.',
+    'Read the report\'s counts and the launch rows to see why nothing started.'),
+  'report-post-failed': fix(
+    'The cycle report could not be posted to the tracker.',
+    'Fix the cause in the detail (auth, network).'),
+  'locked': fix(
+    'Another cycle is running.',
+    'Wait.'),
+  'login-failed': fix(
+    'With coordinators set, gh api user failed, so fleet cannot tell its own label writes from another account\'s. Nothing ran after the sync.',
+    'Fix gh auth.'),
+  'label-actors-failed': fix(
+    'The package\'s timeline could not be read, so it is held as if flagged.',
+    'Fix the cause in the detail (auth, rate limit); the next cycle reads it again.'),
+  'ready-label-write-failed': fix(
+    'Adding or removing ready-for-review on a PR failed, and the cycle exits 1.',
+    'Check that the label exists (fleet doctor) and that fleet\'s account can label PRs; the next cycle retries.'),
+  'ready-list-failed': fix(
+    'A target\'s open PRs could not be listed, and no label changed there this cycle.',
+    'Fix the cause in the detail; the next cycle lists them again.'),
+
+  'verify-unreachable': fix(
+    'The verifier did not answer. The in-flight record is kept and read again next cycle.',
+    'Start the runner on its configured port.'),
+  'verify-refused': fix(
+    'The verifier answered 409 for a reason other than a run already going. The reason is commented on the PR, and the PR is skipped until its head changes.',
+    'Read the reason on the PR and fix it.'),
+  'verify-bad-sha': fix(
+    'The run record\'s verify.headSha is not a full 40-character lowercase sha, so it was not stamped.',
+    'Fix the runner.'),
+  'verify-pr-missing': fix(
+    'A run finished for a PR that is not in the target\'s PR list (past the page limit). The record is kept.',
+    'Raise FLEET_PAGE_LIMIT.'),
+  'verify-post-failed': fix(
+    'The POST to the verifier got an unexpected answer. The detail names which.',
+    'Fix the cause in the detail.'),
+  'verify-write-failed': fix(
+    'A PR comment or title edit failed. The detail names which.',
+    'Fix the cause in the detail.'),
+  'verify-redispatch-failed': fix(
+    'A failed PR\'s worker could not be re-dispatched (no closed session on this machine). The detail names which.',
+    'Fix the cause in the detail.'),
+  'verify-stale': fix(
+    'Reported, not a fault: the PR head moved during the run (or the PR closed), the result was discarded, and the PR is posted again.',
+    'Nothing.'),
+
+  'review-wrote': fix(
+    'A reviewer moved its worktree\'s HEAD or changed a file in it; its verdict was discarded and nothing was stamped.',
+    'Fix the reviewer\'s command or permissions, and check that the reviewer cannot push or write to the tracker.'),
+  'review-invalid': fix(
+    'The reviewer left no verdict at {out}, or one that is not {"verdict":"pass"|"fail","findings":[...]}.',
+    'Read its log under <stateDir>/review/.'),
+  'review-timeout': fix(
+    'The reviewer ran past its timeoutMinutes and was killed. Nothing was stamped.',
+    'Raise timeoutMinutes or find why the reviewer hangs.'),
+  'review-launch-failed': fix(
+    'The reviewer\'s worktree, diff or manifest read failed. The detail names which.',
+    'Fix the cause in the detail.'),
+  'review-write-failed': fix(
+    'A PR comment failed; the verdict is read again next cycle. The detail names which.',
+    'Fix the cause in the detail.'),
+  'review-redispatch-failed': fix(
+    'A failed PR\'s worker could not be re-dispatched (no session record on this machine). The detail names which.',
+    'Fix the cause in the detail.'),
+  'review-pr-missing': fix(
+    'The PR is past the page limit.',
+    'Raise FLEET_PAGE_LIMIT.'),
+  'review-stale': fix(
+    'Reported, not a fault: the PR head moved during the review, or the PR closed; the verdict was discarded.',
+    'Nothing.'),
+
+  'merge-protected-refused': fix(
+    'An autoMerge target has a package PR whose base is a protected branch. It was not merged, and no condition was checked.',
+    'Retarget the PR to the integration branch, or merge it by hand if a person means to.'),
+  'merge-failed': fix(
+    'gh pr merge refused a PR that met the condition; the detail carries gh\'s message. It is not retried this cycle.',
+    '"Head branch was modified" means a push landed after the checks: the next cycle judges the new head. Anything else is often a branch-protection rule fleet cannot see.'),
+  'merge-view-failed': fix(
+    'The PR could not be read before the merge; nothing merged.',
+    'Fix the cause in the detail.'),
+  'merge-sha-unread': fix(
+    'The PR merged and its merge commit could not be read afterwards.',
+    'Fix the cause in the detail.'),
+
+  'no-progress': fix(
+    'The progress check held a review-failed package whose reworks stopped converging (needs-decision, repeat or not-converging). agent-ready was removed, so nothing re-dispatches it.',
+    'Read the hold comment and the reviews, settle the cause, then add agent-ready back.'),
+  'progress-check-failed': fix(
+    'The package issue\'s comments could not be read; the package is not re-dispatched this cycle.',
+    'Fix the cause; the next cycle checks again.'),
+  'progress-write-failed': fix(
+    'Removing agent-ready failed (the next cycle tries again), or the hold comment failed after the label came off.',
+    'In the second case read the reviews yourself; adding agent-ready back runs the check again.'),
+
+  ...LAUNCH,
+};
+
+export function kindOf(code) {
+  if (HALT.has(code)) return 'halt';
+  if (DECISION.has(code)) return 'decision';
+  return 'fix';
+}
+
+export const ALARM_CODES = Object.fromEntries(
+  Object.entries(ENTRIES).map(([code, e]) => [code, { kind: kindOf(code), ...e }]),
+);
+
+// The entry for a code, or null when the table has none: the view says so
+// rather than guess a meaning.
+export function entryOf(code) {
+  return Object.hasOwn(ALARM_CODES, code) ? ALARM_CODES[code] : null;
+}

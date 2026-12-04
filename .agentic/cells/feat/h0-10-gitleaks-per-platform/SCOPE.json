@@ -1,0 +1,28 @@
+{
+  "feature": "h0-10-gitleaks-per-platform",
+  "project": "nodots-orchestrator",
+  "branch": "feat/h0-10-gitleaks-per-platform",
+  "allowedPaths": [
+    "scripts/check-secrets.sh",
+    "scripts/tests/check-secrets.test.sh",
+    "scripts/tests/gate-h-hardening.test.sh"
+  ],
+  "forbiddenPaths": [
+    "scripts/test.sh",
+    ".gitleaks.toml",
+    ".github/**",
+    ".claude/**",
+    "plugins/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    "docs/**"
+  ],
+  "dependsOn": [],
+  "estimatedScope": "a per-platform pin table and checksum tool fallback in one script, its two test suites",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}
