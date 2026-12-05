@@ -1,5 +1,21 @@
 # Release notes
 
+## fleet 0.8.1 (2026-12-05)
+
+A fix for a queued Gitea Actions run (#350, #351). agentic-work-packages is unchanged at 1.8.2. Platform support is unchanged: `fleet` runs on macOS and Linux only.
+
+### What is in this release
+
+- **A queued Gitea Actions run no longer reads as 1970-01-01** (#350). Gitea gives a run no `created_at`, and a queued run a zero `started_at`, so launch refused with `launch-ci-stale`. fleet treats a zero time as absent and dates a run with no start time by the committer date of its head commit. A head commit fleet cannot read is an error.
+
+### Known issues
+
+- **Fleet does not re-dispatch a PR whose CI is red after a passing review**, and a closed PR or session blocks a relaunch (#265).
+- **A worker's allow rules refuse some command forms**, and a denial parks the package (#330).
+- **`plugins/fleet/tests/stop.test.sh` fails on macOS**: `setsid` is absent, so `bash scripts/test.sh` ends `FAILED` there.
+- **Windows hosts** for `fleet` (#148).
+- **`fleet ui` peers on Gitea**: a peer is read from GitHub.
+
 ## agentic-work-packages 1.8.2, fleet 0.8.0 (2026-12-04)
 
 Gitea as tracker and code host (#345, #348). Platform support is unchanged: `fleet` runs on macOS and Linux only.
