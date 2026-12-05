@@ -28,6 +28,13 @@ const PAGE = 50;
 const STATE = pr => (pr.state === 'open' ? 'OPEN' : pr.merged ? 'MERGED' : 'CLOSED');
 const CHECK = { success: ['pass', 'SUCCESS'], pending: ['pending', 'PENDING'], failure: ['fail', 'FAILURE'], error: ['fail', 'FAILURE'], warning: ['fail', 'FAILURE'] };
 
+// A timestamp, or null for none and for Go's and Unix's zero times.
+function realTime(t) {
+  if (!t) return null;
+  const ms = Date.parse(t);
+  return Number.isFinite(ms) && ms > 0 ? t : null;
+}
+
 function pullShape(p) {
   return {
     number: p.number, title: p.title, body: p.body || '', state: STATE(p),
@@ -237,7 +244,16 @@ class GiteaForge {
     const r = this.call('GET', `/repos/${repo}/actions/runs?branch=${encodeURIComponent(branch)}&limit=1`);
     if (!r.ok || !r.json || !Array.isArray(r.json.workflow_runs)) return { ok: false, error: `runs query for ${repo}@${branch}: ${r.error || 'no runs list'}` };
     const last = r.json.workflow_runs[0];
-    return { ok: true, enabledWorkflows: enabled, lastRunAt: last ? (last.created_at || last.started_at || null) : null };
+    if (!last) return { ok: true, enabledWorkflows: enabled, lastRunAt: null };
+    // Gitea gives a run no created_at, and a queued run a zero started_at
+    // (1970-01-01). Such a run is dated by its head commit, the push that queued it.
+    let at = realTime(last.created_at) || realTime(last.started_at);
+    if (!at && last.head_sha) {
+      const c = this.call('GET', `/repos/${repo}/git/commits/${last.head_sha}?stat=false&verification=false&files=false`);
+      if (!c.ok) return { ok: false, error: `commit query for ${repo}@${last.head_sha}: ${c.error}` };
+      at = realTime(c.json && (c.json.created || (c.json.commit && c.json.commit.committer && c.json.commit.committer.date)));
+    }
+    return { ok: true, enabledWorkflows: enabled, lastRunAt: at };
   }
 }
 

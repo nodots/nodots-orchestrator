@@ -2,6 +2,7 @@
 # Gitea as the forge (#345), against a Gitea API stub (stubs/gitea-server.js).
 #   A. the forge config: validation and discovery from the clone
 #   B. forge/gitea.js: the Tracker's reads and writes in gh's shapes
+#   B2. ciStatus dates a queued run (zero started_at) by its head commit (#350)
 #   C. bin/gh-gitea.js: gh commands for a Gitea repo; any other repo goes to the real gh
 #   D. a cycle --apply on a fleet whose host and target are on Gitea makes no
 #      call to the real gh, and writes its label on Gitea
@@ -39,7 +40,7 @@ fs.writeFileSync(process.argv[2], JSON.stringify({ token: 'tok-1', login: 'coord
   ],
   comments: {}, timeline: { 2: [{ type: 'label', body: '1', label: { name: 'agent-ready' }, user: { login: 'coordinator' } }, { type: 'label', body: '1', label: { name: 'cell:queued' }, user: { login: 'coordinator' } }] },
   statuses: { ['d'.repeat(40)]: [{ context: 'ci / test', status: 'success' }] },
-  branches: ['main', 'feat/g1-2'], files: {}, workflows: [{ state: 'active' }], runs: [{ created_at: new Date().toISOString() }],
+  branches: ['main', 'feat/g1-2'], files: {}, workflows: [{ state: 'active' }], runs: [{ status: 'completed', started_at: new Date().toISOString(), head_sha: 'e'.repeat(40) }],
 } } }, null, 2));
 JS
 node "$HERE/stubs/gitea-server.js" > "$TMP/server.out" 2>&1 &
@@ -120,6 +121,26 @@ assert_contains "$(sed -n 5p <<<"$B")" "HTTP 409: head out of date" "B: mergePr 
 assert_eq '{"agent-ready":"coordinator","cell:queued":"coordinator"}' "$(sed -n 6p <<<"$B")" "B: labelActors reads the label events of the timeline"
 assert_eq "true" "$(sed -n 7p <<<"$B")" "B: ciStatus reads the Actions workflows and runs"
 assert_contains "$(sed -n 8p <<<"$B")" "HTTP 401" "B: a wrong token is an error, not an empty answer"
+
+# --- B2. a queued run's date (#350) --------------------------------------------------------
+# Gitea 1.27 sends no created_at on a run, and a queued run has started_at 1970-01-01.
+setruns() { node -e "
+const fs = require('fs'), f = process.argv[1], s = JSON.parse(fs.readFileSync(f, 'utf8'));
+Object.assign(s.repos['acme/prog'], JSON.parse(process.argv[2])); fs.writeFileSync(f, JSON.stringify(s, null, 2));
+" "$GITEA_STUB_DIR/state.json" "$1"; }
+ci() { js "
+const { GiteaForge } = require('$FLEET/src/forge/gitea');
+console.log(JSON.stringify(new GiteaForge({ url: '$URL', token: 'tok-1' }).ciStatus('acme/prog', 'main')));
+"; }
+setruns '{"runs":[{"status":"completed","started_at":"2026-01-02T03:04:05Z","head_sha":"eeee"}],"commits":{"eeee":"2025-01-01T00:00:00Z"}}'
+assert_eq '{"ok":true,"enabledWorkflows":1,"lastRunAt":"2026-01-02T03:04:05Z"}' "$(ci)" "B2: a run that started is dated by started_at"
+setruns '{"runs":[{"status":"queued","started_at":"1970-01-01T00:00:00Z","completed_at":"1970-01-01T00:00:00Z","created_at":null,"head_sha":"eeee"}]}'
+assert_eq '{"ok":true,"enabledWorkflows":1,"lastRunAt":"2025-01-01T00:00:00Z"}' "$(ci)" "B2: a queued run is dated by its head commit, not 1970-01-01"
+setruns '{"runs":[{"status":"queued","started_at":"1970-01-01T00:00:00Z","head_sha":"ffff"}]}'
+assert_contains "$(ci)" "commit query for acme/prog@ffff" "B2: a head commit that cannot be read is an error, not a 1970 date"
+setruns '{"runs":[{"status":"queued","started_at":"0001-01-01T00:00:00Z"}]}'
+assert_eq '{"ok":true,"enabledWorkflows":1,"lastRunAt":null}' "$(ci)" "B2: a zero time with no head commit is no date"
+setruns "{\"runs\":[{\"status\":\"completed\",\"started_at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\",\"head_sha\":\"eeee\"}]}"
 
 # --- C. the gh shim ------------------------------------------------------------------------
 printf '#!/bin/sh\necho "$*" >> %s\necho real-gh\n' "$TMP/realgh.log" > "$TMP/realgh"; chmod +x "$TMP/realgh"; : > "$TMP/realgh.log"
