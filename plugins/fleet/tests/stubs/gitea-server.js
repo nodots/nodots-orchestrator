@@ -7,7 +7,8 @@
 //     title,body,state,merged,head:{ref,sha},base:{ref},mergeable,draft,merge_commit_sha}],
 //     comments: {"<n>": [{id,body,created_at}]}, timeline: {"<n>": [...]},
 //     statuses: {"<sha>": [{context,status}]}, branches: [names],
-//     files: {"<ref>:<path>": text}, workflows: [{state}], runs: [{created_at}] } } }
+//     files: {"<ref>:<path>": text}, workflows: [{state}],
+//     runs: [{status,started_at,head_sha}], commits: {"<sha>": date} } } }
 // Writes go back to state.json. Every request is logged to requests.log as
 // "<METHOD> <path>". Like Gitea, an unknown label in ?labels= filters nothing.
 // Prints "listening <port>" once bound to 127.0.0.1.
@@ -114,6 +115,10 @@ const server = http.createServer((req, res) => {
     }
     if (rest === '/actions/workflows') return send(200, { workflows: s.workflows || [] });
     if (rest === '/actions/runs') return send(200, { workflow_runs: s.runs || [] });
+    if ((m = /^\/git\/commits\/([0-9a-f]+)$/.exec(rest))) {
+      const date = (s.commits || {})[m[1]];
+      return date ? send(200, { sha: m[1], created: date, commit: { committer: { date } } }) : send(404, { message: 'not found' });
+    }
     return send(404, { message: `stub: ${req.method} ${p} not handled` });
   });
 });
