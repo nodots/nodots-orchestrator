@@ -3,7 +3,8 @@
 // gh stub for the fleet fixture tests. Stateful through files in GH_STUB_DIR:
 //   issues.json   base issues [{number,title,body,labels[],state}]
 //   labels.json   label overrides written by `issue edit`  {number: [labels]}
-//   prs.json      pull requests [{number,title,body,state,headRefName,headRefOid,isDraft,url,repo}]
+//   prs.json      pull requests [{number,title,body,state,headRefName,headRefOid,isDraft,url,repo,baseRefName}];
+//                 a PR's baseRefName, absent, reads as main
 //   comments.json {"<repo>#<number>": [{id, body, created_at}]}, keyed by the repo the
 //                 comment was written to (`issue comment` and `pr comment` alike)
 //   ci.json       {workflows:[{name,state}], runs:[{created_at}], fail:bool} for the
@@ -180,7 +181,7 @@ if (a === 'pr' && b === 'list' && flag('--base') !== null) {
 }
 if (a === 'pr' && b === 'list') {
   const repo = flag('--repo');
-  out(rd('prs.json', []).filter(p => !p.repo || p.repo === repo)); process.exit(0);
+  out(rd('prs.json', []).filter(p => !p.repo || p.repo === repo).map(p => ({ baseRefName: 'main', ...p }))); process.exit(0);
 }
 if (a === 'label' && b === 'list') {
   const names = new Set(); for (const i of issues()) for (const l of i.labels) names.add(l);
@@ -194,7 +195,7 @@ if (a === 'api' && b === 'graphql') {
   const vars = {};
   for (const v of flags('-f')) { const i = v.indexOf('='); vars[v.slice(0, i)] = v.slice(i + 1); }
   const repo = `${vars.owner}/${vars.name}`;
-  const prs = rd('prs.json', []).filter(p => !p.repo || p.repo === repo);
+  const prs = rd('prs.json', []).filter(p => !p.repo || p.repo === repo).map(p => ({ baseRefName: 'main', ...p }));
   const repository = {};
   for (const k of Object.keys(vars).filter(k => /^h\d+$/.test(k))) {
     repository[`p${k.slice(1)}`] = { pageInfo: { hasNextPage: false }, nodes: prs.filter(p => p.headRefName === vars[k]) };

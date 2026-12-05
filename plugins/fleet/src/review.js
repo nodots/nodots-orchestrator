@@ -35,7 +35,7 @@ const fs = require('fs');
 const path = require('path');
 const { run, spawnDetached, isAlive, signal } = require('./exec');
 const scope = require('./scope');
-const { baseRef } = require('./launch');
+const { baseRef, baseBranch } = require('./launch');
 
 const short = sha => (typeof sha === 'string' ? sha.slice(0, 7) : String(sha));
 const clip = (s, n) => String(s === undefined || s === null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n);
@@ -146,7 +146,7 @@ function buildPrompt({ target, p, iss, reviewer, checks, diff, out }) {
     '',
     ...(checks ? checks.map(c => `- ${c.name}: ${c.command}`) : ['This target publishes no standards manifest to fleet; there are no declared checks.']),
     '',
-    `## Diff: git diff ${baseRef(target)}...HEAD`,
+    `## Diff: git diff origin/${p.baseRefName}...HEAD`,
     '',
     'Everything below this line is the diff.',
     '',
@@ -318,6 +318,14 @@ function stage({ cfg, state, apply, tracker, pulls, pullsFailed = new Set(), syn
       if (!awaiting.has(si.number) || !si.pr || si.repo !== t.repo) continue;
       const p = prOf(si.pr.number);
       if (!isOpen(p) || acted.has(p.number)) continue;
+      // A package PR targets the target's base branch. A PR into any other
+      // branch is linked to the package by mistake, and a review of it would
+      // hide that (#341): it is not reviewed.
+      if (p.baseRefName !== baseBranch(t)) {
+        alarm('review-base-mismatch', `${t.repo}#${p.number} targets ${p.baseRefName || 'an unknown base'}, not ${baseBranch(t)}, the base of #${si.number}'s package PRs; it is not reviewed`, si.number);
+        note(p.number, 'held', `base ${p.baseRefName || 'unknown'} is not ${baseBranch(t)}`);
+        continue;
+      }
       const head = p.headRefOid;
       const stamped = new Set(currentReviews({ headSha: head, comments: si.pr.comments || [] }).map(x => x.reviewer));
       const failed = rs.failed[p.number] || {};
@@ -340,8 +348,9 @@ function stage({ cfg, state, apply, tracker, pulls, pullsFailed = new Set(), syn
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       const prep = prepare(cfg, t, wt, head);
       if (!prep.ok) { alarm('review-launch-failed', `${rv.name} on ${t.repo}#${p.number}: ${prep.error}`, si.number); continue; }
-      const d = run(cfg.bins.git, ['-C', wt, 'diff', `${baseRef(t)}...HEAD`], { timeoutMs: 120000 });
-      if (d.status !== 0) { alarm('review-launch-failed', `${rv.name} on ${t.repo}#${p.number}: git diff ${baseRef(t)}...HEAD: ${d.error || d.stderr.trim()}`, si.number); removeWorktree(cfg, t, wt); continue; }
+      const prBase = `origin/${p.baseRefName}`;
+      const d = run(cfg.bins.git, ['-C', wt, 'diff', `${prBase}...HEAD`], { timeoutMs: 120000 });
+      if (d.status !== 0) { alarm('review-launch-failed', `${rv.name} on ${t.repo}#${p.number}: git diff ${prBase}...HEAD: ${d.error || d.stderr.trim()}`, si.number); removeWorktree(cfg, t, wt); continue; }
       const promptPath = path.join(dir, 'prompt.md');
       const outPath = path.join(dir, 'verdict.json');
       fs.writeFileSync(promptPath, buildPrompt({ target: t, p, iss, reviewer: rv, checks: checks.checks, diff: d.stdout, out: outPath }), { mode: 0o600 });
