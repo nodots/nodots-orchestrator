@@ -320,9 +320,9 @@ JS
     exit 75
   fi
 
-  # One pass in node: match PRs to issues by the issue reference in the PR, and
-  # branches to issues by the package id, which the numbering rules require to
-  # appear in the issue title, the branch name and the PR title alike.
+  # One pass in node: match PRs to issues by head branch (the SCOPE.json branch,
+  # or a branch carrying the package id), and branches to issues by the package
+  # id, which the numbering rules require in the issue title and branch name.
   SYNC_CELLS_EPIC="$EPIC" node - "$TMP" "$REPO" "${TARGETS[@]}" <<'JS' > "$TMP/state.json" || exit 70
 'use strict';
 const fs = require('fs'), path = require('path');
@@ -343,15 +343,21 @@ const idMatcher = id => {
   const sep = esc.replace(/\\\./g, '[.\\-]');
   return new RegExp(`(^|[^a-z0-9])${sep}([^a-z0-9]|$)`, 'i');
 };
-// A PR belongs to an issue when its title carries the reference or its body
-// closes it (GitHub's closing keywords). A bare mention in the body does not
-// count: "skips two routes (T5.1d, #363, must delete the list)" is a note
-// about #363, not #363's PR, and matching it would relabel a package merged
-// on the strength of someone else's PR.
-const CLOSES = 'close[sd]?|fix(?:e[sd])?|resolve[sd]?';
-const refsIssue = (pr, n) =>
-  new RegExp(`#${n}(?!\\d)`).test(pr.title || '') ||
-  new RegExp(`\\b(?:${CLOSES})\\s*:?\\s+(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#${n}(?!\\d)`, 'i').test(pr.body || '');
+// The branch a package's SCOPE.json names, as fleet's scope.js extracts it.
+const scopeBranch = body => {
+  const text = String(body || '');
+  const h = /^#{2,4}\s*`?SCOPE\.json`?\s*$/im.exec(text);
+  const fence = /```(?:json)?[^\n]*\n([\s\S]*?)\n```/m.exec(text.slice(h ? h.index + h[0].length : 0));
+  try { const s = fence && JSON.parse(fence[1]); return s && typeof s.branch === 'string' && s.branch ? s.branch : null; } catch { return null; }
+};
+// A PR belongs to a package only when its head is the package's branch: the
+// branch its SCOPE.json names, or, with none named, a branch carrying its
+// package id. An issue reference or a package id in a PR's title or body never
+// matches: a PR that merges the integration branch onward and names the
+// package in its title is not the package's PR (#342), and neither is a PR
+// whose body mentions the package in passing.
+const isPackageHead = (pr, id, scoped) =>
+  scoped ? pr.headRefName === scoped : Boolean(id) && idMatcher(id).test(String(pr.headRefName || ''));
 
 // Each package names its target repo on its header line:
 //   **Part of** #1 · **Phase 1 · name** · **Repo:** `owner/repo`
@@ -396,9 +402,8 @@ for (const issue of issues) {
   const prPool = prs.filter(inScope);
   const brPool = branches.filter(inScope);
 
-  const pr = prPool.find(p => refsIssue(p, issue.number))
-          || (id && prPool.find(p => idMatcher(id).test(String(p.title))))
-          || null;
+  const scoped = scopeBranch(issue.body);
+  const pr = prPool.find(p => isPackageHead(p, id, scoped)) || null;
   const brMatch = pr ? null : (id ? brPool.find(b => idMatcher(id).test(b.name)) : null);
   const branch = pr ? pr.headRefName : (brMatch ? brMatch.name : null);
 

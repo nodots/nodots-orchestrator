@@ -170,9 +170,13 @@ collection to judge it against, "unchanged" would be indistinguishable from
 "nothing to do", and the label would silently rot. Add the `--target` it asks
 for and run again.
 
-The script matches a PR to an issue by the `#<number>` reference in the PR, and
-a branch to an issue by the package ID — which is why the numbering rules
-require that ID in the issue title, the branch name and the PR title alike.
+The script matches a PR to a package by its head branch: the branch the
+package's SCOPE.json names, or, with none named, a branch carrying the package
+ID. An issue reference or a package ID in a PR's title or body never matches,
+so a PR that merges the integration branch onward and names the package is not
+the package's PR. A branch is matched to an issue by the package ID — which is
+why the numbering rules require that ID in the issue title, the branch name and
+the PR title alike.
 Branch matching ignores case and treats `.` and `-` alike, so package `M1.3`
 finds `feat/m1-3-validation`, but it is bounded: `M1.3` never claims `M1.30`'s
 branch.

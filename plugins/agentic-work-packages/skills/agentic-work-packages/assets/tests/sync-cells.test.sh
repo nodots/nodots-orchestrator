@@ -274,7 +274,7 @@ assert_contains "$(printf '%s' "$OUT" | grep -E '^#33 ' || true)" "unchanged" "n
 # --- a PR that merely mentions an issue is not that issue's PR -------------
 # Regression from a host repo: T5.1c's PR body said "skips two routes (T5.1d,
 # #363, must delete the list)", and sync relabelled #363 cell:merged on the
-# strength of T5.1c's merge. Only a title reference or a closing keyword counts.
+# strength of T5.1c's merge. A PR counts for a package only on its head branch.
 cat > "$STUB/gh" <<'GH'
 #!/usr/bin/env bash
 case "$1 $2" in
@@ -309,11 +309,11 @@ esac
 GH
 chmod +x "$STUB/gh"
 OUT=$(GH_BIN="$STUB/gh" bash "$SCRIPT" --repo acme/host 2>/dev/null)
-assert_contains "$(printf '%s' "$OUT" | grep -E '^#41 ' || true)" "cell:merged" "Closes #41 in the body claims the PR"
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#41 ' || true)" "cell:merged" "P1.1's PR, on its id branch, claims it"
 assert_contains "$(printf '%s' "$OUT" | grep -E '^#42 ' || true)" "unchanged"   "a bare mention of #42 in another PR's body does not claim it"
 assert_not_contains "$(printf '%s' "$OUT" | grep -E '^#42 ' || true)" "merged" "the mentioned package is not relabelled merged"
-assert_contains "$(printf '%s' "$OUT" | grep -E '^#43 ' || true)" "cell:merged" "Fixes: owner/repo#43 claims the PR"
-assert_contains "$(printf '%s' "$OUT" | grep -E '^#44 ' || true)" "cell:merged" "#44 in the PR title claims the PR"
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#43 ' || true)" "cell:merged" "P1.3's PR, on its id branch, claims it with no id in the title"
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#44 ' || true)" "cell:merged" "P1.4's PR, on its id branch, claims it"
 
 # --- a PR title claims a package only by the bounded package id -------------
 # Regression from this repo: package S1.1 (#124) was relabelled cell:merged when
@@ -996,5 +996,56 @@ assert_contains "$(printf '%s' "$OUT" | grep -E '^#1 ')" "cell:merged" "--label:
 assert_contains "$(printf '%s' "$OUT" | grep -E '^#2 ')" "cell:merged" "--label: #2's PR, on its SCOPE.json branch, is found"
 OUT=$(bash "$SCRIPT" --repo example/host --label '' 2>&1); EXIT=$?
 assert_eq 64 "$EXIT" "--label with no name exits 64"
+
+# --- a merge-up PR is not the package's PR (#342) ---------------------------
+# A package's PR merged into the integration branch; a newer PR from the
+# integration branch into development names the package and its issue in the
+# title. pr list returns it first. The package keeps its own merged PR. A PR
+# that closes a package from a branch other than the package's does not count,
+# and a SCOPE.json branch is matched exactly.
+cat > "$STUB/gh" <<'GH'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "issue list")
+    cat <<'JSON'
+[
+  {"number": 61, "title": "Q1.1 Merged package", "state": "CLOSED", "labels": [{"name": "cell:merged"}]},
+  {"number": 62, "title": "Q1.2 Queued package", "state": "OPEN", "labels": [{"name": "cell:queued"}]},
+  {"number": 63, "title": "Q1.3 Scoped package", "state": "OPEN", "labels": [{"name": "cell:queued"}],
+   "body": "### SCOPE.json\n```json\n{\"branch\": \"lane/q-three\"}\n```"}
+]
+JSON
+    ;;
+  "pr list")
+    cat <<'JSON'
+[
+  {"number": 73, "title": "chore: merge integration/q into development (Q1.1, #61)", "body": "Closes #61", "state": "OPEN",
+   "baseRefName": "development", "headRefName": "integration/q", "headRefOid": "3333333333333333333333333333333333333333"},
+  {"number": 72, "title": "[READY]: Q1.2 (#62)", "body": "Closes #62", "state": "MERGED",
+   "baseRefName": "integration/q", "headRefName": "fix/other-work", "headRefOid": "2222222222222222222222222222222222222222"},
+  {"number": 74, "title": "[READY]: Q1.3", "body": "Closes #63", "state": "MERGED",
+   "baseRefName": "integration/q", "headRefName": "feat/q1-3-elsewhere", "headRefOid": "4444444444444444444444444444444444444444"},
+  {"number": 71, "title": "[READY]: Q1.1", "body": "Closes #61", "state": "MERGED",
+   "baseRefName": "integration/q", "headRefName": "feat/q1-1", "headRefOid": "1111111111111111111111111111111111111111"}
+]
+JSON
+    ;;
+  "api "*)
+    case "$*" in
+      *"/branches"*) printf '%s\n' development integration/q ;;
+      *"BLOCKER.md"*) exit 1 ;;
+      *".default_branch"*) echo development ;;
+      *) : ;;
+    esac
+    ;;
+  *) exit 1 ;;
+esac
+GH
+chmod +x "$STUB/gh"
+OUT=$(GH_BIN="$STUB/gh" bash "$SCRIPT" --repo acme/host --emit-state "$TMP/q-state.json" 2>/dev/null)
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#61 ' || true)" "unchanged" "#342: a merge-up PR naming #61 in its title leaves Q1.1 merged"
+assert_eq "71" "$(node -e 'const s=require(process.argv[1]);process.stdout.write(String(s.issues.find(i=>i.number===61).pr.number))' "$TMP/q-state.json")" "#342: Q1.1 is linked to its own PR, not the merge-up PR"
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#62 ' || true)" "unchanged" "a PR closing #62 from a branch that is not Q1.2's does not claim it"
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#63 ' || true)" "unchanged" "a package with a SCOPE.json branch is not claimed by a PR on another branch carrying its id"
 
 finish
