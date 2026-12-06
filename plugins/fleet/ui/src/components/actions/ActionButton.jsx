@@ -39,23 +39,29 @@ export const MAX_REASON = 500;
 // one. The dialog cannot be closed while the action runs. onDone() is called
 // once a run has a result, so the caller can read the fleet again.
 // spec, for an action of one package: { label, progress, confirm(fleetId),
-// reason?: { label, helper, prefix } } in place of ACTION_TEXT[action]; a
-// reason is then asked for and sent as prefix + text. body: the other fields
-// the route takes, such as { issue }.
+// reason?: { label, helper, prefix, optional?, initial? }, editor? } in place of
+// ACTION_TEXT[action]; a reason is then asked for and sent as prefix + text
+// (an optional one only when given). editor: { initial, render(value, set),
+// ready(value), body(value) } puts a form in the dialog and merges its fields
+// into the body. body: the other fields the route takes, such as { issue }.
 export default function ActionButton({ fleetId, action, disabled, onDone, buttonProps, spec, body }) {
   const text = spec || ACTION_TEXT[action];
   const reasonSpec = spec ? spec.reason : action === 'resume' ? { label: 'Reason', helper: 'What you concluded from the last reports. Required; it is recorded.', prefix: '' } : null;
   const needsReason = Boolean(reasonSpec);
+  const editor = spec && spec.editor;
   const titleId = useId();
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState({ status: 'confirm' });
   const [reason, setReason] = useState('');
+  const [value, setValue] = useState(editor ? editor.initial : null);
 
-  const ready = !needsReason || reason.trim() !== '';
+  const reasonGiven = needsReason && reason.trim() !== '';
+  const ready = (!needsReason || reasonSpec.optional || reasonGiven) && (!editor || editor.ready(value));
 
   const start = () => {
     setPhase({ status: 'confirm' });
-    setReason('');
+    setReason((reasonSpec && reasonSpec.initial) || '');
+    if (editor) setValue(editor.initial);
     setOpen(true);
   };
   const close = () => { if (phase.status !== 'running') setOpen(false); };
@@ -63,7 +69,7 @@ export default function ActionButton({ fleetId, action, disabled, onDone, button
     e.preventDefault();
     if (phase.status !== 'confirm' || !ready) return;
     setPhase({ status: 'running' });
-    runAction(fleetId, action, { ...(body || {}), ...(needsReason ? { reason: `${reasonSpec.prefix || ''}${reason}` } : {}) }).then(
+    runAction(fleetId, action, { ...(body || {}), ...(editor ? editor.body(value) : {}), ...(reasonGiven ? { reason: `${reasonSpec.prefix || ''}${reason}` } : {}) }).then(
       result => {
         setPhase({ status: 'done', result });
         if (onDone) onDone(result);
@@ -78,10 +84,11 @@ export default function ActionButton({ fleetId, action, disabled, onDone, button
     content = (
       <>
         <DialogContentText>{text.confirm(fleetId)}</DialogContentText>
+        {editor && editor.render(value, setValue)}
         {needsReason && (
           <TextField
-            autoFocus
-            required
+            autoFocus={!editor}
+            required={!reasonSpec.optional}
             fullWidth
             multiline
             minRows={2}

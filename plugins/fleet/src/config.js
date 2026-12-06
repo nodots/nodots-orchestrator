@@ -141,6 +141,22 @@ function validBranchName(b) {
 function isProtected(cfg, target, branch) {
   return BUILTIN_PROTECTED.includes(branch) || branch === target.defaultBranch || (cfg.protectedBranches || []).includes(branch);
 }
+// workerAllow: permission rules a worker (and a coordinator) of this target
+// gets on top of the target's .claude/settings.json, passed to claude as
+// --allowedTools: a command the repository's settings do not allow, such as
+// Bash(docker compose *). Each a rule as Claude Code writes them: a tool name,
+// with an optional (specifier). doctor warns on a broad one, as for the
+// settings file's.
+const PERMISSION_RULE = /^[A-Za-z][A-Za-z0-9_]*(\([^()\n]+\))?$/;
+function validateWorkerAllow(t, target, i) {
+  if (t.workerAllow === undefined) { target.workerAllow = []; return; }
+  if (!Array.isArray(t.workerAllow)) fail(`targets[${i}].workerAllow must be a list of permission rules, such as "Bash(docker compose *)"`);
+  t.workerAllow.forEach((r, j) => {
+    if (typeof r !== 'string' || !PERMISSION_RULE.test(r) || r.startsWith('-')) fail(`targets[${i}].workerAllow[${j}] [${r}] is not a permission rule: a tool name with an optional (specifier), such as Bash(docker compose *)`);
+  });
+  target.workerAllow = [...t.workerAllow];
+}
+
 function validateIntegration(c, t, target, i) {
   if (t.integrationBranch !== undefined) {
     const b = t.integrationBranch;
@@ -252,6 +268,7 @@ function validate(raw, baseDir) {
     if (t.verify !== undefined) target.verify = validateVerify(t.verify, ci, i);
     target.standards = validateStandardsField(t.standards, i);
     validateIntegration(c, t, target, i);
+    validateWorkerAllow(t, target, i);
     return target;
   });
 

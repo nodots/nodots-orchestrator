@@ -119,7 +119,8 @@ function lastStamp(stampMod, comments, headSha) {
 
 // The package rows and dependsOn edges of tracker data, for a fleet whose owned
 // worker ids and session records are given (a peer has neither).
-function rowsOf(data, { stampMod, ownedIds, sessions }) {
+function rowsOf(data, { stampMod, ownedIds, sessions, coordinators = {} }) {
+  const coordList = Object.values(coordinators);
   const rows = data.issues.map(i => {
     const d = scope.describe(i);
     const sc = d.scope || {};
@@ -139,6 +140,8 @@ function rowsOf(data, { stampMod, ownedIds, sessions }) {
       phase: phaseLine(i.body),
       branch: typeof sc.branch === 'string' ? sc.branch : null,
       dependsOn: Array.isArray(sc.dependsOn) ? sc.dependsOn : [],
+      allowedPaths: Array.isArray(sc.allowedPaths) ? sc.allowedPaths : [],
+      forbiddenPaths: Array.isArray(sc.forbiddenPaths) ? sc.forbiddenPaths : [],
       problems: d.problems,
       pr: pr && { repo: pr.repo, number: pr.number, head: pr.headRefOid, state: String(pr.state).toUpperCase(), isDraft: Boolean(pr.isDraft), url: pr.url, ci: ciOf(pr) },
       stamp: pr ? lastStamp(stampMod, data.comments[`${pr.repo}#${pr.number}`] || [], pr.headRefOid) : null,
@@ -148,6 +151,12 @@ function rowsOf(data, { stampMod, ownedIds, sessions }) {
       // A work package: a cell: label, or a SCOPE.json block (even a broken
       // one). An issue with neither (a gate, a decision, a bug) is not one.
       package: status !== null || !(d.problems.length === 1 && d.problems[0] === scope.NO_BLOCK),
+      // A worker process runs for it now: a launching or running record whose
+      // pid is alive. A closed or parked record is a session that has ended.
+      sessionLive: Boolean(sessions[i.number] && ['launching', 'running'].includes(sessions[i.number].status) && isAlive(sessions[i.number].pid)),
+      // Its coordinator sessions whose process is alive (src/coordinate.js).
+      coordinators: coordList.filter(c => Number(c.issue) === i.number && c.pid && isAlive(c.pid))
+        .map(c => ({ branch: c.branch, onBranch: Boolean(c.onBranch), startedAt: c.startedAt, reason: c.reason, pid: c.pid })),
     };
   });
 
@@ -313,7 +322,7 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
     const data = await trackerData(fleet, opts);
     const state = new Store(cfg.stateDir).load();
     const stampMod = require(path.join(cfg.scriptsDir, 'stamp.js'));
-    const { rows, edges } = rowsOf(data, { stampMod, ownedIds: cfg.ownedIds, sessions: state.sessions });
+    const { rows, edges } = rowsOf(data, { stampMod, ownedIds: cfg.ownedIds, sessions: state.sessions, coordinators: state.coordinators || {} });
     // The cycle lock, read on every call (not cached with the tracker data):
     // the unblock wizard disables Apply while a cycle holds it.
     const lock = new Store(cfg.stateDir).peekLock(cfg.maxCycleMinutes * 60000);
@@ -357,7 +366,9 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
     const cfg = local(fleet, 'sessions').config;
     const state = new Store(cfg.stateDir).load();
     const list = Object.values(state.sessions).map(s => ({ ...s, alive: ['launching', 'running'].includes(s.status) && isAlive(s.pid) }));
-    return { stateDir: cfg.stateDir, streak: state.streak, latched: state.latched, lastCycleId: state.lastCycleId, unposted: state.unposted, sessions: list, dispatches: state.dispatches };
+    // The coordinator sessions of fleet coordinate (src/coordinate.js), one a package.
+    const coordinatorSessions = Object.values(state.coordinators || {}).map(c => ({ ...c, alive: isAlive(c.pid) }));
+    return { stateDir: cfg.stateDir, streak: state.streak, latched: state.latched, lastCycleId: state.lastCycleId, unposted: state.unposted, sessions: list, dispatches: state.dispatches, coordinatorSessions };
   }
 
   // Every cycle record, newest first by cycle id (an id starts with its UTC
