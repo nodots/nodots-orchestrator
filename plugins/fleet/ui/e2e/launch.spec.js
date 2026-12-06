@@ -88,6 +88,7 @@ function watchErrors(page) {
 
 async function openBoard(page) {
   await page.goto(url);
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
   await expect(page.getByRole('heading', { name: 'Board', level: 2 })).toBeVisible();
 }
 
@@ -127,6 +128,7 @@ test('Board: Dispatch runs fleet launch <issue> --apply once', async ({ page }) 
 test('Dependencies: the side panel offers Dispatch for the launchable package only', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(url);
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
   await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Dependencies' }).click();
   const graph = page.getByRole('group', { name: 'Dependency graph' });
   await expect(graph).toBeVisible();

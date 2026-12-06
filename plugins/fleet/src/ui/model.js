@@ -69,6 +69,31 @@ function prForBranch(pulls, branch) {
   return mine.reduce((best, p) => (!best || p.number > best.number ? p : best), null);
 }
 
+// Check-run and commit-status states, by the bucket a card counts them in.
+const CI_BUCKET = {
+  SUCCESS: 'pass', NEUTRAL: 'pass', SKIPPED: 'pass', COMPLETED: 'pass',
+  FAILURE: 'fail', ERROR: 'fail', TIMED_OUT: 'fail', CANCELLED: 'fail', ACTION_REQUIRED: 'fail', STARTUP_FAILURE: 'fail', STALE: 'fail',
+  QUEUED: 'pending', IN_PROGRESS: 'pending', PENDING: 'pending', WAITING: 'pending', EXPECTED: 'pending', REQUESTED: 'pending',
+};
+
+// ciOf(pr) -> { state, pass, fail, pending } | null: the head commit's check
+// rollup (tracker.js PR_FIELDS). null when the forge reports none, as the
+// Gitea shim does.
+function ciOf(pr) {
+  const nodes = pr && pr.commits && Array.isArray(pr.commits.nodes) ? pr.commits.nodes : [];
+  const roll = nodes.length && nodes[nodes.length - 1].commit ? nodes[nodes.length - 1].commit.statusCheckRollup : null;
+  if (!roll || typeof roll.state !== 'string') return null;
+  const ctx = roll.contexts || {};
+  const out = { state: roll.state, pass: 0, fail: 0, pending: 0 };
+  for (const list of [ctx.checkRunCountsByState, ctx.statusContextCountsByState]) {
+    for (const { state, count } of Array.isArray(list) ? list : []) {
+      const b = CI_BUCKET[state];
+      if (b && Number.isFinite(count)) out[b] += count;
+    }
+  }
+  return out;
+}
+
 // The last VERIFIED stamp in a PR's comments, in comment order, whatever sha it
 // names; current when that sha is the PR's head.
 function lastStamp(stampMod, comments, headSha) {
@@ -101,7 +126,7 @@ function rowsOf(data, { stampMod, ownedIds, sessions }) {
       branch: typeof sc.branch === 'string' ? sc.branch : null,
       dependsOn: Array.isArray(sc.dependsOn) ? sc.dependsOn : [],
       problems: d.problems,
-      pr: pr && { repo: pr.repo, number: pr.number, head: pr.headRefOid, state: String(pr.state).toUpperCase(), isDraft: Boolean(pr.isDraft), url: pr.url },
+      pr: pr && { repo: pr.repo, number: pr.number, head: pr.headRefOid, state: String(pr.state).toUpperCase(), isDraft: Boolean(pr.isDraft), url: pr.url, ci: ciOf(pr) },
       stamp: pr ? lastStamp(stampMod, data.comments[`${pr.repo}#${pr.number}`] || [], pr.headRefOid) : null,
       // Merged: the sync's cell:merged label, or the package PR merged.
       merged: status === 'cell:merged' || Boolean(pr && String(pr.state).toUpperCase() === 'MERGED'),
@@ -315,4 +340,4 @@ function parseLimit(query) {
 // The one model the routes share, so its cache is shared across them.
 const model = createModel();
 
-module.exports = { model, createModel, makeCached, readLocal, fleetIds, prForBranch, parseLimit, httpError, TTL_MS };
+module.exports = { model, createModel, makeCached, readLocal, fleetIds, prForBranch, parseLimit, httpError, TTL_MS, ciOf };

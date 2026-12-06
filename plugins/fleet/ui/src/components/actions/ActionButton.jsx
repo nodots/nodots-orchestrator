@@ -38,9 +38,14 @@ export const MAX_REASON = 500;
 // the result or the error. Resume asks for a reason and cannot be sent without
 // one. The dialog cannot be closed while the action runs. onDone() is called
 // once a run has a result, so the caller can read the fleet again.
-export default function ActionButton({ fleetId, action, disabled, onDone, buttonProps }) {
-  const text = ACTION_TEXT[action];
-  const needsReason = action === 'resume';
+// spec, for an action of one package: { label, progress, confirm(fleetId),
+// reason?: { label, helper, prefix } } in place of ACTION_TEXT[action]; a
+// reason is then asked for and sent as prefix + text. body: the other fields
+// the route takes, such as { issue }.
+export default function ActionButton({ fleetId, action, disabled, onDone, buttonProps, spec, body }) {
+  const text = spec || ACTION_TEXT[action];
+  const reasonSpec = spec ? spec.reason : action === 'resume' ? { label: 'Reason', helper: 'What you concluded from the last reports. Required; it is recorded.', prefix: '' } : null;
+  const needsReason = Boolean(reasonSpec);
   const titleId = useId();
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState({ status: 'confirm' });
@@ -58,7 +63,7 @@ export default function ActionButton({ fleetId, action, disabled, onDone, button
     e.preventDefault();
     if (phase.status !== 'confirm' || !ready) return;
     setPhase({ status: 'running' });
-    runAction(fleetId, action, needsReason ? { reason } : {}).then(
+    runAction(fleetId, action, { ...(body || {}), ...(needsReason ? { reason: `${reasonSpec.prefix || ''}${reason}` } : {}) }).then(
       result => {
         setPhase({ status: 'done', result });
         if (onDone) onDone(result);
@@ -81,11 +86,11 @@ export default function ActionButton({ fleetId, action, disabled, onDone, button
             multiline
             minRows={2}
             margin="normal"
-            label="Reason"
-            helperText="What you concluded from the last reports. Required; it is recorded."
+            label={reasonSpec.label}
+            helperText={reasonSpec.helper}
             value={reason}
             onChange={e => setReason(e.target.value)}
-            inputProps={{ maxLength: MAX_REASON }}
+            inputProps={{ maxLength: MAX_REASON - (reasonSpec.prefix || '').length }}
           />
         )}
       </>

@@ -13,6 +13,8 @@
  *   fleet stop <issue> [--apply] [--reason <text>]      stop one worker and hold its package; dry run unless --apply
  *   fleet close [--apply] [--force --reason <text>]    sync, then close the epic and end the fleet; dry run unless --apply
  *   fleet reopen --reason <text>                        reopen a closed fleet's epic; the cycle runs again
+ *   fleet relaunch <issue> --reason <text> [--apply]    send a worker back to a package whose branch is on origin
+ *   fleet fix-scope <issue> [--apply]                   rewrite SCOPE.json values the fleet does not accept
  *   fleet daemon --config <a.json> [--config <b.json> ...] [--interval <minutes>]
  *                                                       cycle --apply per config on an interval and on worker exit
  *   fleet standards init --target <owner/repo> [--write] draft the target's .claude/standards.json and validate it
@@ -60,7 +62,7 @@ function parse(argv) {
 }
 
 function usage(code = EXIT.usage) {
-  process.stderr.write(fs.readFileSync(__filename, 'utf8').split('\n').slice(4, 30).map(l => l.replace(/^ \*\s?/, '')).join('\n') + '\n');
+  process.stderr.write(fs.readFileSync(__filename, 'utf8').split('\n').slice(4, 32).map(l => l.replace(/^ \*\s?/, '')).join('\n') + '\n');
   process.exit(code);
 }
 
@@ -304,6 +306,38 @@ function main() {
     const r = require('../src/stop').stop(cfg, { issue: n, apply: Boolean(flags.apply), reason: flags.reason }, { store: new Store(cfg.stateDir), tracker: new Tracker(cfg.bins, cfg.forges) });
     process.stdout.write(JSON.stringify(r.report, null, 2) + '\n');
     process.stderr.write(`fleet stop: ${r.summary}\n`);
+    process.exit(r.exit);
+  }
+
+  if (cmd === 'fix-scope') {
+    // src/scope-fix.js. An unknown flag is refused, never ignored.
+    const unknown = Object.keys(flags).filter(k => !['apply', 'config'].includes(k));
+    if (unknown.length) process.stderr.write(`fleet fix-scope: unknown option ${unknown.map(k => `--${k}`).join(', ')}\n`);
+    const n = Number(pos[1]);
+    if (unknown.length || pos.length !== 2 || !/^\d+$/.test(String(pos[1])) || !(n > 0)) {
+      process.stderr.write('fleet fix-scope: usage: fleet fix-scope <issue> [--apply]\n');
+      process.exit(EXIT.usage);
+    }
+    const cfg = config(flags);
+    const r = require('../src/scope-fix').fixScope(cfg, { issue: n, apply: Boolean(flags.apply) }, { tracker: new Tracker(cfg.bins, cfg.forges) });
+    process.stdout.write(JSON.stringify(r.report, null, 2) + '\n');
+    process.stderr.write(`fleet fix-scope: ${r.summary}\n`);
+    process.exit(r.exit);
+  }
+
+  if (cmd === 'relaunch') {
+    // src/relaunch.js. An unknown flag is refused, never ignored.
+    const unknown = Object.keys(flags).filter(k => !['apply', 'reason', 'config'].includes(k));
+    if (unknown.length) process.stderr.write(`fleet relaunch: unknown option ${unknown.map(k => `--${k}`).join(', ')}\n`);
+    const n = Number(pos[1]);
+    if (unknown.length || pos.length !== 2 || !/^\d+$/.test(String(pos[1])) || !(n > 0) || typeof flags.reason !== 'string' || !flags.reason.trim()) {
+      process.stderr.write('fleet relaunch: usage: fleet relaunch <issue> --reason <text> [--apply]; the reason reaches the worker and the issue\n');
+      process.exit(EXIT.usage);
+    }
+    const cfg = config(flags);
+    const r = require('../src/relaunch').relaunch(cfg, { issue: n, reason: flags.reason, apply: Boolean(flags.apply) }, { store: new Store(cfg.stateDir), tracker: new Tracker(cfg.bins, cfg.forges) });
+    process.stdout.write(JSON.stringify(r.report, null, 2) + '\n');
+    process.stderr.write(`fleet relaunch: ${r.summary}\n`);
     process.exit(r.exit);
   }
 

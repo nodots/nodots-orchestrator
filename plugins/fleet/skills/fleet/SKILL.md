@@ -123,8 +123,45 @@ issue, with a reason), and Close fleet and Reopen fleet (`fleet close`,
 fleet, and is logged to `<stateDir>/ui-actions.jsonl`. A coordinator does not
 need the UI to run any of these; it is the same runtime seen in a browser.
 
+Its first view, Now, lists what needs a person (an alarm, the stop latch, an
+EXHAUSTION streak one cycle from it, a SCOPE.json the fleet cannot use, a
+blocked package, failing CI, a stale stamp, a stalled package, a PR ready to
+merge, a dependency on a branch no package builds) and what runs now. Each item
+has the button that deals with it: Merge PR (`gh pr merge --match-head-commit`,
+only with every check passed at the head), Rerun failed checks, Send to worker,
+Answer and relaunch, and Relaunch worker (all `fleet relaunch`), Fix issue
+(`fleet fix-scope`), Resume, Dry run, Run cycle, or a link to the PR, checks,
+issue or branch.
+
+## Fixing a package's SCOPE.json
+
+`fleet fix-scope <issue> [--apply]` rewrites the `execution.pattern`,
+`execution.model` and `execution.mode` values of a package's SCOPE.json block
+that the fleet does not accept to the one accepted value each names
+(`single-worker` to `solo`, `strongest available` to `strongest`, `session
+default` to `default`). The rest of the issue body is kept byte for byte, and
+`--apply` writes the body and comments each change. A value that names no
+accepted value or more than one, and every other problem (a block that is not
+JSON, an unsafe branch, empty `allowedPaths`), is left for a person and named;
+exit 1 when any is left.
+
+## Relaunching a package
+
+`fleet relaunch <issue> --reason <text> [--apply]` starts a worker on a package
+whose branch is already on origin, whatever its cell label: a stalled package
+(`cell:active`, no session, no PR), one whose PR fails CI, or one whose
+BLOCKER.md a person has answered. The cycle re-dispatches only from a session
+record of its own, and the sync derives `cell:active` and `cell:blocked` from
+the branch, so a relabel does not move such a package. The reason reaches the
+worker in its prompt, and `--apply` comments it on the issue. It refuses,
+writing nothing, a package with a live session, a merged PR, no branch on
+origin, no `worker:` label of an owned local worker, no `agent-ready`, a
+SCOPE.json the fleet cannot use, a full WIP cap, or a local worktree with
+commits origin lacks.
+
 It never hosts (`--host` is refused), never acts on a peer (a peer's actions
-answer 403), and never merges or unparks by itself. Its `cycle` action is the
+answer 403), and never merges or relaunches by itself: Merge PR and the
+relaunch buttons run only when a person confirms them. Its `cycle` action is the
 ordinary cycle, so a merge or an unpark that the cycle would do from the CLI is
 done from the UI too.
 

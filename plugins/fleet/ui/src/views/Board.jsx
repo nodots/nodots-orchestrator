@@ -77,14 +77,39 @@ function attemptText(dispatchState, id) {
   return `attempt ${last.n} · tier ${last.tier}`;
 }
 
+// The PR head's check rollup: failing when any check fails, running while any
+// is pending, passing when all pass. Nothing when the forge reports none.
+const CI_LOOK = {
+  fail: { word: 'failing', color: 'error' },
+  pending: { word: 'running', color: 'warning' },
+  pass: { word: 'passing', color: 'success' },
+};
+export function ciSummary(ci) {
+  if (!ci) return null;
+  const total = ci.pass + ci.fail + ci.pending;
+  const key = ci.fail > 0 || ci.state === 'FAILURE' || ci.state === 'ERROR' ? 'fail'
+    : ci.pending > 0 || ci.state === 'PENDING' || ci.state === 'EXPECTED' ? 'pending' : 'pass';
+  const parts = [`${ci.pass} pass`];
+  if (ci.fail) parts.push(`${ci.fail} fail`);
+  if (ci.pending) parts.push(`${ci.pending} pending`);
+  return { ...CI_LOOK[key], key, label: `CI ${CI_LOOK[key].word}`, detail: `${parts.join(', ')} of ${total}` };
+}
+
 function PullRequest({ pr }) {
   if (!pr) return <Typography variant="body2" color="text.secondary">no PR</Typography>;
   const text = `${pr.repo}#${pr.number}${pr.isDraft ? ' (draft)' : ''}`;
+  const ci = pr.state === 'OPEN' ? ciSummary(pr.ci) : null;
   // A tracker URL is untrusted: only http(s) becomes a link.
-  if (typeof pr.url === 'string' && /^https?:\/\//i.test(pr.url)) {
-    return <Link variant="body2" href={pr.url} target="_blank" rel="noreferrer">{text}</Link>;
-  }
-  return <Typography variant="body2">{text}</Typography>;
+  const link = typeof pr.url === 'string' && /^https?:\/\//i.test(pr.url)
+    ? <Link variant="body2" href={pr.url} target="_blank" rel="noreferrer">{text}</Link>
+    : <Typography variant="body2" component="span">{text}</Typography>;
+  return (
+    <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap' }}>
+      {link}
+      {ci && <Chip size="small" variant="outlined" color={ci.color} label={ci.label} title={ci.detail} aria-label={`${ci.label}: ${ci.detail}`} />}
+      {ci && <Typography variant="caption" color="text.secondary">{ci.detail}</Typography>}
+    </Stack>
+  );
 }
 
 function Stamp({ stamp }) {
