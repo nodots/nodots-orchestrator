@@ -183,7 +183,8 @@ function pluginEnabled(settings, key) {
 }
 
 function hookWiredByPath(settings, name) {
-  const file = new RegExp(`(^|[\\\\/"'\\s])${name}\\.js(["'\\s]|$)`);
+  // .js, or .cjs in a target whose package.json sets "type": "module" (install.js).
+  const file = new RegExp(`(^|[\\\\/"'\\s])${name}\\.c?js(["'\\s]|$)`);
   const events = settings && settings.hooks && typeof settings.hooks === 'object' ? Object.values(settings.hooks) : [];
   return events.some(groups => Array.isArray(groups) && groups.some(g => g && Array.isArray(g.hooks)
     && g.hooks.some(h => h && typeof h.command === 'string' && file.test(h.command))));
@@ -581,4 +582,4 @@ function localWorktreeOnBranch(cfg, target, id, branch) {
   return r.status === 0 && r.stdout.trim() === branch ? wt : null;
 }
 
-module.exports = { localWorktreeOnBranch, launch, preflight, baseRef, baseBranch, laneScope, baseRefExists, createIntegrationCommand, prepareWorktree, checkoutWorktree, readIdentity, buildPrompt, buildArgs, workerEnv, declaredRepo, targetFor, tierUp, TIERS, pathsOverlap, applicableRules, instructionFilesFrom };
+module.exports = { localWorktreeOnBranch, launch, preflight, hookWiredByPath, baseRef, baseBranch, laneScope, baseRefExists, createIntegrationCommand, prepareWorktree, checkoutWorktree, readIdentity, buildPrompt, buildArgs, workerEnv, declaredRepo, targetFor, tierUp, TIERS, pathsOverlap, applicableRules, instructionFilesFrom };
