@@ -29,8 +29,9 @@
 
 const { Tracker } = require('../../tracker');
 const { run, runJson } = require('../../exec');
-const { model, httpError, TTL_MS } = require('../model');
+const { model, makeCached, httpError, TTL_MS } = require('../model');
 const peers = require('../peers');
+const { offload } = require('../offload');
 
 const PAGE_LIMIT = Number(process.env.FLEET_PAGE_LIMIT || 1000);
 const LINE = /^[ \t]*\*\*Depends on programs:\*\*(.*)$/gm;
@@ -113,20 +114,25 @@ function reaches(edges, from, to) {
 }
 
 function createPrograms({ now = () => Date.now() } = {}) {
-  const cache = new Map();   // fleet file -> { at, epic }
+  const cache = new Map();   // fleet file -> { at, data: epic }
+  const local = makeCached(now, TTL_MS);
+  const peer = makeCached(now, peers.TTL_MS);
 
-  function epicOf(fleet, refresh) {
-    const ttl = peers.isPeer(fleet) ? peers.TTL_MS : TTL_MS;
-    const hit = cache.get(fleet.file);
-    if (!refresh && hit && now() - hit.at < ttl) return hit.epic;
-    cache.delete(fleet.file);
-    const epic = readEpic(fleet);
-    cache.set(fleet.file, { at: now(), epic });
+  // A fleet's epic, cached as its packages are; read in a worker thread.
+  async function epicOf(fleet, refresh) {
+    const cached = peers.isPeer(fleet) ? peer : local;
+    const arg = peers.isPeer(fleet) ? { file: fleet.file, peer: fleet.peer } : { file: fleet.file, config: fleet.config };
+    const { at, ...epic } = await cached(cache, fleet.file, refresh, () => offload('epic', arg));
     return epic;
   }
 
-  function programs(fleets, { refresh = false } = {}) {
+  async function programs(fleets, { refresh = false } = {}) {
     const list = model.fleetList(fleets);
+    // Every fleet's packages and epic at once; each read is a worker thread.
+    const reads = new Map(list.map(f => {
+      const fleet = model.fleetById(fleets, f.id);
+      return [f.id, Promise.all([model.packages(fleet, { refresh }), epicOf(fleet, refresh)]).then(v => ({ v }), e => ({ e }))];
+    }));
     const byId = new Map();
     for (const f of list) {
       const { repo } = f;
@@ -135,10 +141,11 @@ function createPrograms({ now = () => Date.now() } = {}) {
       if (seen) { seen.fleets.push(f.id); continue; }
       const node = { id, repo, epic: f.epic, title: null, fleet: f.id, fleets: [f.id], peer: f.peer, watched: true, merged: null, total: null, dependsOn: [], problems: [], error: null };
       byId.set(id, node);
+      const read = await reads.get(f.id);
       try {
-        const fleet = model.fleetById(fleets, f.id);
-        const rows = model.packages(fleet, { refresh }).packages;
-        const epic = epicOf(fleet, refresh);
+        if (read.e) throw read.e;
+        const rows = read.v[0].packages;
+        const epic = read.v[1];
         const deps = dependsOnPrograms(epic.body);
         node.title = epic.title;
         node.merged = rows.filter(r => r.merged).length;
@@ -183,3 +190,4 @@ module.exports = [
   },
 ];
 module.exports.epicOf = (fleet, refresh) => shared.epicOf(fleet, refresh);
+module.exports.readEpic = readEpic;

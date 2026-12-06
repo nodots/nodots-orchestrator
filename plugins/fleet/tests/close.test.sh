@@ -178,7 +178,7 @@ status_of() {
     const [route] = require('$FLEET_DIR/src/ui/routes/fleet-status.js');
     const file = '$TMP/fleet.config.json';
     const fleets = [{ file, config: loadConfig(file) }];
-    console.log(JSON.stringify(route.handler({ fleets, query: new URLSearchParams('refresh=1') })));"
+    Promise.resolve(route.handler({ fleets, query: new URLSearchParams('refresh=1') })).then(r => console.log(JSON.stringify(r)));"
 }
 FLEET_DIR="$(cd .. && pwd -P)"
 assert_eq '{"fleets":{"fleet":{"closed":true,"error":null}}}' "$(status_of)" "fleet-status: a closed epic is a closed fleet"

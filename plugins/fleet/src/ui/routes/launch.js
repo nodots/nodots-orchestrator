@@ -44,13 +44,14 @@ module.exports = [
   {
     method: 'POST',
     path: '/api/fleets/:id/actions/launch',
-    handler: ({ fleets, params, json }) => {
+    handler: async ({ fleets, params, json }) => {
       const fleet = model.fleetById(fleets, params.id);
       const issue = issueOf(json);
       // While another action runs, its 409 answers, with no tracker read.
       const cur = running(fleet);
       if (cur) throw httpError(409, `fleet ${fleet.id}: ${cur.action} is running (started ${cur.at}); one action at a time`);
-      const p =model.packages(fleet, { refresh: true }).packages.find(r => r.issue === issue);
+      // runExclusive refuses (409) an action that started during the read.
+      const p = (await model.packages(fleet, { refresh: true })).packages.find(r => r.issue === issue);
       if (!p) throw httpError(404, `#${issue} is not a package of epic #${fleet.config.epic}`);
       if (!p.launchable) throw httpError(409, `${p.id} (#${issue}) is not launchable: ${whyNot(p, fleet.config.ownedIds).join('; ')}`);
       return runExclusive(fleet, 'launch', () => runFleet(fleet, ['launch', String(issue), '--apply']));

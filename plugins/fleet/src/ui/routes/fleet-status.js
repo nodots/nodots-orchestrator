@@ -12,18 +12,15 @@ module.exports = [
   {
     method: 'GET',
     path: '/api/fleet-status',
-    handler: ({ fleets, query }) => {
+    handler: async ({ fleets, query }) => {
       const refresh = Boolean(query && query.get('refresh') === '1');
-      const out = {};
-      for (const f of model.fleetList(fleets)) {
-        try {
-          out[f.id] = { closed: programs.epicOf(model.fleetById(fleets, f.id), refresh).closed, error: null };
-        } catch (e) {
-          if (e.status !== 502) throw e;
-          out[f.id] = { closed: null, error: e.message };
-        }
-      }
-      return { fleets: out };
+      // Every fleet's epic at once; each read is a worker thread.
+      const list = model.fleetList(fleets);
+      const answers = await Promise.all(list.map(f => programs.epicOf(model.fleetById(fleets, f.id), refresh).then(
+        epic => ({ closed: epic.closed, error: null }),
+        e => { if (e.status !== 502) throw e; return { closed: null, error: e.message }; },
+      )));
+      return { fleets: Object.fromEntries(list.map((f, i) => [f.id, answers[i]])) };
     },
   },
 ];
