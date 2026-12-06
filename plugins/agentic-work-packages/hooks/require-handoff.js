@@ -86,10 +86,13 @@ function git(dir, args) {
   }).trim();
 }
 
-function repoRoot(cwd) {
-  if (cwd) {
+// The session's working directory (the event's cwd), then this process's cwd,
+// then this file's location.
+function repoRoot(...dirs) {
+  for (const dir of dirs) {
+    if (!dir) continue;
     try {
-      const top = git(cwd, ['rev-parse', '--show-toplevel']);
+      const top = git(dir, ['rev-parse', '--show-toplevel']);
       if (top) return top;
     } catch { /* not a repo, or no git on PATH */ }
   }
@@ -335,7 +338,7 @@ process.stdin.on('end', () => {
     // Already continuing because of a stop hook: never block twice.
     if (!completion && event.stop_hook_active) process.exit(0);
 
-    const root = repoRoot(event.cwd);
+    const root = repoRoot(event.cwd, process.cwd());
     const branch = git(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
     if (!branch || branch === 'HEAD') process.exit(0); // detached: not a worker lane
 
