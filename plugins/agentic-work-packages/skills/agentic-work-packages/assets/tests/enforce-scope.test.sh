@@ -110,7 +110,7 @@ run_hook "$MANUAL" "$REPO/README.md" "-"
 assert_eq 2 "$EXIT" "manual  · no cwd in the event falls back to the hook's own location"
 
 run_hook "$PLUGIN" "$REPO/README.md" "-"
-assert_eq 0 "$EXIT" "plugin  · no cwd in the event cannot find the repo (the fallback's residue)"
+assert_eq 2 "$EXIT" "plugin  · no cwd in the event: the edited file gives the repo"
 
 # --- N-15: deny, never ask ----------------------------------------------------
 run_hook "$PLUGIN" "$REPO/README.md" "$REPO"

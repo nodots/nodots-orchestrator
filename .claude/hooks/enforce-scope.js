@@ -46,9 +46,12 @@
  *
  * Repo root
  * ---------
- * Resolved from the hook input's `cwd` field, via
- * `git -C <cwd> rev-parse --show-toplevel`. Only when `cwd` is absent does the
- * root fall back to this file's own location (`<here>/../..`), which is right
+ * `git -C <dir> rev-parse --show-toplevel` of the first of these inside a
+ * repo: for an Edit or Write, the nearest existing directory of the edited
+ * file; then the hook input's `cwd` field; then the process's cwd. So an edit
+ * in a linked worktree is judged by that worktree's branch and SCOPE.json when
+ * the session or the hook sits in another checkout. Only when none is in a
+ * repo does the root fall back to this file's own location (`<here>/../..`), which is right
  * for a manual `.claude/hooks/` install and wrong under a plugin install,
  * where the file lives outside the repo entirely. In a linked worktree
  * `--show-toplevel` returns the worktree root, which is where that worker's
@@ -85,14 +88,25 @@ function git(dir, args) {
   }).trim();
 }
 
-function repoRoot(cwd) {
-  if (cwd) {
+// The first of dirs inside a git repo gives the root; none does => this
+// file's location (.claude/hooks/ -> repo root).
+function repoRoot(...dirs) {
+  for (const dir of dirs) {
+    if (!dir) continue;
     try {
-      const top = git(cwd, ['rev-parse', '--show-toplevel']);
+      const top = git(dir, ['rev-parse', '--show-toplevel']);
       if (top) return top;
     } catch { /* not a repo, or no git on PATH: fall through */ }
   }
-  return path.resolve(__dirname, '..', '..'); // .claude/hooks/ -> repo root
+  return path.resolve(__dirname, '..', '..');
+}
+
+// The nearest existing directory holding filePath: a Write may target a
+// directory that does not exist yet.
+function existingDir(filePath) {
+  let dir = path.dirname(path.resolve(filePath));
+  while (!fs.existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir);
+  return dir;
 }
 
 function currentBranch(root) {
@@ -250,7 +264,7 @@ function laneReport(lane) {
 
 // PostToolUse, Bash: judge the worktree as the call left it.
 function afterBash(event) {
-  const root = repoRoot(event.cwd);
+  const root = repoRoot(event.cwd, process.cwd());
   const branch = currentBranch(root);
   const lane = laneViolations(root, branch);
   if (!lane || lane.violations.length === 0) process.exit(0);
@@ -279,7 +293,10 @@ process.stdin.on('end', () => {
     const filePath = event.tool_input && event.tool_input.file_path;
     if (!filePath) process.exit(0);
 
-    const root = repoRoot(event.cwd);
+    // The worktree that owns the edited file, so a lane is judged by its own
+    // branch and SCOPE.json when the session or the hook sits in another
+    // checkout.
+    const root = repoRoot(existingDir(filePath), event.cwd, process.cwd());
     const branch = currentBranch(root);
     const scopePath = artifactPath(root, 'scope', branch);
     if (!fs.existsSync(scopePath)) process.exit(0); // no scope => unrestricted
