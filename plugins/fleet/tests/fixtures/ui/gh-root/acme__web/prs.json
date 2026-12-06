@@ -7,7 +7,40 @@
     "headRefName": "feat/p1-3",
     "headRefOid": "2222222222222222222222222222222222222222",
     "isDraft": false,
-    "url": "https://example.invalid/acme/web/pull/201"
+    "url": "https://example.invalid/acme/web/pull/201",
+    "commits": {
+      "nodes": [
+        {
+          "commit": {
+            "statusCheckRollup": {
+              "state": "PENDING",
+              "contexts": {
+                "checkRunCountsByState": [
+                  {
+                    "state": "SUCCESS",
+                    "count": 2
+                  },
+                  {
+                    "state": "IN_PROGRESS",
+                    "count": 1
+                  },
+                  {
+                    "state": "FAILURE",
+                    "count": 0
+                  }
+                ],
+                "statusContextCountsByState": [
+                  {
+                    "state": "ERROR",
+                    "count": 1
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
   },
   {
     "number": 202,

@@ -13,6 +13,12 @@
  *   fleet stop <issue> [--apply] [--reason <text>]      stop one worker and hold its package; dry run unless --apply
  *   fleet close [--apply] [--force --reason <text>]    sync, then close the epic and end the fleet; dry run unless --apply
  *   fleet reopen --reason <text>                        reopen a closed fleet's epic; the cycle runs again
+ *   fleet relaunch <issue> --reason <text> [--reset-worktree] [--apply]  send a worker back to a package whose branch is on origin
+ *   fleet fix-scope <issue> [--apply]                   rewrite SCOPE.json values the fleet does not accept
+ *   fleet lane <issue> [--allow|--disallow|--forbid|--unforbid <glob>]... [--reason <text>] [--apply]
+ *                                                       change a package's SCOPE.json allowed and forbidden paths
+ *   fleet coordinate <issue> --reason <text> [--on-branch] [--apply]
+ *                                                       start a coordinator session for a blocker outside the lane
  *   fleet daemon --config <a.json> [--config <b.json> ...] [--interval <minutes>]
  *                                                       cycle --apply per config on an interval and on worker exit
  *   fleet standards init --target <owner/repo> [--write] draft the target's .claude/standards.json and validate it
@@ -53,6 +59,8 @@ function parse(argv) {
       const k = a.slice(2);
       const next = argv[i + 1];
       if (['config', 'reason', 'issue', 'interval', 'target'].includes(k)) { out.flags[k] = next; i++; if (k === 'config') out.configs.push(next); }
+      // Repeatable, each a list: fleet lane --allow, --disallow, --forbid, --unforbid.
+      else if (['allow', 'disallow', 'forbid', 'unforbid'].includes(k)) { out.flags[k] = [...(out.flags[k] || []), next]; i++; }
       else out.flags[k] = true;
     } else out._.push(a);
   }
@@ -60,7 +68,7 @@ function parse(argv) {
 }
 
 function usage(code = EXIT.usage) {
-  process.stderr.write(fs.readFileSync(__filename, 'utf8').split('\n').slice(4, 30).map(l => l.replace(/^ \*\s?/, '')).join('\n') + '\n');
+  process.stderr.write(fs.readFileSync(__filename, 'utf8').split('\n').slice(4, 36).map(l => l.replace(/^ \*\s?/, '')).join('\n') + '\n');
   process.exit(code);
 }
 
@@ -267,11 +275,14 @@ function main() {
     const store = new Store(cfg.stateDir);
     const state = store.load();
     const sessions = Object.values(state.sessions).map(s => ({ ...s, alive: ['launching', 'running'].includes(s.status) && isAlive(s.pid) }));
-    const view = { stateDir: cfg.stateDir, streak: state.streak, latched: state.latched, lastCycleId: state.lastCycleId, unposted: state.unposted, sessions, dispatches: state.dispatches };
+    // fleet coordinate's sessions (src/coordinate.js), one a package.
+    const coordinatorSessions = Object.values(state.coordinators || {}).map(c => ({ ...c, alive: isAlive(c.pid) }));
+    const view = { stateDir: cfg.stateDir, streak: state.streak, latched: state.latched, lastCycleId: state.lastCycleId, unposted: state.unposted, sessions, dispatches: state.dispatches, coordinatorSessions };
     if (flags.json) process.stdout.write(JSON.stringify(view, null, 2) + '\n');
     else {
       process.stdout.write(`state: ${cfg.stateDir}\nstreak: ${state.streak}${state.latched ? `  LATCHED at ${state.latched.at}: ${state.latched.reason}` : ''}\nlast cycle: ${state.lastCycleId || 'none'}\n`);
       for (const s of sessions) process.stdout.write(`  #${s.issue} ${s.id} worker:${s.worker} ${s.status}${s.alive ? ' (alive)' : ''} attempt ${s.attempt} tier ${s.tier} ${s.branch} pid ${s.pid || '-'} ${s.outcome || ''}\n`);
+      for (const c of coordinatorSessions) process.stdout.write(`  #${c.issue} ${c.id} coordinator${c.alive ? ' (alive)' : ''} ${c.branch}${c.onBranch ? ' (package branch)' : ''} pid ${c.pid || '-'} started ${c.startedAt}\n`);
     }
     process.exit(EXIT.ok);
   }
@@ -304,6 +315,75 @@ function main() {
     const r = require('../src/stop').stop(cfg, { issue: n, apply: Boolean(flags.apply), reason: flags.reason }, { store: new Store(cfg.stateDir), tracker: new Tracker(cfg.bins, cfg.forges) });
     process.stdout.write(JSON.stringify(r.report, null, 2) + '\n');
     process.stderr.write(`fleet stop: ${r.summary}\n`);
+    process.exit(r.exit);
+  }
+
+  if (cmd === 'fix-scope') {
+    // src/scope-fix.js. An unknown flag is refused, never ignored.
+    const unknown = Object.keys(flags).filter(k => !['apply', 'config'].includes(k));
+    if (unknown.length) process.stderr.write(`fleet fix-scope: unknown option ${unknown.map(k => `--${k}`).join(', ')}\n`);
+    const n = Number(pos[1]);
+    if (unknown.length || pos.length !== 2 || !/^\d+$/.test(String(pos[1])) || !(n > 0)) {
+      process.stderr.write('fleet fix-scope: usage: fleet fix-scope <issue> [--apply]\n');
+      process.exit(EXIT.usage);
+    }
+    const cfg = config(flags);
+    const r = require('../src/scope-fix').fixScope(cfg, { issue: n, apply: Boolean(flags.apply) }, { tracker: new Tracker(cfg.bins, cfg.forges) });
+    process.stdout.write(JSON.stringify(r.report, null, 2) + '\n');
+    process.stderr.write(`fleet fix-scope: ${r.summary}\n`);
+    process.exit(r.exit);
+  }
+
+  if (cmd === 'lane') {
+    // src/lane.js. An unknown flag is refused, never ignored.
+    const unknown = Object.keys(flags).filter(k => !['apply', 'allow', 'disallow', 'forbid', 'unforbid', 'reason', 'config'].includes(k));
+    if (unknown.length) process.stderr.write(`fleet lane: unknown option ${unknown.map(k => `--${k}`).join(', ')}\n`);
+    const n = Number(pos[1]);
+    const allow = flags.allow || [];
+    const disallow = flags.disallow || [];
+    const forbid = flags.forbid || [];
+    const unforbid = flags.unforbid || [];
+    const bad = [...allow, ...disallow, ...forbid, ...unforbid].some(g => typeof g !== 'string');
+    if (unknown.length || bad || pos.length !== 2 || !/^\d+$/.test(String(pos[1])) || !(n > 0) || !(allow.length + disallow.length + forbid.length + unforbid.length) || ('reason' in flags && typeof flags.reason !== 'string')) {
+      process.stderr.write('fleet lane: usage: fleet lane <issue> [--allow|--disallow|--forbid|--unforbid <glob>]... [--reason <text>] [--apply]; at least one glob\n');
+      process.exit(EXIT.usage);
+    }
+    const cfg = config(flags);
+    const r = require('../src/lane').lane(cfg, { issue: n, allow, disallow, forbid, unforbid, reason: flags.reason || '', apply: Boolean(flags.apply) }, { tracker: new Tracker(cfg.bins, cfg.forges) });
+    process.stdout.write(JSON.stringify(r.report, null, 2) + '\n');
+    process.stderr.write(`fleet lane: ${r.summary}\n`);
+    process.exit(r.exit);
+  }
+
+  if (cmd === 'coordinate') {
+    // src/coordinate.js. An unknown flag is refused, never ignored.
+    const unknown = Object.keys(flags).filter(k => !['apply', 'reason', 'on-branch', 'config'].includes(k));
+    if (unknown.length) process.stderr.write(`fleet coordinate: unknown option ${unknown.map(k => `--${k}`).join(', ')}\n`);
+    const n = Number(pos[1]);
+    if (unknown.length || pos.length !== 2 || !/^\d+$/.test(String(pos[1])) || !(n > 0) || typeof flags.reason !== 'string' || !flags.reason.trim()) {
+      process.stderr.write('fleet coordinate: usage: fleet coordinate <issue> --reason <text> [--on-branch] [--apply]; the reason reaches the session and the issue\n');
+      process.exit(EXIT.usage);
+    }
+    const cfg = config(flags);
+    const r = require('../src/coordinate').coordinate(cfg, { issue: n, reason: flags.reason, onBranch: Boolean(flags['on-branch']), apply: Boolean(flags.apply) }, { store: new Store(cfg.stateDir), tracker: new Tracker(cfg.bins, cfg.forges) });
+    process.stdout.write(JSON.stringify(r.report, null, 2) + '\n');
+    process.stderr.write(`fleet coordinate: ${r.summary}\n`);
+    process.exit(r.exit);
+  }
+
+  if (cmd === 'relaunch') {
+    // src/relaunch.js. An unknown flag is refused, never ignored.
+    const unknown = Object.keys(flags).filter(k => !['apply', 'reason', 'reset-worktree', 'config'].includes(k));
+    if (unknown.length) process.stderr.write(`fleet relaunch: unknown option ${unknown.map(k => `--${k}`).join(', ')}\n`);
+    const n = Number(pos[1]);
+    if (unknown.length || pos.length !== 2 || !/^\d+$/.test(String(pos[1])) || !(n > 0) || typeof flags.reason !== 'string' || !flags.reason.trim()) {
+      process.stderr.write('fleet relaunch: usage: fleet relaunch <issue> --reason <text> [--reset-worktree] [--apply]; the reason reaches the worker and the issue\n');
+      process.exit(EXIT.usage);
+    }
+    const cfg = config(flags);
+    const r = require('../src/relaunch').relaunch(cfg, { issue: n, reason: flags.reason, resetWorktree: Boolean(flags['reset-worktree']), apply: Boolean(flags.apply) }, { store: new Store(cfg.stateDir), tracker: new Tracker(cfg.bins, cfg.forges) });
+    process.stdout.write(JSON.stringify(r.report, null, 2) + '\n');
+    process.stderr.write(`fleet relaunch: ${r.summary}\n`);
     process.exit(r.exit);
   }
 
@@ -375,7 +455,8 @@ function main() {
       // A WARN names a broad allow rule; it does not fail doctor or refuse a launch.
       const broad = broadAllowRules(cfg, t);
       if (!broad.ok) warn(`allow rules in ${t.repo}`, `.claude/settings.json on ${broad.ref} cannot be read, so its allow rules are not checked: ${broad.error}`);
-      else for (const r of broad.rules) warn(`broad allow rule in ${t.repo}: ${r}`, `.claude/settings.json on ${broad.ref} lets a worker run any command through ${r.slice(5, r.search(/[ :]\*\)$/))} without a prompt, so the lane's allowedPaths do not bound it; allow the package's own commands instead, e.g. Bash(node scripts/*)`);
+      for (const r of (t.workerAllow || []).filter(x => BROAD_RULE.test(x))) warn(`broad workerAllow rule in ${t.repo}: ${r}`, `targets[].workerAllow lets every worker of ${t.repo} run any command through ${r.slice(5, r.search(/[ :]\*\)$/))} without a prompt; allow the command itself instead, e.g. Bash(docker compose *)`);
+      if (broad.ok) for (const r of broad.rules) warn(`broad allow rule in ${t.repo}: ${r}`, `.claude/settings.json on ${broad.ref} lets a worker run any command through ${r.slice(5, r.search(/[ :]\*\)$/))} without a prompt, so the lane's allowedPaths do not bound it; allow the package's own commands instead, e.g. Bash(node scripts/*)`);
       const tr = trust.isTrusted(cfg.bins.git, t.localPath);
       check(tr.trusted, `workspace trusted for -p permission rules: ${t.repo}`, tr.trusted ? tr.key : `not trusted; ${trust.howToTrust(tr)}`);
       // The launch precondition identity-missing: whose name the scope commit carries.

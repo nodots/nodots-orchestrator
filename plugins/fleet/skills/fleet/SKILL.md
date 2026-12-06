@@ -123,8 +123,119 @@ issue, with a reason), and Close fleet and Reopen fleet (`fleet close`,
 fleet, and is logged to `<stateDir>/ui-actions.jsonl`. A coordinator does not
 need the UI to run any of these; it is the same runtime seen in a browser.
 
+Its first view, Now, lists what needs a person (an alarm, the stop latch, an
+EXHAUSTION streak one cycle from it, a SCOPE.json the fleet cannot use, a
+blocked package, failing CI, a stale stamp, a stalled package, a PR ready to
+merge, a dependency on a branch no package builds) and what runs now. Each item
+has the button that deals with it: Merge PR (`gh pr merge --match-head-commit`,
+only with every check passed at the head), Rerun failed checks, Send to worker,
+Answer and relaunch, and Relaunch worker (all `fleet relaunch`), Fix issue
+(`fleet fix-scope`), Edit lane (`fleet lane`), Send to coordinator (`fleet
+coordinate`), Resume, Dry run, Run cycle, or a link to the PR, checks,
+issue or branch.
+
+Now numbers the items in the order to act ("Step 1: do this first"): an alarm
+and an unreadable lane first, a merge before the work it unblocks, and the stop
+latch after every other step of its fleet. A package blocked on an unmerged
+package of the epic is listed under Waiting, with nothing to press. Each item
+lists its options, each with what it does, and marks one Recommended with why.
+A blocked package's options are its BLOCKER.md asks, read from
+`origin/<branch>` (`GET /api/fleets/:id/packages/:issue/blocker`): each
+option becomes Edit lane (a path into the lane), Send to coordinator (a change
+outside it), Answer and relaunch (a decision), or Wait, with its text filled
+in, and the worker's recommendation is the one marked.
+
+## Fixing a package's SCOPE.json
+
+`fleet fix-scope <issue> [--apply]` rewrites the `execution.pattern`,
+`execution.model` and `execution.mode` values of a package's SCOPE.json block
+that the fleet does not accept to the one accepted value each names
+(`single-worker` to `solo`, `strongest available` to `strongest`, `session
+default` to `default`). The rest of the issue body is kept byte for byte, and
+`--apply` writes the body and comments each change. A value that names no
+accepted value or more than one, and every other problem (a block that is not
+JSON, an unsafe branch, empty `allowedPaths`), is left for a person and named;
+exit 1 when any is left.
+
+## Changing a package's lane
+
+`fleet lane <issue> [--allow|--disallow|--forbid|--unforbid <glob>]... [--reason <text>] [--apply]`
+adds globs to, or takes them from, the `allowedPaths` and `forbiddenPaths` of
+the package's SCOPE.json block on its issue. Only the two arrays are rewritten,
+in their own layout; the rest of the body is kept byte for byte. A change that
+adds a problem is refused: a path under a forbidden `<dir>/**` needs that glob
+unforbidden in the same edit. `--apply` writes the issue and comments each
+change; the next launch writes the lane to the branch.
+
+## A coordinator for a blocker outside the lane
+
+`fleet coordinate <issue> --reason <text> [--apply]` starts a Claude session
+that is not a worker: on a new branch `coord/<slug>-<UTC stamp>` cut from the
+target's base, in its own worktree, with no SCOPE.json, so the lane hooks do not
+restrict it. Its prompt carries the package's BLOCKER.md from
+`origin/<branch>` and the reason. It opens its own `[COORD]: <id>` PR against
+the base, never pushes to the package branch, and comments on the issue with
+what it did and what still needs a person. It runs at the strongest tier with
+the workers' permission mode and budget, so a command the target's permissions
+deny a worker is denied to it too. One live coordinator per issue; the record
+is `state.coordinators[<issue>]`, its log under `<stateDir>/logs/coord-*`.
+
+With `--on-branch` the change goes on the package's own branch instead, for a
+file outside the lane that the package's PR must carry: the session works on a
+detached checkout of `origin/<branch>`, pushes by fast-forward, and opens no
+PR. It is refused while the package's worker is live. Running now lists each
+live coordinator.
+
+A package may have one coordinator of each kind at once: one on its branch
+(`state.coordinators["<issue>:branch"]`) and one on a coord/ branch
+(`state.coordinators[<issue>]`). `fleet relaunch` is refused while the
+on-branch one lives, so two sessions never push to one branch.
+
+In Now, a blocked package with a live coordinator is listed under In progress,
+not as a step; its asks stay there. An ask whose decision a coordinator or a
+relaunch has carried since BLOCKER.md was last committed (the reason starts
+with the ask id, or has it after "Decided: " or "answered: ") shows as answered
+with that decision and no buttons. An ask with no options that names main or
+another package offers Send to coordinator on a new branch.
+
+## Commands a worker may run
+
+`targets[].workerAllow` in the fleet config lists permission rules a target's
+workers and coordinators get on top of the target's `.claude/settings.json`,
+passed to claude as `--allowedTools`: a command the repository does not allow,
+such as `Bash(docker compose *)`. `fleet doctor` warns on a broad one
+(`Bash(docker *)`), as for the settings file. In the UI, a BLOCKER.md option
+that names a command offers Allow and relaunch: it adds the rules (the config
+is backed up first, then validated and saved), then runs `fleet relaunch` with
+your answer.
+
+## Relaunching a package
+
+A session record that says launching or running but whose process is gone
+(no cycle has reaped it, as when the fleet is stopped) is reaped by `fleet
+relaunch` the cycle's way, and the relaunch goes on; the summary names how the
+session ended.
+
+A worktree with commits origin lacks is refused. `--reset-worktree` (in the UI,
+the relaunch dialog's backup box) keeps its HEAD as branch
+`backup/<package slug>-<sha8>`, resets the worktree to origin, and relaunches;
+it is refused while the worktree has uncommitted changes.
+
+`fleet relaunch <issue> --reason <text> [--apply]` starts a worker on a package
+whose branch is already on origin, whatever its cell label: a stalled package
+(`cell:active`, no session, no PR), one whose PR fails CI, or one whose
+BLOCKER.md a person has answered. The cycle re-dispatches only from a session
+record of its own, and the sync derives `cell:active` and `cell:blocked` from
+the branch, so a relabel does not move such a package. The reason reaches the
+worker in its prompt, and `--apply` comments it on the issue. It refuses,
+writing nothing, a package with a live session, a merged PR, no branch on
+origin, no `worker:` label of an owned local worker, no `agent-ready`, a
+SCOPE.json the fleet cannot use, a full WIP cap, or a local worktree with
+commits origin lacks.
+
 It never hosts (`--host` is refused), never acts on a peer (a peer's actions
-answer 403), and never merges or unparks by itself. Its `cycle` action is the
+answer 403), and never merges or relaunches by itself: Merge PR and the
+relaunch buttons run only when a person confirms them. Its `cycle` action is the
 ordinary cycle, so a merge or an unpark that the cycle would do from the CLI is
 done from the UI too.
 

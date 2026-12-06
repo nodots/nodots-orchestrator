@@ -85,3 +85,7 @@ module.exports = [
     },
   },
 ];
+// For another route that changes the config: the same checks and the same save.
+module.exports.check = check;
+module.exports.save = save;
+module.exports.readRaw = readRaw;
