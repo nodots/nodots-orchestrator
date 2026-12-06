@@ -11,6 +11,8 @@
  *   fleet resume --reason <text>                        clear the stop latch
  *   fleet doctor                                        binaries, plugin, labels, contract, worker files, worktreesDir, identity, base ref, broad allow rules, label provenance
  *   fleet stop <issue> [--apply] [--reason <text>]      stop one worker and hold its package; dry run unless --apply
+ *   fleet close [--apply] [--force --reason <text>]    sync, then close the epic and end the fleet; dry run unless --apply
+ *   fleet reopen --reason <text>                        reopen a closed fleet's epic; the cycle runs again
  *   fleet daemon --config <a.json> [--config <b.json> ...] [--interval <minutes>]
  *                                                       cycle --apply per config on an interval and on worker exit
  *   fleet standards init --target <owner/repo> [--write] draft the target's .claude/standards.json and validate it
@@ -25,7 +27,7 @@
  * Config: --config, else FLEET_CONFIG, else ./fleet.config.json.
  * Exit codes: 0 ok · 1 a label write failed, a claim refused, or a stop's tracker write failed ·
  * 64 usage · 69 missing binary · 70 internal · 75 collection truncated · 78 latched ·
- * 79 another cycle holds the lock
+ * 79 another cycle holds the lock · 80 the fleet is closed
  */
 
 const fs = require('fs');
@@ -58,7 +60,7 @@ function parse(argv) {
 }
 
 function usage(code = EXIT.usage) {
-  process.stderr.write(fs.readFileSync(__filename, 'utf8').split('\n').slice(4, 27).map(l => l.replace(/^ \*\s?/, '')).join('\n') + '\n');
+  process.stderr.write(fs.readFileSync(__filename, 'utf8').split('\n').slice(4, 30).map(l => l.replace(/^ \*\s?/, '')).join('\n') + '\n');
   process.exit(code);
 }
 
@@ -302,6 +304,31 @@ function main() {
     const r = require('../src/stop').stop(cfg, { issue: n, apply: Boolean(flags.apply), reason: flags.reason }, { store: new Store(cfg.stateDir), tracker: new Tracker(cfg.bins, cfg.forges) });
     process.stdout.write(JSON.stringify(r.report, null, 2) + '\n');
     process.stderr.write(`fleet stop: ${r.summary}\n`);
+    process.exit(r.exit);
+  }
+
+  if (cmd === 'close' || cmd === 'reopen') {
+    // src/close.js. An unknown flag is refused, never ignored: a mistyped
+    // --apply would otherwise be a silent dry run.
+    const allowed = cmd === 'close' ? ['apply', 'force', 'reason', 'config'] : ['reason', 'config'];
+    const unknown = Object.keys(flags).filter(k => !allowed.includes(k));
+    if (unknown.length) process.stderr.write(`fleet ${cmd}: unknown option ${unknown.map(k => `--${k}`).join(', ')}\n`);
+    const blank = 'reason' in flags && (typeof flags.reason !== 'string' || !flags.reason.trim());
+    const needReason = (cmd === 'reopen' || flags.force) && !('reason' in flags);
+    if (unknown.length || blank || needReason || pos.length !== 1) {
+      process.stderr.write(cmd === 'close'
+        ? 'fleet close: usage: fleet close [--apply] [--force --reason <text>]; --force needs a --reason, and a --reason must not be blank\n'
+        : 'fleet reopen: usage: fleet reopen --reason <text>; the reason is recorded\n');
+      process.exit(EXIT.usage);
+    }
+    const cfg = config(flags);
+    const closeMod = require('../src/close');
+    const deps = { store: new Store(cfg.stateDir), tracker: new Tracker(cfg.bins, cfg.forges) };
+    const r = cmd === 'close'
+      ? closeMod.close(cfg, { apply: Boolean(flags.apply), force: Boolean(flags.force), reason: flags.reason || null }, deps)
+      : closeMod.reopen(cfg, { reason: flags.reason }, deps);
+    process.stdout.write(JSON.stringify(r.report, null, 2) + '\n');
+    process.stderr.write(`fleet ${cmd}: ${r.summary}\n`);
     process.exit(r.exit);
   }
 

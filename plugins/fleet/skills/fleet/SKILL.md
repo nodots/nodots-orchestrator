@@ -73,6 +73,34 @@ A coordinator session runs cycles on an interval, for example with `/loop`,
 and reads each report. The runtime does the mechanical part; the coordinator
 decides what the report asks it to decide.
 
+## Closing a fleet
+
+A fleet whose packages are all merged is closed with `fleet close`. The closed
+mark is the epic issue's state, so a peer reads it from GitHub too.
+
+```bash
+node "$FLEET" close --config fleet.config.json           # dry run: nothing written
+node "$FLEET" close --config fleet.config.json --apply   # sync, comment on the epic, close it
+```
+
+It runs under the cycle lock. A dry sync judges the epic's packages first. It
+refuses, naming each, and writes nothing, while a worker session or a reviewer
+is live, a package is not `cell:merged`, or a package PR is open. With
+`--force --reason <text>` the unmerged packages and open PRs are overridden and
+listed in the record; a live session or reviewer still refuses (`fleet stop`
+it). With `--apply` it runs the final sync with `--apply`, comments on the
+epic, closes the epic, and records `closed: { at, by, reason, forced,
+overridden }` in `state.json`. Worktrees and the state directory are kept.
+
+On a closed fleet `fleet cycle` and `fleet launch` refuse with `fleet-closed`
+and exit 80, and a daemon stops cycling that config.
+`fleet reopen --reason <text>` reopens and comments on the epic, clears
+`closed` and records the reopen; restart the daemon after it. `fleet ui` leaves
+a closed fleet out of the picker and of All fleets; the "Show closed fleets"
+switch shows them. Its Close fleet button runs a dry close first and lists
+what stands in the way: a live worker or reviewer blocks it; an unmerged
+package or open PR needs Force and a reason. Reopen fleet asks for a reason.
+
 ## The fleet UI
 
 `fleet ui` serves the fleet UI on `127.0.0.1` for the person at this machine.
@@ -87,8 +115,9 @@ node "$FLEET" ui --config fleet.config.json --port 8080
 It prints one URL, `http://127.0.0.1:<port>/#token=<token>`, and the token is
 new on every start. Open that URL; the page uses the token for every request.
 
-The UI offers `dry-run`, `cycle`, `resume` (with a reason) and `stop` (one
-issue, with a reason). Each runs the same command as the CLI, one at a time per
+The UI offers `dry-run`, `cycle`, `resume` (with a reason), `stop` (one
+issue, with a reason), and Close fleet and Reopen fleet (`fleet close`,
+`fleet reopen`). Each runs the same command as the CLI, one at a time per
 fleet, and is logged to `<stateDir>/ui-actions.jsonl`. A coordinator does not
 need the UI to run any of these; it is the same runtime seen in a browser.
 
@@ -314,6 +343,10 @@ Every cycle ends in exactly one outcome (the cycle contract):
     runtime stops starting cycles. Read the last reports, then
     `fleet resume --reason "<what you concluded>"`.
   - `locked`: another cycle is running. Wait.
+  - `fleet-closed`: the fleet is closed (`fleet close` ran, or its epic issue
+    is closed). The cycle ran nothing and exits 80; a daemon stops cycling
+    the config. If the fleet has more work, `fleet reopen --reason "<why>"`,
+    then restart its daemon.
 
 Each **Launched** row ends in its standards: ` · standards: <check names>
 (<n> of <m> rules in lane)`, the checks the worker was told to run and how many

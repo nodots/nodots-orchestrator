@@ -17,6 +17,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import { ThemeProvider } from '@mui/material/styles';
 import { get } from './api.js';
 import ActionButton from './components/actions/ActionButton.jsx';
+import CloseFleetButton from './components/actions/CloseFleetButton.jsx';
 import FleetGroup, { ALL_FLEETS } from './components/FleetGroup.jsx';
 import { countPackages } from './columns.js';
 import { views } from './views/index.js';
@@ -52,7 +53,16 @@ function SummaryTiles({ packages }) {
 const packagesPath = id => `/api/fleets/${encodeURIComponent(id)}/packages`;
 
 export default function App() {
-  const [fleets, setFleets] = useState({ status: 'loading' });
+  const [loaded, setFleets] = useState({ status: 'loading' });
+  const [showClosed, setShowClosed] = useState(false);
+  // Bumped by a close or reopen: the fleets are read again, their status fresh.
+  const [fleetsReload, setFleetsReload] = useState(0);
+  // A closed fleet (fleet close: its epic is closed) is left out unless
+  // "Show closed fleets" is on. Every view, and All fleets, reads this list.
+  const fleets = useMemo(() => (loaded.status === 'ok' && !showClosed
+    ? { ...loaded, list: loaded.list.filter(f => f.closed !== true) }
+    : loaded), [loaded, showClosed]);
+  const closedCount = loaded.status === 'ok' ? loaded.list.filter(f => f.closed === true).length : 0;
   const [fleetId, setFleetId] = useState(null);
   const [packages, setPackages] = useState({ status: 'loading', fleetId: null });
   const [viewId, setViewId] = useState(views[0].id);
@@ -69,16 +79,28 @@ export default function App() {
 
   useEffect(() => {
     let live = true;
-    get('/api/fleets').then(
-      r => {
+    // Whether each fleet is closed comes from its epic (GET /api/fleet-status).
+    // A status that cannot be read leaves every fleet shown.
+    Promise.all([get('/api/fleets'), get(`/api/fleet-status${fleetsReload ? '?refresh=1' : ''}`).catch(() => ({ fleets: {} }))]).then(
+      ([r, status]) => {
         if (!live) return;
+        const closed = id => (status.fleets && status.fleets[id] ? status.fleets[id].closed : null);
+        r = { fleets: r.fleets.map(f => ({ ...f, closed: closed(f.id) })) };
         setFleets({ status: 'ok', list: r.fleets });
-        if (r.fleets.length) setFleetId(r.fleets[0].id);
+        const first = r.fleets.find(f => f.closed !== true) || null;
+        if (first) setFleetId(id => (id === null ? first.id : id));
       },
       e => { if (live) setFleets({ status: 'error', error: e }); },
     );
     return () => { live = false; };
-  }, []);
+  }, [fleetsReload]);
+
+  // A picked fleet that the list no longer shows gives way to the first it does.
+  useEffect(() => {
+    if (fleets.status !== 'ok' || fleetId === ALL_FLEETS) return;
+    if (fleetId !== null && fleets.list.some(f => f.id === fleetId)) return;
+    setFleetId(fleets.list.length ? fleets.list[0].id : null);
+  }, [fleets, fleetId]);
 
   // One fleet: its packages. All fleets: every fleet's, each its own answer or
   // error, so a fleet that fails hides no other.
@@ -108,6 +130,7 @@ export default function App() {
 
   let body;
   if (fleets.status === 'error') body = <Alert severity="error">{fleets.error.message}</Alert>;
+  else if (fleets.status === 'ok' && fleets.list.length === 0 && closedCount) body = <Alert severity="info">{`Every fleet here is closed (${closedCount}). Switch on Show closed fleets to see them.`}</Alert>;
   else if (fleets.status === 'ok' && fleets.list.length === 0) body = <Alert severity="error">fleet-ui loaded no fleet config</Alert>;
   else if (current.status === 'error') body = <Alert severity="error">{current.error.message}</Alert>;
   else if (current.status === 'ok' && all) {
@@ -153,7 +176,7 @@ export default function App() {
               sx={{ minWidth: 200, bgcolor: 'background.paper', borderRadius: 1 }}
             >
               {fleets.list.map(f => (
-                <option key={f.id} value={f.id}>{`${f.id} (${f.repo} #${f.epic})`}</option>
+                <option key={f.id} value={f.id}>{`${f.id} (${f.repo} #${f.epic})${f.closed === true ? ' · closed' : ''}`}</option>
               ))}
               <option value={ALL_FLEETS}>All fleets</option>
             </TextField>
@@ -170,6 +193,19 @@ export default function App() {
               buttonProps={{ variant: 'contained', color: 'inherit' }}
             />
           ))}
+          {closedCount > 0 && (
+            <FormControlLabel
+              control={<Switch checked={showClosed} onChange={e => setShowClosed(e.target.checked)} color="default" />}
+              label={`Show closed fleets (${closedCount})`}
+            />
+          )}
+          {!all && fleet && !fleet.peer && (
+            <CloseFleetButton
+              fleet={fleet}
+              onDone={() => { setFleetsReload(n => n + 1); setReload(n => n + 1); }}
+              buttonProps={{ variant: 'outlined', color: 'inherit' }}
+            />
+          )}
           <FormControlLabel
             control={<Switch checked={mode === 'dark'} onChange={toggleMode} color="default" />}
             label="Dark mode"

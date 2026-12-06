@@ -81,7 +81,7 @@ function readEpic(fleet) {
   if (peers.isPeer(fleet)) {
     ({ repo, epic } = fleet.peer);
     const bin = process.env.GH_BIN || 'gh';
-    const r = runJson(bin, ['issue', 'list', '--repo', repo, '--state', 'all', '--limit', String(PAGE_LIMIT), '--json', 'number,title,body'], { env: peerEnv(bin, fleet.peer) });
+    const r = runJson(bin, ['issue', 'list', '--repo', repo, '--state', 'all', '--limit', String(PAGE_LIMIT), '--json', 'number,title,body,state'], { env: peerEnv(bin, fleet.peer) });
     if (!Array.isArray(r.json)) throw httpError(502, `peer ${repo}#${epic}: issue list for ${repo} failed: ${r.error || r.stderr.trim() || 'not a list'}`);
     if (r.json.length >= PAGE_LIMIT) throw httpError(502, `peer ${repo}#${epic}: issue list filled the page limit of ${PAGE_LIMIT}; raise FLEET_PAGE_LIMIT`);
     issues = r.json;
@@ -94,7 +94,8 @@ function readEpic(fleet) {
   }
   const found = issues.find(i => i.number === epic);
   if (!found) throw httpError(502, `epic #${epic} is not in ${repo}'s issue list`);
-  return { title: found.title, body: found.body };
+  // closed: the fleet is closed (close.js marks a fleet closed by closing its epic).
+  return { title: found.title, body: found.body, closed: String(found.state || '').toUpperCase() === 'CLOSED' };
 }
 
 // reaches(edges, from, to) -> whether a path of edges runs from `from` to `to`.
@@ -167,11 +168,13 @@ function createPrograms({ now = () => Date.now() } = {}) {
     return { programs: [...byId.values()], edges };
   }
 
-  return { programs, drop: () => cache.clear() };
+  return { programs, epicOf, drop: () => cache.clear() };
 }
 
 const shared = createPrograms();
 
+// The fleets route (fleets.js) reads each fleet's closed mark through the same
+// cache. A property on the routes array: the server reads only its elements.
 module.exports = [
   {
     method: 'GET',
@@ -179,3 +182,4 @@ module.exports = [
     handler: ({ fleets, query }) => shared.programs(fleets, { refresh: query.get('refresh') === '1' }),
   },
 ];
+module.exports.epicOf = (fleet, refresh) => shared.epicOf(fleet, refresh);
