@@ -3,7 +3,6 @@ import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
-import CircularProgress from '@mui/material/CircularProgress';
 import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
 import Paper from '@mui/material/Paper';
@@ -13,6 +12,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { get, send } from '../api.js';
 import { PeerNote, fleetLabel } from '../components/FleetGroup.jsx';
+import Loading from '../components/Loading.jsx';
 
 // The Config view: what the fleet is configured to do, from
 // GET /api/fleets/:id/config ({ file, raw, loaded }), and whether `fleet doctor`
@@ -216,7 +216,7 @@ function Verdict({ result }) {
 
 function DoctorPanel({ state }) {
   let body;
-  if (state.status === 'loading') body = <CircularProgress size={24} aria-label="doctor running" />;
+  if (state.status === 'loading') body = <Loading label="doctor running" rows={3} />;
   else if (state.status === 'error') body = <Alert severity="error">{state.error.message}</Alert>;
   else {
     const r = state.result;
@@ -389,7 +389,7 @@ function FleetConfig({ fleet, picker }) {
   }
 
   let body;
-  if (config.status === 'loading') body = <CircularProgress aria-label="config loading" />;
+  if (config.status === 'loading') body = <Loading label="config loading" variant="block" />;
   else if (config.status === 'error') body = <Alert severity="error">{config.error.message}</Alert>;
   else {
     const { raw, loaded } = config.result;
@@ -456,7 +456,7 @@ function FleetConfig({ fleet, picker }) {
       <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Config</Typography>
       {picker}
       <DoctorPanel state={doctor} />
-      {saving && <CircularProgress size={24} aria-label="saving" sx={{ mb: 2 }} />}
+      {saving && <Loading label="saving" variant="line" sx={{ mb: 2 }} />}
       {notice && <Alert severity={notice.severity} sx={{ mb: 2 }}>{notice.text}</Alert>}
       {body}
     </Box>

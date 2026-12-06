@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
-import CircularProgress from '@mui/material/CircularProgress';
 import CssBaseline from '@mui/material/CssBaseline';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
@@ -22,6 +21,7 @@ import FleetGroup, { ALL_FLEETS } from './components/FleetGroup.jsx';
 import { countPackages } from './columns.js';
 import { views } from './views/index.js';
 import { initialMode, keepMode, makeTheme } from './theme.js';
+import Loading from './components/Loading.jsx';
 
 const NAV_WIDTH = 200;
 
@@ -156,7 +156,7 @@ export default function App() {
         <View key={`${fleet.id}/${view.id}/${reload}`} fleet={fleet} packages={current.data} />
       </>
     );
-  } else body = <CircularProgress aria-label="loading" />;
+  } else body = <Loading label="loading" variant="board" />;
 
   return (
     <ThemeProvider theme={theme}>

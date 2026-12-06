@@ -1,17 +1,16 @@
 import { useId, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
-import CircularProgress from '@mui/material/CircularProgress';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
-import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { runAction } from '../../api.js';
 import ActionResult from './ActionResult.jsx';
+import Loading from '../Loading.jsx';
 
 // The three actions the UI runs (U2.1b), each through its U2.1 route.
 export const ACTION_TEXT = {
@@ -99,10 +98,10 @@ export default function ActionButton({ fleetId, action, disabled, onDone, button
     );
   } else if (phase.status === 'running') {
     content = (
-      <Stack direction="row" spacing={2} alignItems="center">
-        <CircularProgress aria-label={text.progress} size={28} />
+      <>
         <Typography variant="body2">{`Running on fleet ${fleetId}…`}</Typography>
-      </Stack>
+        <Loading label={text.progress} rows={3} sx={{ mt: 1 }} />
+      </>
     );
     actions = null;
   } else {

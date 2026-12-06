@@ -2,19 +2,18 @@ import { useId, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
-import CircularProgress from '@mui/material/CircularProgress';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import FormControlLabel from '@mui/material/FormControlLabel';
-import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { runAction } from '../../api.js';
 import ActionResult from './ActionResult.jsx';
 import { MAX_REASON } from './ActionButton.jsx';
+import Loading from '../Loading.jsx';
 
 // Close or reopen one fleet: fleet close and fleet reopen (issue 354).
 //
@@ -86,10 +85,10 @@ export default function CloseFleetButton({ fleet, onDone, buttonProps }) {
   let actions = null;
   if (phase.status === 'checking' || phase.status === 'running') {
     content = (
-      <Stack direction="row" spacing={2} alignItems="center">
-        <CircularProgress aria-label={phase.status === 'checking' ? 'checking the fleet' : `running ${reopen ? 'reopen' : 'close'}`} size={28} />
+      <>
         <Typography variant="body2">{phase.status === 'checking' ? `Checking fleet ${fleet.id}…` : `Running on fleet ${fleet.id}…`}</Typography>
-      </Stack>
+        <Loading label={phase.status === 'checking' ? 'checking the fleet' : `running ${reopen ? 'reopen' : 'close'}`} rows={3} sx={{ mt: 1 }} />
+      </>
     );
   } else if (phase.status === 'confirm') {
     content = (

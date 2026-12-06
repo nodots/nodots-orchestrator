@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
-import CircularProgress from '@mui/material/CircularProgress';
 import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
 import ListItemButton from '@mui/material/ListItemButton';
@@ -13,6 +12,7 @@ import Typography from '@mui/material/Typography';
 import { useTheme } from '@mui/material/styles';
 import { get } from '../api.js';
 import FleetGroup, { PeerNote } from '../components/FleetGroup.jsx';
+import Loading from '../components/Loading.jsx';
 
 // The Cycles view: the cycle records in <stateDir>/cycles/, from
 // GET /api/fleets/:id/cycles (newest first, src/ui/model.js). A counts chart
@@ -291,7 +291,7 @@ function FleetCycles({ fleet }) {
   }, [fleet.id]);
 
   let body;
-  if (state.status === 'loading') body = <CircularProgress aria-label="loading cycles" />;
+  if (state.status === 'loading') body = <Loading label="loading cycles" />;
   else if (state.status === 'error') body = <Alert severity="error">{state.error.message}</Alert>;
   else if (state.cycles.length === 0) body = <Typography color="text.secondary">no cycle records yet</Typography>;
   else {
