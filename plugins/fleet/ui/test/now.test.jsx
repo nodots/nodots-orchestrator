@@ -346,3 +346,18 @@ test('in progress: a blocked package with a live coordinator leaves Needs attent
   await within(dialog).findByText('Exit code 0', { exact: false });
   expect(posted()).toEqual([['/api/fleets/one/actions/coordinate', { issue: 872, onBranch: false, reason: 'N3.0-d: a separate package on main fixes fake.ts' }]]);
 });
+
+test('relaunch: the reset box sends resetWorktree', async () => {
+  const base = fetchMock.getMockImplementation();
+  fetchMock.mockImplementation(async (path, o) => (o && o.method === 'POST' ? json(okRun) : base(path, o)));
+  const stalled = { ...packages, packages: [row({ id: 'N3.2', issue: 874, title: 'f', status: 'cell:blocked', branch: 'feat/n3-2' })] };
+  render(<Now fleet={{ ...fleet, targets: ['acme/api'] }} packages={stalled} />);
+  const list = await screen.findByRole('list', { name: 'needs attention' });
+  fireEvent.click(await within(item(list, 'decide: N3.2 #874')).findByRole('button', { name: 'Answer and relaunch' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Answer and relaunch' });
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Your answer' }), { target: { value: 'go' } });
+  fireEvent.click(within(dialog).getByRole('checkbox', { name: /keep them on a backup\/ branch and reset to origin\/feat\/n3-2/ }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Answer and relaunch' }));
+  await within(dialog).findByText('Exit code 0', { exact: false });
+  expect(posted()).toEqual([['/api/fleets/one/actions/relaunch', { issue: 874, reason: 'BLOCKER.md answered: go', resetWorktree: true }]]);
+});

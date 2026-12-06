@@ -134,6 +134,11 @@ R=$(post /api/fleets/fleet/actions/relaunch '{"issue":15,"reason":"the session w
 assert_eq "200" "$(status "$R")" "relaunch: 200"
 assert_contains "$(tail -n 1 "$STUB_CALLS")" '"relaunch","15","--reason","the session was lost","--apply"' "fleet relaunch ran with the issue, the reason and --apply"
 assert_eq "relaunch" "$(tail -n 1 "$LOG" | js 'b.action')" "the relaunch is logged"
+R=$(post /api/fleets/fleet/actions/relaunch '{"issue":15,"reason":"r","resetWorktree":"yes"}')
+assert_eq "400" "$(status "$R")" "resetWorktree not a boolean: 400"
+R=$(post /api/fleets/fleet/actions/relaunch '{"issue":15,"reason":"reset it","resetWorktree":true}')
+assert_eq "200" "$(status "$R")" "relaunch with resetWorktree: 200"
+assert_contains "$(tail -n 1 "$STUB_CALLS")" '"relaunch","15","--reason","reset it","--reset-worktree","--apply"' "fleet relaunch ran with --reset-worktree"
 
 # --- fix-scope: only a package whose SCOPE.json has a problem ----------------------
 : > "$STUB_CALLS"
