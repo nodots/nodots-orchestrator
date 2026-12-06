@@ -197,6 +197,16 @@ class GiteaForge {
   }
   prComment(repo, number, body) { return this.comment(repo, number, body); }
 
+  closeIssue(repo, number) {
+    const r = this.call('PATCH', `/repos/${repo}/issues/${number}`, { state: 'closed' });
+    return r.ok ? { ok: true } : { ok: false, error: r.error };
+  }
+
+  reopenIssue(repo, number) {
+    const r = this.call('PATCH', `/repos/${repo}/issues/${number}`, { state: 'open' });
+    return r.ok ? { ok: true } : { ok: false, error: r.error };
+  }
+
   editPrTitle(repo, number, title) {
     const r = this.call('PATCH', `/repos/${repo}/pulls/${number}`, { title });
     return r.ok ? { ok: true } : { ok: false, error: r.error };

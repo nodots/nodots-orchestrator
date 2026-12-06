@@ -10,7 +10,7 @@ export const KINDS = {
   fix: 'needs a fix',
 };
 
-const HALT = new Set(['latched', 'verify-not-reverted', 'config-invalid']);
+const HALT = new Set(['latched', 'verify-not-reverted', 'config-invalid', 'fleet-closed']);
 const DECISION = new Set(['escalation-cap', 'blocker-overdue', 'label-foreign-actor']);
 
 const fix = (meaning, action) => ({ meaning, action });
@@ -71,6 +71,9 @@ const ENTRIES = {
   'latched': fix(
     'Consecutive cycles without movement reached the limit (three by default), or a verifier run left the lab unreverted. The runtime stops starting cycles.',
     'Read the last reports, then fleet resume --reason "<what you concluded>".'),
+  'fleet-closed': fix(
+    'The fleet is closed: fleet close ran, or its epic issue is closed. The cycle ran nothing and exits 80; a daemon stops cycling the config.',
+    'If the fleet has more work, fleet reopen --reason "<why>", then restart its daemon.'),
   'verify-not-reverted': fix(
     'A verifier run finished without reverting the lab, so the lab may still hold that PR\'s change. The fleet is latched: nothing launches or verifies.',
     'Restore the lab, then fleet resume --reason "<what you restored>".'),

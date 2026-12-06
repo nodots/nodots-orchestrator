@@ -20,7 +20,8 @@
  * A trigger that arrives while that config's cycle runs is queued once, not
  * stacked. A config whose state is latched gets no cycles until `fleet resume`
  * clears it; the daemon logs the latch once and polls the state file for the
- * resume. On SIGTERM or SIGINT it starts nothing new, waits for cycles in
+ * resume. A config whose cycle reports fleet-closed (close.js) gets no more
+ * cycles until the daemon is restarted. On SIGTERM or SIGINT it starts nothing new, waits for cycles in
  * progress and exits 0. It never signals a cycle or a worker: cycles run in
  * their own process group and workers are detached by the launcher.
  *
@@ -189,6 +190,15 @@ class Program {
         this.line(`${String(r.outcome).toUpperCase()} ${r.cycleId}`);
       } else {
         this.line(`FAILED exit=${signal ? `signal ${signal}` : code} trigger=${why}; the cycle printed no report`);
+      }
+      // A closed fleet (close.js) gets no more cycles from this daemon; a
+      // reopen does not restart them: restart the daemon.
+      const closed = r && (r.alarms || []).find(a => a.code === 'fleet-closed');
+      if (closed) {
+        this.line(`CLOSED ${closed.detail}; no more cycles for this config until the daemon is restarted`);
+        this.stop();
+        this.onIdle();
+        return;
       }
       const latch = r && (r.latched || ((r.alarms || []).some(a => a.code === 'latched') ? { reason: 'latched', at: r.at } : null));
       if (latch) this.enterLatch(latch);

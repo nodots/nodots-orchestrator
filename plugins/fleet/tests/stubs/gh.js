@@ -12,7 +12,9 @@
 //   writes.log    one line per write: "edit <n> +label -label" / "comment <repo> <n>" /
 //                 "title <repo> <n> <new title>" (`pr edit --title`, which rewrites prs.json) /
 //                 "merge-attempt <repo> <n> <args>" and "merge <repo> <n> <args>" (`pr merge`) /
-//                 "pr-label <n> +label -label" (`pr edit --add-label/--remove-label`)
+//                 "pr-label <n> +label -label" (`pr edit --add-label/--remove-label`) /
+//                 "close <n>" and "reopen <n>" (`issue close`, `issue reopen`, which set the
+//                 issue's state in issues.json)
 //   checks.json   {"<repo>#<number>": [{name, state, bucket}]} for `pr checks`
 //   reads.log     one line per `pr view` / `pr checks` / timeline read ("timeline <repo> <n>")
 //                 / `api user` ("user")
@@ -63,6 +65,15 @@ if (a === 'issue' && b === 'view') {
   const i = issues().find(x => x.number === Number(argv[2]));
   if (!i) { process.stderr.write('not found\n'); process.exit(1); }
   out({ number: i.number, title: i.title, body: i.body || '', state: i.state, labels: i.labels.map(name => ({ name })) }); process.exit(0);
+}
+if (a === 'issue' && (b === 'close' || b === 'reopen')) {
+  const n = Number(argv[2]);
+  const all = rd('issues.json', []);
+  const i = all.find(x => x.number === n);
+  if (!i) { process.stderr.write('not found\n'); process.exit(1); }
+  i.state = b === 'close' ? 'CLOSED' : 'OPEN';
+  wr('issues.json', all); log(`${b} ${n}`);
+  process.exit(0);
 }
 if (a === 'issue' && b === 'edit') {
   const n = Number(argv[2]);

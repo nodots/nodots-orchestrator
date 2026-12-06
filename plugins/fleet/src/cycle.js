@@ -39,7 +39,7 @@ const progress = require('./progress');
 const readyMod = require('./ready');
 const { requireReviewers, requireFleetCoordinator } = require('./config');
 
-const EXIT = { ok: 0, labelWriteFailed: 1, usage: 64, missingBinary: 69, internal: 70, truncated: 75, latched: 78, locked: 79 };
+const EXIT = { ok: 0, labelWriteFailed: 1, usage: 64, missingBinary: 69, internal: 70, truncated: 75, latched: 78, locked: 79, closed: 80 };
 
 function cycleId() { return `${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}-${crypto.randomBytes(2).toString('hex')}`; }
 
@@ -132,6 +132,20 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
   let state = store.load();
   let exit = EXIT.ok;
   try {
+    // A closed fleet (close.js) runs no cycle, dry or applied: a close is
+    // recorded here, or its epic issue is closed. An epic that cannot be read
+    // does not stop the cycle; the close record still does.
+    let closed = state.closed ? `closed at ${state.closed.at} by ${state.closed.by}` : null;
+    if (!closed) {
+      const e = tracker.viewIssue(cfg.repo, cfg.epic);
+      if (e.ok && String(e.issue.state).toUpperCase() === 'CLOSED') closed = `epic #${cfg.epic} is closed`;
+      else if (!e.ok) log(`epic #${cfg.epic} cannot be read to check whether the fleet is closed: ${e.error}`);
+    }
+    if (closed) {
+      alarm('fleet-closed', `the fleet is closed (${closed}); run \`fleet reopen --reason <text>\` to cycle it again`);
+      r.outcome = 'alarm';
+      return { report: r, exit: EXIT.closed };
+    }
     if (state.latched && apply) {
       alarm('latched', `stop condition fired at ${state.latched.at} after ${state.latched.streak} cycles without movement; run \`fleet resume --reason <text>\``);
       r.outcome = 'alarm'; r.streak = state.streak; r.latched = state.latched;

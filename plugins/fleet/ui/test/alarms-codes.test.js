@@ -36,9 +36,9 @@ test('every entry has a known kind, a meaning and what to do', () => {
 });
 
 test('the kinds the package names', () => {
-  for (const c of ['latched', 'verify-not-reverted', 'config-invalid']) expect(kindOf(c), c).toBe('halt');
+  for (const c of ['latched', 'verify-not-reverted', 'config-invalid', 'fleet-closed']) expect(kindOf(c), c).toBe('halt');
   for (const c of ['escalation-cap', 'blocker-overdue', 'label-foreign-actor']) expect(kindOf(c), c).toBe('decision');
-  const rest = Object.keys(ALARM_CODES).filter(c => !['latched', 'verify-not-reverted', 'config-invalid', 'escalation-cap', 'blocker-overdue', 'label-foreign-actor'].includes(c));
+  const rest = Object.keys(ALARM_CODES).filter(c => !['latched', 'verify-not-reverted', 'config-invalid', 'fleet-closed', 'escalation-cap', 'blocker-overdue', 'label-foreign-actor'].includes(c));
   for (const c of rest) expect(kindOf(c), c).toBe('fix');
 });
 

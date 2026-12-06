@@ -73,6 +73,32 @@ A coordinator session runs cycles on an interval, for example with `/loop`,
 and reads each report. The runtime does the mechanical part; the coordinator
 decides what the report asks it to decide.
 
+## Closing a fleet
+
+A fleet whose packages are all merged is closed with `fleet close`. The closed
+mark is the epic issue's state, so a peer reads it from GitHub too.
+
+```bash
+node "$FLEET" close --config fleet.config.json           # dry run: nothing written
+node "$FLEET" close --config fleet.config.json --apply   # sync, comment on the epic, close it
+```
+
+It runs under the cycle lock. A dry sync judges the epic's packages first. It
+refuses, naming each, and writes nothing, while a worker session or a reviewer
+is live, a package is not `cell:merged`, or a package PR is open. With
+`--force --reason <text>` the unmerged packages and open PRs are overridden and
+listed in the record; a live session or reviewer still refuses (`fleet stop`
+it). With `--apply` it runs the final sync with `--apply`, comments on the
+epic, closes the epic, and records `closed: { at, by, reason, forced,
+overridden }` in `state.json`. Worktrees and the state directory are kept.
+
+On a closed fleet `fleet cycle` and `fleet launch` refuse with `fleet-closed`
+and exit 80, and a daemon stops cycling that config.
+`fleet reopen --reason <text>` reopens and comments on the epic, clears
+`closed` and records the reopen; restart the daemon after it. `fleet ui` leaves
+a closed fleet out of the picker and of All fleets; the "Show closed fleets"
+switch shows them.
+
 ## The fleet UI
 
 `fleet ui` serves the fleet UI on `127.0.0.1` for the person at this machine.
@@ -314,6 +340,10 @@ Every cycle ends in exactly one outcome (the cycle contract):
     runtime stops starting cycles. Read the last reports, then
     `fleet resume --reason "<what you concluded>"`.
   - `locked`: another cycle is running. Wait.
+  - `fleet-closed`: the fleet is closed (`fleet close` ran, or its epic issue
+    is closed). The cycle ran nothing and exits 80; a daemon stops cycling
+    the config. If the fleet has more work, `fleet reopen --reason "<why>"`,
+    then restart its daemon.
 
 Each **Launched** row ends in its standards: ` · standards: <check names>
 (<n> of <m> rules in lane)`, the checks the worker was told to run and how many

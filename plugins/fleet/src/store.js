@@ -23,6 +23,7 @@ const EMPTY = () => ({
   dispatches: {},   // package id -> [{ n, tier, reason, runId, ts }]
   streak: 0,
   latched: null,    // { at, streak, reason } when the stop condition fired
+  closed: null,     // { at, by, reason, forced, overridden } once fleet close ran (close.js)
   lastCycleId: null,
   unposted: [],     // cycle ids whose report has not reached the epic yet
 });
