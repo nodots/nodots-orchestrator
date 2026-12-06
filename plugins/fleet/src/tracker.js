@@ -30,6 +30,8 @@ const PAGE_LIMIT = Number(process.env.FLEET_PAGE_LIMIT || 1000);
 const HEADS_PER_QUERY = 50;
 const PRS_PER_HEAD = 20;
 const PR_FIELDS = 'number title body state headRefName headRefOid isDraft url baseRefName';
+const COMMENT_PRS_PER_QUERY = 50;
+const COMMENTS_PER_PR = 100;
 
 function pullsByHeadQuery(count) {
   const vars = Array.from({ length: count }, (_, i) => `$h${i}:String!`).join(',');
@@ -207,6 +209,44 @@ class Tracker {
     const all = [];
     for (const line of r.stdout.split('\n')) { if (!line.trim()) continue; try { all.push(JSON.parse(line)); } catch { /* skip */ } }
     return { ok: true, comments: all };
+  }
+
+  // The comments of several PRs of <repo>, as listComments gives each:
+  // { ok, comments: { <number>: [{ id, body, created_at }] } }. On GitHub, one
+  // GraphQL query per COMMENT_PRS_PER_QUERY PRs, the numbers GraphQL variables;
+  // a PR with more than COMMENTS_PER_PR comments is read again in full by
+  // listComments. On Gitea, listComments for each.
+  listCommentsMany(repo, numbers) {
+    const list = [...new Set(numbers)];
+    const comments = {};
+    const one = n => {
+      const c = this.listComments(repo, n);
+      if (!c.ok) return { ok: false, error: `comments on ${repo}#${n}: ${c.error}`, comments: {} };
+      comments[n] = c.comments;
+      return null;
+    };
+    if (this.giteaFor(repo)) {
+      for (const n of list) { const e = one(n); if (e) return e; }
+      return { ok: true, comments };
+    }
+    const [owner, name] = String(repo).split('/');
+    for (let at = 0; at < list.length; at += COMMENT_PRS_PER_QUERY) {
+      const batch = list.slice(at, at + COMMENT_PRS_PER_QUERY);
+      const vars = batch.map((_, i) => `$n${i}:Int!`).join(',');
+      const fields = batch.map((_, i) => `c${i}:pullRequest(number:$n${i}){comments(first:${COMMENTS_PER_PR}){pageInfo{hasNextPage} nodes{databaseId body createdAt}}}`).join(' ');
+      const query = `query($owner:String!,$name:String!,${vars}){repository(owner:$owner,name:$name){${fields}}}`;
+      const r = runJson(this.gh, ['api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`,
+        ...batch.flatMap((n, i) => ['-F', `n${i}=${n}`])]);
+      const repoAnswer = r.json && r.json.data && r.json.data.repository;
+      if (!repoAnswer) return { ok: false, error: `comment query for ${repo}: ${r.error || r.stderr.trim() || 'no repository in the answer'}`, comments: {} };
+      for (let i = 0; i < batch.length; i++) {
+        const f = repoAnswer[`c${i}`];
+        if (!f || !f.comments || !Array.isArray(f.comments.nodes)) return { ok: false, error: `comment query for ${repo}: no answer for #${batch[i]}`, comments: {} };
+        if (f.comments.pageInfo && f.comments.pageInfo.hasNextPage) { const e = one(batch[i]); if (e) return e; continue; }
+        comments[batch[i]] = f.comments.nodes.map(c => ({ id: c.databaseId, body: c.body, created_at: c.createdAt }));
+      }
+    }
+    return { ok: true, comments };
   }
 
   // For each label name, the login of its latest `labeled` event. The timeline

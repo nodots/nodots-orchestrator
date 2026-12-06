@@ -206,6 +206,21 @@ if (a === 'api' && b === 'graphql') {
   const vars = {};
   for (const v of flags('-f')) { const i = v.indexOf('='); vars[v.slice(0, i)] = v.slice(i + 1); }
   const repo = `${vars.owner}/${vars.name}`;
+  // The PR-comments query (tracker.js listCommentsMany): each -F n<i>=<number>
+  // is alias c<i>, that PR's comments from comments.json. Logged to reads.log
+  // as "comments-many <repo> <n>,<n>,...".
+  if (/pullRequest\(number:/.test(vars.query || '')) {
+    const nums = {};
+    for (const v of flags('-F')) { const i = v.indexOf('='); nums[v.slice(0, i)] = Number(v.slice(i + 1)); }
+    const all = rd('comments.json', {});
+    fs.appendFileSync(path.join(DIR, 'reads.log'), `comments-many ${repo} ${Object.values(nums).join(',')}\n`);
+    const repository = {};
+    for (const k of Object.keys(nums)) {
+      const list = all[`${repo}#${nums[k]}`] || [];
+      repository[`c${k.slice(1)}`] = { comments: { pageInfo: { hasNextPage: false }, nodes: list.map(c => ({ databaseId: c.id, body: c.body, createdAt: c.created_at })) } };
+    }
+    out({ data: { repository } }); process.exit(0);
+  }
   const prs = rd('prs.json', []).filter(p => !p.repo || p.repo === repo).map(p => ({ baseRefName: 'main', ...p }));
   const repository = {};
   for (const k of Object.keys(vars).filter(k => /^h\d+$/.test(k))) {

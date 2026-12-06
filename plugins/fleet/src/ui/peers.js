@@ -166,51 +166,61 @@ function stampModule() {
   return require(path.join(root, 'skills', 'agentic-work-packages', 'assets', 'scripts', 'stamp.js'));
 }
 
+// readPeer(fleet) -> { issues, pulls, comments, summary, summaryError,
+// coordinators }: a peer's tracker reads, under its account. Synchronous
+// (every call is spawnSync), so the server runs it in a worker thread
+// (offload.js).
+function readPeer(fleet) {
+  const { peer } = fleet;
+  const gh = ghFor(peer);
+
+  const all = gh.json(`issue list for ${peer.repo}`, ['issue', 'list', '--repo', peer.repo, '--state', 'all', '--limit', String(PAGE_LIMIT), '--json', 'number,title,body,labels,state']);
+  if (!Array.isArray(all)) throw httpError(502, `peer ${peer.repo}#${peer.epic}: issue list for ${peer.repo} is not a list`);
+  if (all.length >= PAGE_LIMIT) throw httpError(502, `peer ${peer.repo}#${peer.epic}: issue list filled the page limit of ${PAGE_LIMIT}; raise FLEET_PAGE_LIMIT`);
+  const issues = all.filter(i => scope.partOf(i.body) === peer.epic).map(i => ({ ...i, labels: labelNames(i.labels) }));
+
+  const repos = [peer.repo, ...issues.map(i => repoLine(i.body)).filter(Boolean)].filter((r, i, a) => a.indexOf(r) === i);
+  const heads = scope.packageBranches(issues);
+  const pulls = [];
+  for (const repo of repos) pulls.push(...gh.pulls(repo, heads).map(x => ({ ...x, repo })));
+
+  // The comments on each package's PR, chosen by the read model's rule.
+  // Required here, not at the top: model.js requires this module.
+  const { prForBranch } = require('./model');
+  const comments = {};
+  for (const i of issues) {
+    const d = scope.describe(i);
+    const pr = prForBranch(pulls, d.scope && d.scope.branch);
+    if (!pr || comments[`${pr.repo}#${pr.number}`]) continue;
+    comments[`${pr.repo}#${pr.number}`] = gh.comments(pr.repo, pr.number);
+  }
+
+  const coordinators = peer.coordinators || [gh.login()];
+  // A coordinator's summary that does not parse is reported beside the
+  // packages, with summary null: it hides neither them nor its own error.
+  const epicComments = gh.comments(peer.repo, peer.epic);
+  let summary = null, summaryError = null;
+  try { summary = newestSummary(epicComments, coordinators); }
+  catch (e) { if (e.status !== 502) throw e; summaryError = e.message; }
+
+  return { issues, pulls, comments, summary, summaryError, coordinators };
+}
+
 // createPeerReader({ now, ttlMs }) -> { read(fleet, { refresh }), drop() }.
-// read answers { at, issues, pulls, comments, summary, coordinators }: the
-// first four in the shape model.js reads a local fleet's tracker data in.
+// read answers a Promise of { at, issues, pulls, comments, summary,
+// coordinators }: the first four in the shape model.js reads a local fleet's
+// tracker data in. Read in a worker thread; a read running for the peer is
+// shared.
 function createPeerReader({ now = () => Date.now(), ttlMs = TTL_MS } = {}) {
   const cache = new Map();   // fleet file -> { at, data }
+  let cached = null;
 
   function read(fleet, { refresh = false } = {}) {
-    const hit = cache.get(fleet.file);
-    if (!refresh && hit && now() - hit.at < ttlMs) return hit.data;
-    cache.delete(fleet.file);
-    const { peer } = fleet;
-    const gh = ghFor(peer);
-
-    const all = gh.json(`issue list for ${peer.repo}`, ['issue', 'list', '--repo', peer.repo, '--state', 'all', '--limit', String(PAGE_LIMIT), '--json', 'number,title,body,labels,state']);
-    if (!Array.isArray(all)) throw httpError(502, `peer ${peer.repo}#${peer.epic}: issue list for ${peer.repo} is not a list`);
-    if (all.length >= PAGE_LIMIT) throw httpError(502, `peer ${peer.repo}#${peer.epic}: issue list filled the page limit of ${PAGE_LIMIT}; raise FLEET_PAGE_LIMIT`);
-    const issues = all.filter(i => scope.partOf(i.body) === peer.epic).map(i => ({ ...i, labels: labelNames(i.labels) }));
-
-    const repos = [peer.repo, ...issues.map(i => repoLine(i.body)).filter(Boolean)].filter((r, i, a) => a.indexOf(r) === i);
-    const heads = scope.packageBranches(issues);
-    const pulls = [];
-    for (const repo of repos) pulls.push(...gh.pulls(repo, heads).map(x => ({ ...x, repo })));
-
-    // The comments on each package's PR, chosen by the read model's rule.
-    // Required here, not at the top: model.js requires this module.
-    const { prForBranch } = require('./model');
-    const comments = {};
-    for (const i of issues) {
-      const d = scope.describe(i);
-      const pr = prForBranch(pulls, d.scope && d.scope.branch);
-      if (!pr || comments[`${pr.repo}#${pr.number}`]) continue;
-      comments[`${pr.repo}#${pr.number}`] = gh.comments(pr.repo, pr.number);
-    }
-
-    const coordinators = peer.coordinators || [gh.login()];
-    // A coordinator's summary that does not parse is reported beside the
-    // packages, with summary null: it hides neither them nor its own error.
-    const epicComments = gh.comments(peer.repo, peer.epic);
-    let summary = null, summaryError = null;
-    try { summary = newestSummary(epicComments, coordinators); }
-    catch (e) { if (e.status !== 502) throw e; summaryError = e.message; }
-
-    const data = { at: new Date(now()).toISOString(), issues, pulls, comments, summary, summaryError, coordinators };
-    cache.set(fleet.file, { at: now(), data });
-    return data;
+    // Required on first use, not at the top or at creation: model.js requires
+    // this module, and creates its reader while it is still loading.
+    if (!cached) cached = require('./model').makeCached(now, ttlMs);
+    const { offload } = require('./offload');
+    return cached(cache, fleet.file, refresh, () => offload('peer', { file: fleet.file, peer: fleet.peer }));
   }
 
   return { read, drop: () => cache.clear() };
@@ -243,4 +253,4 @@ function guardRoutes(routes, fleetIds) {
   });
 }
 
-module.exports = { parsePeer, peerFleet, isPeer, createPeerReader, newestSummary, stampModule, guardRoutes, repoLine, USAGE, TTL_MS };
+module.exports = { parsePeer, peerFleet, isPeer, createPeerReader, readPeer, newestSummary, stampModule, guardRoutes, repoLine, USAGE, TTL_MS };

@@ -120,6 +120,11 @@ CHAIN=$(printf '%s' "$PK" | js '(() => {
 })()')
 assert_eq "$CHAIN" "$(js 'b.chain.join(",")' < "$FIX/critical-path.json")" "critical-path.json holds the longest unmerged chain of the fixture's edges ($CHAIN)"
 
+# --- PR comments: one batched query per repo, not one call per PR ---------------------------
+assert_eq "0" "$(grep -c '/comments"' "$CALLS")" "packages: no per-PR comments call"
+assert_eq "$(grep -c 'pullRequest(number:' "$CALLS")" "$(grep 'pullRequest(number:' "$CALLS" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=new Set();for(const l of s.split("\n").filter(Boolean)){const a=JSON.parse(l);r.add(a.find(x=>x.startsWith("owner="))+"/"+a.find(x=>x.startsWith("name=")))}console.log(r.size)})')" "packages: one comment query per repo"
+assert_ne "0" "$(grep -c 'pullRequest(number:' "$CALLS")" "packages: the comments are read"
+
 # --- the 30 s cache ------------------------------------------------------------------------
 N1=$(wc -l < "$CALLS" | tr -d ' ')
 assert_ne "0" "$N1" "the first packages request reads the tracker"
@@ -137,10 +142,12 @@ assert_eq "0 true" "$(node -e "
   const m = createModel({ now: () => t });
   const f = m.fleetById([{ file: '$CFG', config: loadConfig('$CFG') }], 'fleet');
   const n = () => fs.readFileSync('$CALLS', 'utf8').split('\n').filter(Boolean).length;
-  m.packages(f); const a = n();
-  t += 29999; m.packages(f); const b = n();
-  t += 1; m.packages(f); const c = n();
-  console.log(b - a, c > b);
+  (async () => {
+    await m.packages(f); const a = n();
+    t += 29999; await m.packages(f); const b = n();
+    t += 1; await m.packages(f); const c = n();
+    console.log(b - a, c > b);
+  })();
 " 2>&1)" "the cache: a hit at 29 999 ms adds no call, a read at 30 000 ms adds calls"
 
 # --- /api/fleets/:id/sessions --------------------------------------------------------------

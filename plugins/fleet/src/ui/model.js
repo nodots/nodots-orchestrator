@@ -9,8 +9,10 @@
  *   - local state:    Store.load(), and the cycle records in <stateDir>/cycles/
  *   - tracker reads:  through Tracker, the host repo's issues (the epic's
  *                     packages), each target's PRs, and the comments on each
- *                     package's PR (for its VERIFIED stamp). Cached per config
- *                     for 30 s; refresh drops the cache first.
+ *                     package's PR (for its VERIFIED stamp), batched per repo.
+ *                     Read in a worker thread (offload.js), so one fleet's
+ *                     read holds no other request. Cached per config for 30 s;
+ *                     refresh reads again.
  * A tracker read that fails throws a 502 naming what failed: a fleet with no
  * answer is an error, never an empty fleet.
  *
@@ -27,6 +29,7 @@ const { Tracker } = require('../tracker');
 const scope = require('../scope');
 const { isAlive } = require('../exec');
 const peers = require('./peers');
+const { offload } = require('./offload');
 
 const TTL_MS = 30 * 1000;
 
@@ -128,8 +131,65 @@ function rowsOf(data, { stampMod, ownedIds, sessions }) {
   return { rows, edges };
 }
 
+// A local fleet's tracker reads: the epic's issues, each target's PRs on the
+// package branches, and the comments on each package PR. Synchronous (every
+// call is spawnSync), so the server runs it in a worker thread (offload.js).
+function readLocal(cfg) {
+  const tracker = new Tracker(cfg.bins, cfg.forges);
+  const list = tracker.listIssues(cfg.repo, { label: cfg.programLabel });
+  if (!list.ok) throw httpError(502, `issue list for ${cfg.repo} failed: ${list.error}`);
+  const issues = list.issues.filter(i => scope.partOf(i.body) === cfg.epic);
+  const heads = scope.packageBranches(issues);
+  const pulls = [];
+  for (const t of cfg.targets) {
+    const p = tracker.listPulls(t.repo, heads);
+    if (!p.ok) throw httpError(502, `PR list for ${t.repo} failed: ${p.error}`);
+    pulls.push(...p.pulls.map(x => ({ ...x, repo: t.repo })));
+  }
+  // Each package PR's comments, in one batched read per repo.
+  const byRepo = new Map();
+  for (const i of issues) {
+    const d = scope.describe(i);
+    const pr = prForBranch(pulls, d.scope && d.scope.branch);
+    if (!pr) continue;
+    if (!byRepo.has(pr.repo)) byRepo.set(pr.repo, []);
+    byRepo.get(pr.repo).push(pr.number);
+  }
+  const comments = {};
+  for (const [repo, numbers] of byRepo) {
+    const c = tracker.listCommentsMany(repo, numbers);
+    if (!c.ok) throw httpError(502, `${c.error}`);
+    for (const n of Object.keys(c.comments)) comments[`${repo}#${n}`] = c.comments[n];
+  }
+  return { issues, pulls, comments };
+}
+
+// cached(cache, key, refresh, load) -> Promise<data>: the cached answer while
+// it is younger than ttlMs, else load()'s, stamped with the read time. While a
+// load runs, every caller for the key shares it; refresh starts a new one.
+function makeCached(now, ttlMs) {
+  const inflight = new Map();
+  return function cached(cache, key, refresh, load) {
+    const hit = cache.get(key);
+    if (!refresh && hit && now() - hit.at < ttlMs) return Promise.resolve(hit.data);
+    if (!refresh && inflight.has(key)) return inflight.get(key);
+    const run = load().then(
+      raw => {
+        const data = { at: new Date(now()).toISOString(), ...raw };
+        cache.set(key, { at: now(), data });
+        if (inflight.get(key) === run) inflight.delete(key);
+        return data;
+      },
+      e => { if (inflight.get(key) === run) inflight.delete(key); throw e; },
+    );
+    inflight.set(key, run);
+    return run;
+  };
+}
+
 function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peers.createPeerReader({ now }) } = {}) {
   const cache = new Map();   // config file -> { at, data }
+  const cached = makeCached(now, ttlMs);
 
   // A route that reads local state answers 404 for a peer: it has none here.
   function local(fleet, what) {
@@ -166,41 +226,16 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
     return { id, ...fleets[i] };
   }
 
-  // The tracker reads for one fleet, cached for ttlMs.
+  // The tracker reads for one fleet, cached for ttlMs, read in a worker thread.
+  // A read already running for the fleet is shared, not started again.
   function trackerData(fleet, { refresh = false } = {}) {
-    const hit = cache.get(fleet.file);
-    if (!refresh && hit && now() - hit.at < ttlMs) return hit.data;
-    cache.delete(fleet.file);
-    const cfg = fleet.config;
-    const tracker = new Tracker(cfg.bins, cfg.forges);
-    const list = tracker.listIssues(cfg.repo, { label: cfg.programLabel });
-    if (!list.ok) throw httpError(502, `issue list for ${cfg.repo} failed: ${list.error}`);
-    const issues = list.issues.filter(i => scope.partOf(i.body) === cfg.epic);
-    const heads = scope.packageBranches(issues);
-    const pulls = [];
-    for (const t of cfg.targets) {
-      const p = tracker.listPulls(t.repo, heads);
-      if (!p.ok) throw httpError(502, `PR list for ${t.repo} failed: ${p.error}`);
-      pulls.push(...p.pulls.map(x => ({ ...x, repo: t.repo })));
-    }
-    const comments = {};
-    for (const i of issues) {
-      const d = scope.describe(i);
-      const pr = prForBranch(pulls, d.scope && d.scope.branch);
-      if (!pr || comments[`${pr.repo}#${pr.number}`]) continue;
-      const c = tracker.listComments(pr.repo, pr.number);
-      if (!c.ok) throw httpError(502, `comments on ${pr.repo}#${pr.number} failed: ${c.error}`);
-      comments[`${pr.repo}#${pr.number}`] = c.comments;
-    }
-    const data = { at: new Date(now()).toISOString(), issues, pulls, comments };
-    cache.set(fleet.file, { at: now(), data });
-    return data;
+    return cached(cache, fleet.file, refresh, () => offload('local', fleet.config));
   }
 
-  function packages(fleet, opts) {
+  async function packages(fleet, opts) {
     if (peers.isPeer(fleet)) return peerPackages(fleet, opts);
     const cfg = fleet.config;
-    const data = trackerData(fleet, opts);
+    const data = await trackerData(fleet, opts);
     const state = new Store(cfg.stateDir).load();
     const stampMod = require(path.join(cfg.scriptsDir, 'stamp.js'));
     const { rows, edges } = rowsOf(data, { stampMod, ownedIds: cfg.ownedIds, sessions: state.sessions });
@@ -210,8 +245,8 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
   // A peer's packages, as packages() answers them, with the newest summary
   // its coordinators posted (null when there is none) and who they are. No
   // worker is owned here, so no package is launchable.
-  function peerPackages(fleet, opts) {
-    const data = peerReader.read(fleet, opts);
+  async function peerPackages(fleet, opts) {
+    const data = await peerReader.read(fleet, opts);
     // The stamp parser only when a package has a PR, so a peer with none reads without the plugin.
     const stampMod = data.pulls.length ? peers.stampModule() : null;
     const { rows, edges } = rowsOf(data, { stampMod, ownedIds: [], sessions: {} });
@@ -280,4 +315,4 @@ function parseLimit(query) {
 // The one model the routes share, so its cache is shared across them.
 const model = createModel();
 
-module.exports = { model, createModel, fleetIds, prForBranch, parseLimit, httpError, TTL_MS };
+module.exports = { model, createModel, makeCached, readLocal, fleetIds, prForBranch, parseLimit, httpError, TTL_MS };
