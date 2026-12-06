@@ -11,8 +11,9 @@
 //        after the read fails the merge instead of landing unchecked.
 //   POST /api/fleets/:id/actions/rerun-checks  { issue } gh run rerun --failed,
 //        for each failed workflow run on the PR's head. GitHub only.
-//   POST /api/fleets/:id/actions/relaunch      { issue, reason } fleet relaunch
-//        <issue> --reason <reason> --apply (src/relaunch.js)
+//   POST /api/fleets/:id/actions/relaunch      { issue, reason, resetWorktree? }
+//        fleet relaunch <issue> --reason <reason> [--reset-worktree] --apply
+//        (src/relaunch.js)
 //   POST /api/fleets/:id/actions/fix-scope     { issue } fleet fix-scope <issue>
 //        --apply (src/scope-fix.js): only a package whose SCOPE.json has a problem
 //   POST /api/fleets/:id/actions/lane          { issue, allow?, disallow?, forbid?,
@@ -261,7 +262,9 @@ module.exports = [
       if (p.merged) throw httpError(409, `${p.id} (#${issue}) is merged`);
       if (p.sessionLive) throw httpError(409, `${p.id} (#${issue}) has a live worker session; stop it first`);
       if ((p.coordinators || []).some(c => c.onBranch)) throw httpError(409, `${p.id} (#${issue}) has a coordinator working on its branch; wait for it to end`);
-      return runExclusive(fleet, 'relaunch', () => runFleet(fleet, ['relaunch', String(issue), '--reason', reason, '--apply']));
+      const reset = bodyOf(json).resetWorktree;
+      if (reset !== undefined && typeof reset !== 'boolean') throw httpError(400, 'resetWorktree must be true or false');
+      return runExclusive(fleet, 'relaunch', () => runFleet(fleet, ['relaunch', String(issue), '--reason', reason, ...(reset ? ['--reset-worktree'] : []), '--apply']));
     },
   },
 ];

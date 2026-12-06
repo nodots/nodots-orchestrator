@@ -216,6 +216,11 @@ A session record that says launching or running but whose process is gone
 relaunch` the cycle's way, and the relaunch goes on; the summary names how the
 session ended.
 
+A worktree with commits origin lacks is refused. `--reset-worktree` (in the UI,
+the relaunch dialog's backup box) keeps its HEAD as branch
+`backup/<package slug>-<sha8>`, resets the worktree to origin, and relaunches;
+it is refused while the worktree has uncommitted changes.
+
 `fleet relaunch <issue> --reason <text> [--apply]` starts a worker on a package
 whose branch is already on origin, whatever its cell label: a stalled package
 (`cell:active`, no session, no PR), one whose PR fails CI, or one whose

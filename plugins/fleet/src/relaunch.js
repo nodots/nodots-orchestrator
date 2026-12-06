@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * fleet relaunch <issue> --reason <text> [--apply]: a person sends a worker
+ * fleet relaunch <issue> --reason <text> [--reset-worktree] [--apply]: a person sends a worker
  * back to a package whose branch is already on origin, whatever its cell
  * label: a worker that left a branch and no session (stalled), one whose PR
  * fails CI, or one parked on a BLOCKER.md a person has answered.
@@ -25,6 +25,12 @@
  * cycle has not reaped it, as when the fleet is stopped) is reaped here, the
  * cycle's way (reap.js), and the relaunch goes on; report.reaped says how it
  * ended. A record whose process group still lives is a live session.
+ *
+ * --reset-worktree: a local worktree whose commits origin lacks is not a
+ * refusal. Its HEAD is kept as branch backup/<package slug>-<sha8> in the
+ * host clone, then the worktree is reset to origin/<branch>. Refused, nothing
+ * changed, when the worktree has uncommitted changes, or when that backup
+ * branch exists at another commit. report.backup names the branch.
  *
  * The reason reaches the worker: the prompt's "The previous attempt ended
  * with:" line carries "a person relaunched it: <reason>". With --apply a
@@ -52,8 +58,8 @@ function relaunchComment({ by, at, id, attempt, reason }) {
   ].join('\n');
 }
 
-function relaunch(cfg, { issue: number, reason, apply = false }, { store, tracker }) {
-  const report = { issue: number, dryRun: !apply, reaped: null, launched: null, refusals: [] };
+function relaunch(cfg, { issue: number, reason, resetWorktree = false, apply = false }, { store, tracker }) {
+  const report = { issue: number, dryRun: !apply, reaped: null, backup: null, launched: null, refusals: [] };
   const done = (exit, summary) => ({ report, exit, summary });
   const refuse = why => { report.refusals.push(why); return done(1, `refused, nothing written: ${why}`); };
   if (typeof reason !== 'string' || !reason.trim()) return done(EXIT.usage, 'relaunch needs --reason <text>; it reaches the worker and the issue');
@@ -120,7 +126,24 @@ function relaunch(cfg, { issue: number, reason, apply = false }, { store, tracke
       if (fs.existsSync(worktree)) {
         const ahead = run(cfg.bins.git, ['-C', worktree, 'rev-list', '--count', `origin/${sc.branch}..HEAD`]);
         if (ahead.status !== 0) return refuse(`${worktree}: cannot compare with origin/${sc.branch}: ${ahead.error || ahead.stderr.trim()}`);
-        if (Number(ahead.stdout.trim()) > 0) return refuse(`${worktree} has ${ahead.stdout.trim()} commit(s) origin/${sc.branch} lacks; push or drop them first`);
+        const n = Number(ahead.stdout.trim());
+        if (n > 0 && !resetWorktree) return refuse(`${worktree} has ${n} commit(s) origin/${sc.branch} lacks; push or drop them first, or relaunch with --reset-worktree to keep them on a backup branch`);
+        if (n > 0) {
+          const g = args => run(cfg.bins.git, ['-C', worktree, ...args]);
+          const dirty = g(['status', '--porcelain']);
+          if (dirty.status !== 0 || dirty.stdout.trim()) return refuse(`${worktree} has uncommitted changes; --reset-worktree keeps commits only: commit or discard them first`);
+          const head = g(['rev-parse', 'HEAD']).stdout.trim();
+          const name = `backup/${scope.slug(id)}-${head.slice(0, 8)}`;
+          const had = g(['rev-parse', '--verify', '--quiet', `refs/heads/${name}`]);
+          if (had.status === 0 && had.stdout.trim() !== head) return refuse(`branch ${name} exists at another commit; delete or rename it first`);
+          if (had.status !== 0) {
+            const b = g(['branch', name, head]);
+            if (b.status !== 0) return refuse(`${worktree}: git branch ${name} failed: ${b.error || b.stderr.trim()}`);
+          }
+          const r = g(['reset', '--hard', '-q', `origin/${sc.branch}`]);
+          if (r.status !== 0) return refuse(`${worktree}: git reset --hard origin/${sc.branch} failed: ${r.error || r.stderr.trim()}; the commits are on ${name}`);
+          report.backup = { branch: name, head, commits: n };
+        }
       }
       const co = launchMod.checkoutWorktree(cfg, { target, id, sc });
       if (!co.ok) return refuse(`${id}: ${co.error}`);
@@ -130,7 +153,8 @@ function relaunch(cfg, { issue: number, reason, apply = false }, { store, tracke
     const out = launchMod.launch(cfg, tracker, store, req, persist);
     if (!out.ok) return done(1, `launch-${out.stage}: ${out.error}`);
     report.launched = { issue: number, id, worker: workerId, attempt, tier, branch: sc.branch, worktree: out.session.worktree, pid: out.session.pid || null };
-    const was = report.reaped ? `${id}'s ended session reaped (${report.reaped.outcome}); ` : '';
+    const was = (report.reaped ? `${id}'s ended session reaped (${report.reaped.outcome}); ` : '')
+      + (report.backup ? `${report.backup.commits} local commit(s) kept on ${report.backup.branch}, worktree reset to origin/${sc.branch}; ` : '');
     if (!apply) return done(EXIT.ok, `${was}dry run: would relaunch ${id} (#${number}) on ${sc.branch} as worker ${workerId}, attempt ${attempt}; run with --apply`);
 
     const at = new Date().toISOString();

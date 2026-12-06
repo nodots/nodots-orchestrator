@@ -150,5 +150,21 @@ printf 'y\n' > "$WT/src/b.txt"; git -C "$WT" add -A; git -C "$WT" -c user.email=
 run_fleet relaunch 11 --reason again --apply
 assert_eq "1" "$EXIT" "E: a worktree ahead of origin exits 1"
 assert_contains "$ERR" "has 1 commit(s) origin/feat/t1-2 lacks" "E: the refusal names the commits"
+assert_contains "$ERR" "relaunch with --reset-worktree" "E: the refusal names the way out"
+
+# --- F. --reset-worktree keeps the commits on a backup branch, then relaunches ----
+LOCAL=$(git -C "$WT" rev-parse HEAD)
+printf 'z\n' > "$WT/src/c.txt"
+node -e "const f='$TMP/state/state.json',fs=require('fs');const s=JSON.parse(fs.readFileSync(f,'utf8'));s.sessions[11].status='closed';s.sessions[11].pid=null;fs.writeFileSync(f,JSON.stringify(s))"
+run_fleet relaunch 11 --reason again --reset-worktree --apply
+assert_eq "1" "$EXIT" "F: uncommitted changes refuse the reset"
+assert_contains "$ERR" "has uncommitted changes" "F: the refusal says so"
+assert_eq "$LOCAL" "$(git -C "$WT" rev-parse HEAD)" "F: and nothing is reset"
+rm -f "$WT/src/c.txt"
+run_fleet relaunch 11 --reason again --reset-worktree --apply
+assert_eq "0" "$EXIT" "F: --reset-worktree relaunches"
+assert_contains "$ERR" "1 local commit(s) kept on backup/t1-2-${LOCAL:0:8}, worktree reset to origin/feat/t1-2" "F: the summary names the backup"
+assert_eq "$LOCAL" "$(git -C "$WT" rev-parse "backup/t1-2-${LOCAL:0:8}")" "F: the backup branch holds the local commit"
+assert_eq "$(git --git-dir "$TMP/api.git" rev-parse feat/t1-2)" "$(git -C "$WT" rev-parse HEAD)" "F: the worktree is at origin's head"
 
 finish

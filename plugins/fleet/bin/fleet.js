@@ -13,7 +13,7 @@
  *   fleet stop <issue> [--apply] [--reason <text>]      stop one worker and hold its package; dry run unless --apply
  *   fleet close [--apply] [--force --reason <text>]    sync, then close the epic and end the fleet; dry run unless --apply
  *   fleet reopen --reason <text>                        reopen a closed fleet's epic; the cycle runs again
- *   fleet relaunch <issue> --reason <text> [--apply]    send a worker back to a package whose branch is on origin
+ *   fleet relaunch <issue> --reason <text> [--reset-worktree] [--apply]  send a worker back to a package whose branch is on origin
  *   fleet fix-scope <issue> [--apply]                   rewrite SCOPE.json values the fleet does not accept
  *   fleet lane <issue> [--allow|--disallow|--forbid|--unforbid <glob>]... [--reason <text>] [--apply]
  *                                                       change a package's SCOPE.json allowed and forbidden paths
@@ -373,15 +373,15 @@ function main() {
 
   if (cmd === 'relaunch') {
     // src/relaunch.js. An unknown flag is refused, never ignored.
-    const unknown = Object.keys(flags).filter(k => !['apply', 'reason', 'config'].includes(k));
+    const unknown = Object.keys(flags).filter(k => !['apply', 'reason', 'reset-worktree', 'config'].includes(k));
     if (unknown.length) process.stderr.write(`fleet relaunch: unknown option ${unknown.map(k => `--${k}`).join(', ')}\n`);
     const n = Number(pos[1]);
     if (unknown.length || pos.length !== 2 || !/^\d+$/.test(String(pos[1])) || !(n > 0) || typeof flags.reason !== 'string' || !flags.reason.trim()) {
-      process.stderr.write('fleet relaunch: usage: fleet relaunch <issue> --reason <text> [--apply]; the reason reaches the worker and the issue\n');
+      process.stderr.write('fleet relaunch: usage: fleet relaunch <issue> --reason <text> [--reset-worktree] [--apply]; the reason reaches the worker and the issue\n');
       process.exit(EXIT.usage);
     }
     const cfg = config(flags);
-    const r = require('../src/relaunch').relaunch(cfg, { issue: n, reason: flags.reason, apply: Boolean(flags.apply) }, { store: new Store(cfg.stateDir), tracker: new Tracker(cfg.bins, cfg.forges) });
+    const r = require('../src/relaunch').relaunch(cfg, { issue: n, reason: flags.reason, resetWorktree: Boolean(flags['reset-worktree']), apply: Boolean(flags.apply) }, { store: new Store(cfg.stateDir), tracker: new Tracker(cfg.bins, cfg.forges) });
     process.stdout.write(JSON.stringify(r.report, null, 2) + '\n');
     process.stderr.write(`fleet relaunch: ${r.summary}\n`);
     process.exit(r.exit);

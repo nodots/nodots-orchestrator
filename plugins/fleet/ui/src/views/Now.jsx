@@ -7,6 +7,7 @@ import CardContent from '@mui/material/CardContent';
 import Chip from '@mui/material/Chip';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
+import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Radio from '@mui/material/Radio';
 import RadioGroup from '@mui/material/RadioGroup';
@@ -108,6 +109,15 @@ function useActions({ item, fleet, onDone }) {
     label, progress: `relaunching ${p.id}`,
     confirm: () => `Start a worker on ${p.id} (#${p.issue}) at the head of ${p.branch || 'its branch'}? It runs fleet relaunch: the same checks as a cycle's launch, and a comment on the issue.`,
     reason,
+    editor: {
+      initial: false,
+      ready: () => true,
+      body: v => (v ? { resetWorktree: true } : {}),
+      render: (v, set) => (
+        <FormControlLabel sx={{ mt: 1 }} control={<Checkbox size="small" checked={v} onChange={e => set(e.target.checked)} />}
+          label={`If its worktree has commits origin lacks, keep them on a backup/ branch and reset to origin/${p.branch || 'the branch'}`} />
+      ),
+    },
   }, { issue: p.issue }, recommended);
   const editLane = (recommended, allow = []) => {
     const add = allow.filter(g => !(p.allowedPaths || []).includes(g));
