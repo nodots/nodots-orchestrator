@@ -187,4 +187,43 @@ assert_eq '{"fleets":{"fleet":{"closed":false,"error":null}}}' "$(status_of)" "f
 node -e "const f='$TMP/gh/issues.json',fs=require('fs');fs.writeFileSync(f,JSON.stringify(JSON.parse(fs.readFileSync(f,'utf8')).filter(i=>i.number!==1)))"
 assert_contains "$(status_of)" '"closed":null,"error":"epic #1 in acme/host cannot be read' "fleet-status: an epic that cannot be read is null, with the error"
 
+# --- J. the UI's close-check, close and reopen actions -----------------------------
+node -e "const f='$TMP/gh/issues.json',fs=require('fs');const a=JSON.parse(fs.readFileSync(f,'utf8'));a.unshift({number:1,title:'Epic: program T',body:'',state:'OPEN',labels:['epic']});fs.writeFileSync(f,JSON.stringify(a,null,2))"
+set_pr 201 OPEN
+: > "$TMP/gh/writes.log"
+FLEET_UI_DIST="$TMP/no-dist" node "$FLEET_DIR/bin/fleet-ui.js" --config "$TMP/fleet.config.json" --port 0 > "$TMP/ui.out" 2> "$TMP/ui.err" &
+UPID=$!
+trap '[ -n "$DPID" ] && kill "$DPID" 2>/dev/null; kill "$UPID" 2>/dev/null; rm -rf "$TMP"' EXIT
+for _ in $(seq 1 100); do grep -q '^http://' "$TMP/ui.out" 2>/dev/null && break; sleep 0.1; done
+URL=$(grep '^http://' "$TMP/ui.out" | head -n 1)
+BASE=${URL%%/#*}; TOKEN=${URL##*#token=}
+post() { curl -s -w '\n%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -H "Origin: $BASE" --data-binary "$2" "$BASE/api/fleets/fleet/actions/$1"; }
+code() { printf '%s' "$1" | tail -n 1; }
+body_js() { printf '%s' "$1" | sed '$d' | node -e "const b=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log($2)"; }
+
+assert_eq "400" "$(code "$(post close '{"force":"yes"}')")" "UI close: a force that is not a boolean is a 400"
+assert_eq "400" "$(code "$(post close '{"force":true}')")" "UI close: force without a reason is a 400"
+assert_eq "400" "$(code "$(post close '{"reason":"  "}')")" "UI close: a blank reason is a 400"
+assert_eq "400" "$(code "$(post reopen '{}')")" "UI reopen: no reason is a 400"
+assert_empty "$(writes)" "the 400s write nothing"
+
+R=$(post close-check '{}')
+assert_eq "200" "$(code "$R")" "UI close-check answers 200"
+assert_eq "[] acme/api#201 (T1.2) is open" "$(body_js "$R" "JSON.stringify(b.report.refusals)+' '+b.report.overridden.join('|')")" "UI close-check: no refusal that holds with force; the open PR is what force overrides"
+assert_eq "OPEN" "$(epic_state)" "UI close-check is a dry run: the epic stays open"
+R=$(post close '{}')
+assert_eq "200 1" "$(code "$R") $(body_js "$R" b.exit)" "UI close without force, with an open PR: the run exits 1"
+assert_eq "OPEN" "$(epic_state)" "the refused close leaves the epic open"
+R=$(post close '{"force":true,"reason":"T1.2 abandoned"}')
+assert_eq "200 0" "$(code "$R") $(body_js "$R" b.exit)" "UI close with force and a reason: the run exits 0"
+assert_eq "CLOSED" "$(epic_state)" "UI close: the epic is closed"
+assert_eq "true T1.2 abandoned" "$(state_js "s.closed.forced+' '+s.closed.reason")" "UI close: state.closed records the force and the reason"
+GSTAT=$(curl -s -H "Authorization: Bearer $TOKEN" "$BASE/api/fleet-status?refresh=1")
+assert_eq "true" "$(printf '%s' "$GSTAT" | node -e "console.log(JSON.parse(require('fs').readFileSync(0,'utf8')).fleets.fleet.closed)")" "fleet-status?refresh=1 reads the close"
+R=$(post reopen '{"reason":"T1.2 back"}')
+assert_eq "200 0" "$(code "$R") $(body_js "$R" b.exit)" "UI reopen: the run exits 0"
+assert_eq "OPEN" "$(epic_state)" "UI reopen: the epic is open"
+assert_eq "close-check close close reopen" "$(node -e "console.log(require('fs').readFileSync('$TMP/state/ui-actions.jsonl','utf8').trim().split('\n').map(l=>JSON.parse(l).action).join(' '))")" "each UI action is logged"
+kill "$UPID" 2>/dev/null; wait "$UPID" 2>/dev/null
+
 finish

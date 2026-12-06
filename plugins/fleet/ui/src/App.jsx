@@ -17,6 +17,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import { ThemeProvider } from '@mui/material/styles';
 import { get } from './api.js';
 import ActionButton from './components/actions/ActionButton.jsx';
+import CloseFleetButton from './components/actions/CloseFleetButton.jsx';
 import FleetGroup, { ALL_FLEETS } from './components/FleetGroup.jsx';
 import { countPackages } from './columns.js';
 import { views } from './views/index.js';
@@ -54,6 +55,8 @@ const packagesPath = id => `/api/fleets/${encodeURIComponent(id)}/packages`;
 export default function App() {
   const [loaded, setFleets] = useState({ status: 'loading' });
   const [showClosed, setShowClosed] = useState(false);
+  // Bumped by a close or reopen: the fleets are read again, their status fresh.
+  const [fleetsReload, setFleetsReload] = useState(0);
   // A closed fleet (fleet close: its epic is closed) is left out unless
   // "Show closed fleets" is on. Every view, and All fleets, reads this list.
   const fleets = useMemo(() => (loaded.status === 'ok' && !showClosed
@@ -78,19 +81,19 @@ export default function App() {
     let live = true;
     // Whether each fleet is closed comes from its epic (GET /api/fleet-status).
     // A status that cannot be read leaves every fleet shown.
-    Promise.all([get('/api/fleets'), get('/api/fleet-status').catch(() => ({ fleets: {} }))]).then(
+    Promise.all([get('/api/fleets'), get(`/api/fleet-status${fleetsReload ? '?refresh=1' : ''}`).catch(() => ({ fleets: {} }))]).then(
       ([r, status]) => {
         if (!live) return;
         const closed = id => (status.fleets && status.fleets[id] ? status.fleets[id].closed : null);
         r = { fleets: r.fleets.map(f => ({ ...f, closed: closed(f.id) })) };
         setFleets({ status: 'ok', list: r.fleets });
         const first = r.fleets.find(f => f.closed !== true) || null;
-        if (first) setFleetId(first.id);
+        if (first) setFleetId(id => (id === null ? first.id : id));
       },
       e => { if (live) setFleets({ status: 'error', error: e }); },
     );
     return () => { live = false; };
-  }, []);
+  }, [fleetsReload]);
 
   // A picked fleet that the list no longer shows gives way to the first it does.
   useEffect(() => {
@@ -194,6 +197,13 @@ export default function App() {
             <FormControlLabel
               control={<Switch checked={showClosed} onChange={e => setShowClosed(e.target.checked)} color="default" />}
               label={`Show closed fleets (${closedCount})`}
+            />
+          )}
+          {!all && fleet && !fleet.peer && (
+            <CloseFleetButton
+              fleet={fleet}
+              onDone={() => { setFleetsReload(n => n + 1); setReload(n => n + 1); }}
+              buttonProps={{ variant: 'outlined', color: 'inherit' }}
             />
           )}
           <FormControlLabel

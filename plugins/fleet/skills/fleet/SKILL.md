@@ -97,7 +97,9 @@ and exit 80, and a daemon stops cycling that config.
 `fleet reopen --reason <text>` reopens and comments on the epic, clears
 `closed` and records the reopen; restart the daemon after it. `fleet ui` leaves
 a closed fleet out of the picker and of All fleets; the "Show closed fleets"
-switch shows them.
+switch shows them. Its Close fleet button runs a dry close first and lists
+what stands in the way: a live worker or reviewer blocks it; an unmerged
+package or open PR needs Force and a reason. Reopen fleet asks for a reason.
 
 ## The fleet UI
 
@@ -113,8 +115,9 @@ node "$FLEET" ui --config fleet.config.json --port 8080
 It prints one URL, `http://127.0.0.1:<port>/#token=<token>`, and the token is
 new on every start. Open that URL; the page uses the token for every request.
 
-The UI offers `dry-run`, `cycle`, `resume` (with a reason) and `stop` (one
-issue, with a reason). Each runs the same command as the CLI, one at a time per
+The UI offers `dry-run`, `cycle`, `resume` (with a reason), `stop` (one
+issue, with a reason), and Close fleet and Reopen fleet (`fleet close`,
+`fleet reopen`). Each runs the same command as the CLI, one at a time per
 fleet, and is logged to `<stateDir>/ui-actions.jsonl`. A coordinator does not
 need the UI to run any of these; it is the same runtime seen in a browser.
 

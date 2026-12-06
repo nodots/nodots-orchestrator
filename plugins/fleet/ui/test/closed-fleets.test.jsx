@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import App from '../src/App.jsx';
 import { ALL_FLEETS } from '../src/components/FleetGroup.jsx';
 
-// A closed fleet (fleet close, #354: its epic is closed) is left out of the
+// A closed fleet (fleet close: its epic is closed) is left out of the
 // picker and of All fleets, unless "Show closed fleets" is on.
 
 const TOKEN = 'd'.repeat(64);
@@ -20,7 +20,7 @@ let list;
 const json = (status, body) => new Response(JSON.stringify(body), { status });
 function routes(path) {
   if (path === '/api/fleets') return json(200, { fleets: list.map(({ closed, ...f }) => f) });
-  if (path === '/api/fleet-status') return json(200, { fleets: Object.fromEntries(list.map(f => [f.id, { closed: f.closed, error: null }])) });
+  if (path.split('?')[0] === '/api/fleet-status') return json(200, { fleets: Object.fromEntries(list.map(f => [f.id, { closed: f.closed, error: null }])) });
   const m = /^\/api\/fleets\/([^/]+)\/(packages|sessions)$/.exec(path);
   if (m && m[2] === 'packages') return json(200, packagesOf[m[1]]);
   if (m) return json(200, { sessions: [], dispatches: {} });
@@ -97,4 +97,90 @@ test('no closed fleet: no switch', async () => {
   render(<App />);
   await screen.findByRole('combobox', { name: 'Fleet' });
   expect(screen.queryByRole('checkbox', { name: /Show closed fleets/ })).toBeNull();
+});
+
+// The Close fleet / Reopen fleet button (CloseFleetButton.jsx).
+function withActions(check, after = {}) {
+  const posts = [];
+  fetchMock.mockImplementation(async (path, init) => {
+    const m = /^\/api\/fleets\/([^/]+)\/actions\/([a-z-]+)$/.exec(path);
+    if (!m) return routes(path);
+    const body = JSON.parse(init.body || '{}');
+    posts.push([m[2], body]);
+    if (m[2] === 'close-check') return json(200, { exit: 0, report: check, stdoutTail: '', stderrTail: '' });
+    if (after[m[2]]) after[m[2]]();
+    return json(200, { exit: 0, report: { closed: true }, stdoutTail: '', stderrTail: '' });
+  });
+  return posts;
+}
+
+test('Close fleet: nothing in the way, the reason is optional, close is sent', async () => {
+  const posts = withActions({ refusals: [], overridden: [], closed: false }, { close: () => { list = list.map(f => (f.id === 'live' ? { ...f, closed: true } : f)); } });
+  render(<App />);
+  await screen.findByRole('combobox', { name: 'Fleet' });
+  fireEvent.click(screen.getByRole('button', { name: 'Close fleet' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Close fleet' });
+  const send = await within(dialog).findByRole('button', { name: 'Close fleet' });
+  expect(send.disabled).toBe(false);
+  fireEvent.click(send);
+  expect(await within(dialog).findByText('Exit code 0')).toBeTruthy();
+  expect(posts).toEqual([['close-check', {}], ['close', {}]]);
+  // The fleets are read again, status fresh: the closed fleet leaves the picker.
+  await screen.findByText('Every fleet here is closed (2). Switch on Show closed fleets to see them.');
+  expect(fetchMock.mock.calls.map(c => c[0])).toContain('/api/fleet-status?refresh=1');
+});
+
+test('Close fleet: an open PR needs Force and a reason', async () => {
+  const posts = withActions({ refusals: [], overridden: ['acme/api#201 (T1.2) is open'], closed: false });
+  render(<App />);
+  await screen.findByRole('combobox', { name: 'Fleet' });
+  fireEvent.click(screen.getByRole('button', { name: 'Close fleet' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Close fleet' });
+  expect(await within(dialog).findByText('acme/api#201 (T1.2) is open')).toBeTruthy();
+  const send = within(dialog).getByRole('button', { name: 'Close fleet' });
+  expect(send.disabled).toBe(true);
+  fireEvent.click(within(dialog).getByRole('checkbox', { name: /Force/ }));
+  expect(send.disabled).toBe(true);
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Reason' }), { target: { value: 'T1.2 abandoned' } });
+  expect(send.disabled).toBe(false);
+  fireEvent.click(send);
+  await within(dialog).findByText('Exit code 0');
+  expect(posts[1]).toEqual(['close', { force: true, reason: 'T1.2 abandoned' }]);
+});
+
+test('Close fleet: a live worker blocks the close; nothing can be sent', async () => {
+  const posts = withActions({ refusals: ['worker session for #11 T1.2 is live (pid 9)'], overridden: [], closed: false });
+  render(<App />);
+  await screen.findByRole('combobox', { name: 'Fleet' });
+  fireEvent.click(screen.getByRole('button', { name: 'Close fleet' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Close fleet' });
+  expect(await within(dialog).findByText('worker session for #11 T1.2 is live (pid 9)')).toBeTruthy();
+  expect(within(dialog).queryByRole('button', { name: 'Close fleet' })).toBeNull();
+  expect(posts).toEqual([['close-check', {}]]);
+});
+
+test('Reopen fleet: a closed fleet, shown, reopens with a reason', async () => {
+  const posts = withActions({});
+  render(<App />);
+  const picker = await screen.findByRole('combobox', { name: 'Fleet' });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Show closed fleets (1)' }));
+  fireEvent.change(picker, { target: { value: 'done' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Reopen fleet' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Reopen fleet' });
+  const send = within(dialog).getByRole('button', { name: 'Reopen fleet' });
+  expect(send.disabled).toBe(true);
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Reason' }), { target: { value: 'one more' } });
+  fireEvent.click(send);
+  await within(dialog).findByText('Exit code 0');
+  expect(posts).toEqual([['reopen', { reason: 'one more' }]]);
+});
+
+test('All fleets and a peer have no Close fleet button', async () => {
+  list = [...list, { id: 'peer-x', peer: true, repo: 'acme/p', epic: 3, closed: false }];
+  render(<App />);
+  const picker = await screen.findByRole('combobox', { name: 'Fleet' });
+  fireEvent.change(picker, { target: { value: ALL_FLEETS } });
+  expect(screen.queryByRole('button', { name: 'Close fleet' })).toBeNull();
+  fireEvent.change(picker, { target: { value: 'peer-x' } });
+  expect(screen.queryByRole('button', { name: 'Close fleet' })).toBeNull();
 });
