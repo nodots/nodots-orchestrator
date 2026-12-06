@@ -75,6 +75,17 @@ if (a === 'issue' && (b === 'close' || b === 'reopen')) {
   wr('issues.json', all); log(`${b} ${n}`);
   process.exit(0);
 }
+// `issue edit <n> --body-file -`: the body from stdin into issues.json,
+// logged as "edit-body <n>".
+if (a === 'issue' && b === 'edit' && flag('--body-file') !== null) {
+  const n = Number(argv[2]);
+  const all = issues();
+  const i = all.find(x => x.number === n);
+  if (!i) { process.stderr.write(`could not find issue ${n}\n`); process.exit(1); }
+  i.body = fs.readFileSync(0, 'utf8');
+  wr('issues.json', all); log(`edit-body ${n}`);
+  process.exit(0);
+}
 if (a === 'issue' && b === 'edit') {
   const n = Number(argv[2]);
   const over = rd('labels.json', {});
@@ -158,6 +169,19 @@ if (a === 'pr' && b === 'checks') {
 }
 // Every attempt is logged "merge-attempt <repo> <n> <args>"; a merge that lands,
 // "merge <repo> <n> <args>". --match-head-commit other than the head fails as gh does.
+// `run list --commit <sha> --json ...`: the workflow runs of runs.json
+// ({ "<sha>": [{ databaseId, conclusion, name }] }) on that commit.
+// `run rerun <id> --failed`: logged to writes.log as "rerun <repo> <id> --failed";
+// an id in runs.json's "rerunFails" list exits 1.
+if (a === 'run' && b === 'list') {
+  const runs = rd('runs.json', {});
+  out(JSON.stringify(runs[flag('--commit')] || [])); process.exit(0);
+}
+if (a === 'run' && b === 'rerun') {
+  const runs = rd('runs.json', {});
+  if ((runs.rerunFails || []).includes(Number(argv[2]))) { process.stderr.write(`run ${argv[2]} cannot be rerun\n`); process.exit(1); }
+  log(`rerun ${flag('--repo')} ${argv[2]}${argv.includes('--failed') ? ' --failed' : ''}`); process.exit(0);
+}
 if (a === 'pr' && b === 'merge') {
   const n = Number(argv[2]);
   const repo = flag('--repo');

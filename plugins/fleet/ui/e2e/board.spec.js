@@ -33,7 +33,7 @@ const fixturePackages = issues
     return { id: i.title.split(' ')[0], issue: i.number, cell, column: COLUMN[cell], worker: worker ? worker.slice('worker:'.length) : null };
   });
 
-const VIEWS = ['Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config'];
+const VIEWS = ['Now', 'Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config'];
 
 async function freePort() {
   return new Promise((resolve, reject) => {
@@ -95,6 +95,8 @@ test('the token leaves the address bar, and every API call carries it', async ({
   const errors = watchErrors(page);
 
   await page.goto(url);
+
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
   await expect(page.getByRole('region', { name: 'Merged' }).getByRole('article', { name: 'P1.1' })).toBeVisible();
 
   expect(page.url()).not.toContain('token');
@@ -107,6 +109,7 @@ test('the token leaves the address bar, and every API call carries it', async ({
 test('the Board shows each fixture package in the column of its cell label, with worker, PR and stamp', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(url);
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
 
   for (const p of fixturePackages) {
     const card = page.getByRole('region', { name: p.column }).getByRole('article', { name: p.id, exact: true });
@@ -141,9 +144,10 @@ test('the Board shows each fixture package in the column of its cell label, with
   expect(errors).toEqual([]);
 });
 
-test('the nav lists six views, and each renders without error', async ({ page }) => {
+test('the nav lists seven views, and each renders without error', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(url);
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
   const nav = page.getByRole('navigation', { name: 'Views' });
   await expect(nav.getByRole('button')).toHaveText(VIEWS);
   await expect(page.getByRole('region', { name: 'Queued' })).toBeVisible();
@@ -159,6 +163,7 @@ test('the nav lists six views, and each renders without error', async ({ page })
 test('the MUI theme applies under the server Content-Security-Policy', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(url);
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
   const bar = page.locator('header').first();
   await expect(bar).toBeVisible();
   // The theme's primary color, #1f4e79, on the app bar.

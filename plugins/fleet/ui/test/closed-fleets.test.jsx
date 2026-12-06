@@ -56,6 +56,7 @@ test('a closed fleet is left out of the picker; the switch shows it, marked clos
 
 test('All fleets reads no closed fleet until the switch is on', async () => {
   render(<App />);
+  fireEvent.click(within(await screen.findByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Board' }));
   const picker = await screen.findByRole('combobox', { name: 'Fleet' });
   fireEvent.change(picker, { target: { value: ALL_FLEETS } });
   expect(await screen.findByRole('article', { name: 'L1' })).toBeTruthy();

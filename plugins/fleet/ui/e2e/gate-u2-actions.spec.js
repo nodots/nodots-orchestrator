@@ -92,6 +92,7 @@ function watchErrors(page) {
 test('Run cycle shows the cycle\'s result', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(url);
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
   const bar = page.getByRole('banner');
   await bar.getByRole('button', { name: 'Run cycle' }).click();
   const dialog = page.getByRole('dialog', { name: 'Run cycle' });
@@ -110,6 +111,7 @@ test('Run cycle shows the cycle\'s result', async ({ page }) => {
 test('Stop shows the stop\'s result on the worker card', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(url);
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
   await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Workers' }).click();
   const a = page.getByRole('article', { name: 'worker a', exact: true });
   await a.getByRole('button', { name: 'Stop' }).click();
@@ -126,6 +128,7 @@ test('Stop shows the stop\'s result on the worker card', async ({ page }) => {
 test('Dispatch shows the launch\'s result on the card', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(url);
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
   await expect(page.getByRole('heading', { name: 'Board', level: 2 })).toBeVisible();
   const card = page.getByRole('article', { name: 'P1.4', exact: true });
   await card.getByRole('button', { name: 'Dispatch P1.4' }).click();

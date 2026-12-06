@@ -113,6 +113,7 @@ function watchErrors(page) {
 
 async function openFleet(page) {
   await page.goto(url);
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
   await expect(page.getByRole('region', { name: 'Queued' })).toBeVisible();
 }
 
