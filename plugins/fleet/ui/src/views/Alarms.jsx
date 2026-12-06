@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
-import CircularProgress from '@mui/material/CircularProgress';
 import Link from '@mui/material/Link';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
@@ -19,6 +18,7 @@ import { get } from '../api.js';
 import { KINDS, entryOf, kindOf } from '../alarm-codes.js';
 import ActionButton from '../components/actions/ActionButton.jsx';
 import FleetGroup, { PeerNote } from '../components/FleetGroup.jsx';
+import Loading from '../components/Loading.jsx';
 
 // The Alarms view: what needs the coordinator. Alarms come from
 // GET /api/fleets/:id/alarms (open: in the newest cycle record; resolved: in an
@@ -242,7 +242,7 @@ function FleetAlarms({ fleet, packages, heading = false }) {
 
   let body;
   if (state.status === 'error') body = <Alert severity="error">{state.error.message}</Alert>;
-  else if (state.status === 'loading') body = <CircularProgress aria-label="loading alarms" />;
+  else if (state.status === 'loading') body = <Loading label="loading alarms" />;
   else {
     const { alarms, sessions, counts } = state;
     const byIssue = new Map(packages.packages.map(p => [p.issue, p]));

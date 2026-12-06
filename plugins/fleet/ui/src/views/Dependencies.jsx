@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
-import CircularProgress from '@mui/material/CircularProgress';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import { get } from '../api.js';
@@ -10,6 +9,7 @@ import DependencyGraph from '../components/graph/DependencyGraph.jsx';
 import SidePanel from '../components/graph/SidePanel.jsx';
 import { buildGraph, criticalPath, layout, lit, litEdges } from '../components/graph/graph.js';
 import { DispatchButton } from './Board.jsx';
+import Loading from '../components/Loading.jsx';
 
 // The Dependencies view: what blocks what, from the packages and edges of GET
 // /api/fleets/:id/packages. Packages are laid out by depth in phase bands; the
@@ -104,7 +104,7 @@ function Programs({ all }) {
   }, [state, all]);
 
   let body;
-  if (state.status === 'loading') body = <CircularProgress aria-label="loading programs" />;
+  if (state.status === 'loading') body = <Loading label="loading programs" variant="block" />;
   else if (state.status === 'error') body = <Alert severity="error">{state.error.message}</Alert>;
   else if (m.error) body = <Alert severity="error">{m.error.message}</Alert>;
   else {
