@@ -122,6 +122,15 @@ assert_contains "$ERR" "dry run: would relaunch T1.2 (#11) on feat/t1-2 as worke
 assert_empty "$(writes)" "C: the dry run writes nothing"
 assert_eq "" "$(sessions)" "C: the dry run records no session"
 
+# --- C2. a running record whose process is gone is reaped, then relaunched --------
+sleep 0 & DEAD=$!; wait "$DEAD"
+node -e "require('fs').writeFileSync('$TMP/state/state.json', JSON.stringify({version:1,sessions:{11:{issue:11,id:'T1.2',status:'running',pid:$DEAD,branch:'feat/t1-2',attempt:1,tier:'default',startedAt:new Date(Date.now()-60000).toISOString(),worktree:'$TMP/none-wt',logPath:'$TMP/none.log',exitPath:'$TMP/none.exit'}},dispatches:{},streak:0,latched:null,lastCycleId:null,unposted:[]}))"
+run_fleet relaunch 11 --reason "the session was lost"
+assert_eq "0" "$EXIT" "C2: a record with no live process does not refuse"
+assert_contains "$ERR" "T1.2's ended session reaped (" "C2: the summary says the record was reaped"
+assert_eq "running" "$(node -e "console.log(require('$TMP/state/state.json').sessions[11].status)")" "C2: a dry run writes no state"
+rm -f "$TMP/state/state.json"
+
 # --- D. --apply on the stalled package --------------------------------------------
 run_fleet relaunch 11 --reason "the session was lost" --apply
 assert_eq "0" "$EXIT" "D: --apply exits 0"

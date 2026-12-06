@@ -21,6 +21,11 @@
  * package is the cycle's to launch); the WIP cap is full; a local worktree of
  * the branch has commits origin lacks, or cannot be fast-forwarded to it.
  *
+ * A record that says launching or running but whose process is gone (the
+ * cycle has not reaped it, as when the fleet is stopped) is reaped here, the
+ * cycle's way (reap.js), and the relaunch goes on; report.reaped says how it
+ * ended. A record whose process group still lives is a live session.
+ *
  * The reason reaches the worker: the prompt's "The previous attempt ended
  * with:" line carries "a person relaunched it: <reason>". With --apply a
  * comment on the package issue records who relaunched it and why.
@@ -34,6 +39,7 @@ const { isAlive, run } = require('./exec');
 const scripts = require('./scripts');
 const scope = require('./scope');
 const launchMod = require('./launch');
+const reapMod = require('./reap');
 const { EXIT } = require('./cycle');
 
 const LIVE = ['launching', 'running'];
@@ -47,7 +53,7 @@ function relaunchComment({ by, at, id, attempt, reason }) {
 }
 
 function relaunch(cfg, { issue: number, reason, apply = false }, { store, tracker }) {
-  const report = { issue: number, dryRun: !apply, launched: null, refusals: [] };
+  const report = { issue: number, dryRun: !apply, reaped: null, launched: null, refusals: [] };
   const done = (exit, summary) => ({ report, exit, summary });
   const refuse = why => { report.refusals.push(why); return done(1, `refused, nothing written: ${why}`); };
   if (typeof reason !== 'string' || !reason.trim()) return done(EXIT.usage, 'relaunch needs --reason <text>; it reaches the worker and the issue');
@@ -79,7 +85,11 @@ function relaunch(cfg, { issue: number, reason, apply = false }, { store, tracke
     const onBranch = require('./coordinate').liveCoordinators(state, number).find(c => c.onBranch);
     if (onBranch) return refuse(`${id}: a coordinator is working on ${sc.branch} (pid ${onBranch.pid}); two sessions never push to one branch: wait for it to end`);
     if (prior && LIVE.includes(prior.status)) {
-      return refuse(`${id}: its session record is ${prior.status} with no live process; run a cycle so reap classifies it`);
+      const sub = { sessions: { [number]: prior }, vanished: state.vanished };
+      const r = reapMod.reap(cfg, sub, [], Date.now(), () => Boolean(synced.blockerOnBranch));
+      if (r.live.length) return refuse(`${id}: a worker session is live (pid ${prior.pid}); fleet stop ${number} --apply first`);
+      state.vanished = sub.vanished;
+      report.reaped = r.reaped[0] ? { outcome: r.reaped[0].outcome, detail: r.reaped[0].detail } : null;
     }
 
     const labels = iss.labels || [];
@@ -120,7 +130,8 @@ function relaunch(cfg, { issue: number, reason, apply = false }, { store, tracke
     const out = launchMod.launch(cfg, tracker, store, req, persist);
     if (!out.ok) return done(1, `launch-${out.stage}: ${out.error}`);
     report.launched = { issue: number, id, worker: workerId, attempt, tier, branch: sc.branch, worktree: out.session.worktree, pid: out.session.pid || null };
-    if (!apply) return done(EXIT.ok, `dry run: would relaunch ${id} (#${number}) on ${sc.branch} as worker ${workerId}, attempt ${attempt}; run with --apply`);
+    const was = report.reaped ? `${id}'s ended session reaped (${report.reaped.outcome}); ` : '';
+    if (!apply) return done(EXIT.ok, `${was}dry run: would relaunch ${id} (#${number}) on ${sc.branch} as worker ${workerId}, attempt ${attempt}; run with --apply`);
 
     const at = new Date().toISOString();
     if (!state.dispatches[id]) state.dispatches[id] = [];
@@ -128,7 +139,7 @@ function relaunch(cfg, { issue: number, reason, apply = false }, { store, tracke
     store.save(state);
     const me = tracker.login(cfg.repo);
     const c = tracker.comment(cfg.repo, number, relaunchComment({ by: me.ok ? me.login : 'unknown', at, id, attempt, reason: reason.trim() }));
-    return done(EXIT.ok, `relaunched ${id} (#${number}) as worker ${workerId}, attempt ${attempt}, pid ${out.session.pid}${c.ok ? '' : `; the issue comment failed: ${c.error}`}`);
+    return done(EXIT.ok, `${was}relaunched ${id} (#${number}) as worker ${workerId}, attempt ${attempt}, pid ${out.session.pid}${c.ok ? '' : `; the issue comment failed: ${c.error}`}`);
   } finally {
     store.unlock();
   }
