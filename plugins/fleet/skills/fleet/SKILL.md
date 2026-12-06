@@ -233,6 +233,11 @@ Every cycle ends in exactly one outcome (the cycle contract):
     Read its log under `<stateDir>/review/`.
   - `review-timeout`: the reviewer ran past its `timeoutMinutes` and was
     killed. Nothing was stamped.
+  - `review-base-mismatch`: the PR linked to the package targets a branch
+    other than the target's base branch (`integrationBranch`, else
+    `defaultBranch`). A package PR always targets the base branch, so the PR
+    is mislinked; no reviewer is launched. The detail names the PR and both
+    branches. Retarget or unlink the PR.
   - `review-launch-failed`, `review-write-failed`, `review-redispatch-failed`,
     `review-pr-missing`: the worktree, diff or manifest read failed, a PR
     comment failed (the verdict is read again next cycle), a failed PR's

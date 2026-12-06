@@ -160,6 +160,7 @@ assert_contains "$(sed -n 3p "$RLOG/200.1.argv")" "$TMP/state/review/" "launch: 
 P200=$(cat "$RLOG/200.1.prompt")
 assert_contains "$P200" "Goal of T1.1: make the widget count." "prompt: the package issue body"
 assert_contains "$P200" "+work for T1.1" "prompt: the diff against the base"
+assert_contains "$P200" "## Diff: git diff origin/main...HEAD" "prompt: the diff header names the PR's base (#341)"
 assert_contains "$P200" "test: true" "prompt: the manifest's checks"
 assert_contains "$P200" "presumed wrong until shown otherwise" "prompt: the brief"
 assert_contains "$P200" "change no file" "prompt: the reviewer changes no file"
@@ -210,5 +211,19 @@ assert_contains " $(labels_of 10) " " cell:awaiting-review " "sync: the REVIEWED
 assert_not_contains "$(labels_of 10)" "cell:awaiting-reviewer" "sync: no longer awaiting a reviewer"
 assert_eq "0" "$(st 'v.inFlight.length')" "every run reaped"
 assert_eq "0" "$(compgen -G "$TMP/worktrees/.review/*" | wc -l | tr -d ' ')" "reviewer worktrees are removed after the run"
+
+# --- a PR into another base is not reviewed (#341) ---------------------------------
+# A package PR targets the target's base branch (main here). A PR into any other
+# branch is mislinked to the package, so the stage alarms and launches no reviewer.
+node -e "const f='$TMP/gh/prs.json',fs=require('fs');const a=JSON.parse(fs.readFileSync(f,'utf8'));a.find(x=>x.number===206).baseRefName='development';fs.writeFileSync(f,JSON.stringify(a,null,2))"
+N206=$(argv_count 206)
+# The fleet is latched by now (noMovementLimit 1), so this is a dry run: the
+# stage judges the base before it would launch.
+OUT=$(fleet cycle --json 2>/dev/null)
+assert_contains "$(alarm_detail review-base-mismatch)" "acme/api#206 targets development, not main" "base mismatch: alarm review-base-mismatch names the PR and both refs"
+assert_eq "held" "$(jq_out "(r.review.find(x=>x.pr===206)||{}).action")" "base mismatch: the PR is held"
+sleep 1
+assert_eq "$N206" "$(argv_count 206)" "base mismatch: no reviewer is launched"
+assert_eq "0" "$(st 'v.inFlight.filter(x=>x.pr===206).length')" "base mismatch: nothing in flight for the PR"
 
 finish

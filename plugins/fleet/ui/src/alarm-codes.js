@@ -177,6 +177,9 @@ const ENTRIES = {
   'review-timeout': fix(
     'The reviewer ran past its timeoutMinutes and was killed. Nothing was stamped.',
     'Raise timeoutMinutes or find why the reviewer hangs.'),
+  'review-base-mismatch': fix(
+    'The PR linked to the package targets a branch other than the target\'s base branch, so it is mislinked. No reviewer was launched.',
+    'Retarget the PR to the base branch, or unlink it from the package.'),
   'review-launch-failed': fix(
     'The reviewer\'s worktree, diff or manifest read failed. The detail names which.',
     'Fix the cause in the detail.'),
