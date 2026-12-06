@@ -73,11 +73,12 @@ export function send(method, path, body) {
 }
 
 // The fleet commands the UI runs, one route each (U2.1, src/ui/routes/actions.js).
-export const ACTIONS = ['dry-run', 'cycle', 'resume', 'close-check', 'close', 'reopen'];
+export const ACTIONS = ['dry-run', 'cycle', 'resume', 'close-check', 'close', 'reopen', 'merge', 'rerun-checks', 'relaunch', 'fix-scope'];
 
 // runAction(fleetId, action, body) -> the run's result:
 // { args, exit, signal, timedOut, truncated, cycleId?, report, stdoutTail, stderrTail, logError? }.
-// Resume's and reopen's body is { reason }; close's { force, reason }; the others send {}.
+// Resume's and reopen's body is { reason }; close's { force, reason }; merge's and
+// rerun-checks' and fix-scope's { issue }; relaunch's { issue, reason }; the others send {}.
 export function runAction(fleetId, action, body = {}) {
   if (!ACTIONS.includes(action)) return Promise.reject(new ApiError(0, `no action route "${action}"`));
   return send('POST', `/api/fleets/${encodeURIComponent(fleetId)}/actions/${action}`, body);
