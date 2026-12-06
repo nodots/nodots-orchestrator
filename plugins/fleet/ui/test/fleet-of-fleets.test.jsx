@@ -99,7 +99,6 @@ async function pickAll(view) {
   expect(within(picker).getAllByRole('option').map(o => o.textContent)).toEqual(['one (acme/host #1)', 'peer-acme-fleet2-5 (acme/fleet2 #5)', 'All fleets']);
   fireEvent.change(picker, { target: { value: ALL_FLEETS } });
   fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: view }));
-  // A view shown once per fleet (Board) has its heading once per fleet.
   await screen.findAllByRole('heading', { name: view, level: 2 });
 }
 
@@ -119,8 +118,17 @@ test('All fleets has no app-bar action, and a peer picked alone has none either'
 test('All fleets: the tiles count every fleet\'s packages', async () => {
   await pickAll('Board');
   expect(within(screen.getByRole('group', { name: 'Packages' })).getByTestId('tile-value').textContent).toBe('3');
-  expect(await group('one')).toBeTruthy();
-  expect((await group(peer.id)).textContent).toContain('attempt on the peer\'s machine');
+  // One board for every fleet: one Board heading, one set of columns, no fleet groups.
+  expect(screen.getAllByRole('heading', { name: 'Board', level: 2 })).toHaveLength(1);
+  expect(screen.queryByRole('region', { name: 'fleet one' })).toBeNull();
+  expect(screen.queryByRole('region', { name: `fleet ${peer.id}` })).toBeNull();
+  const queued = screen.getByRole('region', { name: 'Queued' });
+  const p1 = await within(queued).findByRole('article', { name: 'P1' });
+  expect(p1.textContent).toContain('fleet one');
+  const q54 = within(queued).getByRole('article', { name: 'Q54' });
+  expect(q54.textContent).toContain(`fleet ${peer.id}`);
+  expect(q54.textContent).toContain('attempt on the peer\'s machine');
+  expect(within(queued).getByRole('article', { name: 'Q51' }).textContent).toContain(`fleet ${peer.id}`);
   // A peer answers only its packages: nothing here asks it for local state.
   expect(fetchMock.mock.calls.map(c => c[0]).filter(p => p.startsWith(`/api/fleets/${peer.id}/`) && !p.endsWith('/packages'))).toEqual([]);
 });
