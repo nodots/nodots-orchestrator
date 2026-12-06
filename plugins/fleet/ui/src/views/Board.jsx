@@ -96,7 +96,7 @@ function Stamp({ stamp }) {
   );
 }
 
-function PackageCard({ fleet, p, dispatchState, showLabel }) {
+function PackageCard({ fleet, p, dispatchState, showLabel, showFleet }) {
   const waits = waitsOn(p);
   return (
     <Card component="article" aria-label={p.id} variant="outlined">
@@ -107,6 +107,7 @@ function PackageCard({ fleet, p, dispatchState, showLabel }) {
           {isBlocked(p.status) && <Chip size="small" color="error" label="blocked" />}
           {showLabel && <Chip size="small" variant="outlined" label={p.status || 'no cell: label'} />}
         </Stack>
+        {showFleet && <Chip size="small" variant="outlined" color="primary" label={`fleet ${fleet.id}`} sx={{ mb: 0.5 }} />}
         <Typography variant="body1" sx={{ mb: 1 }}>{p.title}</Typography>
         <Typography variant="body2">{p.worker ? `worker ${p.worker}` : 'no worker'}</Typography>
         <Typography variant="body2">{attemptText(dispatchState, p.id)}</Typography>
@@ -123,62 +124,97 @@ function PackageCard({ fleet, p, dispatchState, showLabel }) {
 
 const CANONICAL = { queued: 'cell:queued', active: 'cell:active', review: 'cell:awaiting-review', merged: 'cell:merged' };
 
-function Column({ fleet, label, items, dispatchState, showLabel }) {
+// items are { fleet, p }; dispatch maps a fleet id to its dispatch state.
+function Column({ label, items, dispatch, showLabel, showFleet }) {
   return (
     <Box component="section" aria-label={label} sx={{ flex: 1, minWidth: 240 }}>
       <Typography variant="h6" component="h3" sx={{ mb: 1 }}>{`${label} (${items.length})`}</Typography>
       <Stack spacing={1}>
-        {items.map(p => <PackageCard key={p.issue} fleet={fleet} p={p} dispatchState={dispatchState} showLabel={showLabel(p)} />)}
+        {items.map(({ fleet, p }) => (
+          <PackageCard
+            key={`${fleet.id}/${p.issue}`}
+            fleet={fleet}
+            p={p}
+            dispatchState={dispatch[fleet.id] || { status: 'loading' }}
+            showLabel={showLabel(p)}
+            showFleet={showFleet}
+          />
+        ))}
       </Stack>
     </Box>
   );
 }
 
-export default function Board({ fleet, packages }) {
-  const [dispatchState, setDispatchState] = useState({ status: 'loading' });
-
+// Each fleet's dispatch history, keyed by fleet id. A peer's sessions are on
+// its own machine: there is no dispatch history to read here.
+function useDispatches(fleets) {
+  const [dispatch, setDispatch] = useState({});
+  const key = fleets.map(f => `${f.id}:${f.peer ? 1 : 0}`).join(',');
   useEffect(() => {
-    // A peer's sessions are on its own machine: there is no dispatch history to read here.
-    if (fleet.peer) { setDispatchState({ status: 'peer' }); return undefined; }
     let live = true;
-    setDispatchState({ status: 'loading' });
-    get(`/api/fleets/${encodeURIComponent(fleet.id)}/sessions`).then(
-      s => { if (live) setDispatchState({ status: 'ok', dispatches: (s && s.dispatches) || {} }); },
-      e => { if (live) setDispatchState({ status: 'error', error: e }); },
-    );
+    const set = (id, state) => { if (live) setDispatch(d => ({ ...d, [id]: state })); };
+    setDispatch(Object.fromEntries(fleets.map(f => [f.id, { status: f.peer ? 'peer' : 'loading' }])));
+    for (const f of fleets) {
+      if (f.peer) continue;
+      get(`/api/fleets/${encodeURIComponent(f.id)}/sessions`).then(
+        s => set(f.id, { status: 'ok', dispatches: (s && s.dispatches) || {} }),
+        e => set(f.id, { status: 'error', error: e }),
+      );
+    }
     return () => { live = false; };
-  }, [fleet.id, fleet.peer]);
+    // key names every fleet and whether it is a peer: the reads depend on nothing else.
+  }, [key]);
+  return dispatch;
+}
 
-  const rows = packages.packages;
+// One fleet's board, or with all (the shell's "All fleets" entries) one board
+// of every fleet's packages, each card naming its fleet. A fleet whose
+// packages did not load shows its error above the columns.
+export default function Board({ fleet, packages, all }) {
+  const loaded = all ? all.filter(e => e.status === 'ok') : [{ fleet, data: packages }];
+  const failed = all ? all.filter(e => e.status === 'error') : [];
+  const dispatch = useDispatches(loaded.map(e => e.fleet));
+
   const byColumn = Object.fromEntries(COLUMNS.map(c => [c.key, []]));
   const unplaced = [];
-  for (const p of rows) {
-    const col = columnOf(p.status);
-    if (col) byColumn[col].push(p);
-    else unplaced.push(p);
+  for (const e of loaded) {
+    for (const p of e.data.packages) {
+      const col = columnOf(p.status);
+      (col ? byColumn[col] : unplaced).push({ fleet: e.fleet, p });
+    }
   }
+  const errors = loaded.filter(e => dispatch[e.fleet.id] && dispatch[e.fleet.id].status === 'error');
+  const showFleet = Boolean(all);
 
   return (
     <Box>
       <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Board</Typography>
-      {dispatchState.status === 'error' && <Alert severity="error" sx={{ mb: 2 }}>{dispatchState.error.message}</Alert>}
+      {failed.map(e => (
+        <Alert key={e.fleet.id} severity="error" sx={{ mb: 2 }}>{`fleet ${e.fleet.id}: ${e.error.message}`}</Alert>
+      ))}
+      {errors.map(e => (
+        <Alert key={e.fleet.id} severity="error" sx={{ mb: 2 }}>
+          {all ? `fleet ${e.fleet.id}: ${dispatch[e.fleet.id].error.message}` : dispatch[e.fleet.id].error.message}
+        </Alert>
+      ))}
       <Stack direction="row" spacing={2} sx={{ overflowX: 'auto', alignItems: 'flex-start' }}>
         {COLUMNS.map(c => (
           <Column
             key={c.key}
-            fleet={fleet}
             label={c.label}
             items={byColumn[c.key]}
-            dispatchState={dispatchState}
+            dispatch={dispatch}
+            showFleet={showFleet}
             showLabel={p => !isBlocked(p.status) && p.status !== CANONICAL[c.key]}
           />
         ))}
       </Stack>
       {unplaced.length > 0 && (
         <Box sx={{ mt: 3 }}>
-          <Column fleet={fleet} label="No column" items={unplaced} dispatchState={dispatchState} showLabel={() => true} />
+          <Column label="No column" items={unplaced} dispatch={dispatch} showFleet={showFleet} showLabel={() => true} />
         </Box>
       )}
     </Box>
   );
 }
+Board.allFleets = true;
