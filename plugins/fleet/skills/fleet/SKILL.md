@@ -211,6 +211,11 @@ your answer.
 
 ## Relaunching a package
 
+A session record that says launching or running but whose process is gone
+(no cycle has reaped it, as when the fleet is stopped) is reaped by `fleet
+relaunch` the cycle's way, and the relaunch goes on; the summary names how the
+session ended.
+
 `fleet relaunch <issue> --reason <text> [--apply]` starts a worker on a package
 whose branch is already on origin, whatever its cell label: a stalled package
 (`cell:active`, no session, no PR), one whose PR fails CI, or one whose
