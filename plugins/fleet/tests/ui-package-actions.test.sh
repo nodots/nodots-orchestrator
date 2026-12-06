@@ -44,7 +44,7 @@ const argv = process.argv.slice(2);
 fs.appendFileSync(process.env.STUB_CALLS, JSON.stringify(argv) + '\n');
 const wait = Number(fs.readFileSync(process.env.STUB_SLEEP_FILE, 'utf8').trim() || 0);
 setTimeout(() => {
-  if (argv[0] === 'relaunch' || argv[0] === 'fix-scope') { process.stdout.write('{}\n'); process.exit(0); }
+  if (['relaunch', 'fix-scope', 'lane', 'coordinate'].includes(argv[0])) { process.stdout.write('{}\n'); process.exit(0); }
   if (argv[0] === 'launch' || argv[0] === 'cycle') {
     const n = Number(argv[1]);
     process.stdout.write(JSON.stringify({ cycleId: '20261201T000000Z-cd34', launched: argv[0] === 'launch' ? [{ issue: n, id: 'P1.4' }] : [], alarms: [], dryRun: !argv.includes('--apply') }, null, 2) + '\n');
@@ -79,10 +79,10 @@ HEAD201=$(node -e "console.log(require('$WEB/prs.json').find(p=>p.number===201).
 LOG0() { lines "$LOG"; }
 
 # --- 400 and 404: nothing runs ---------------------------------------------------------
-for a in merge rerun-checks relaunch fix-scope; do
+for a in merge rerun-checks relaunch fix-scope lane coordinate; do
   R=$(post "/api/fleets/fleet/actions/$a" '{}')
   assert_eq "400" "$(status "$R")" "$a without an issue: 400"
-  R=$(post "/api/fleets/fleet/actions/$a" '{"issue":999,"reason":"r"}')
+  R=$(post "/api/fleets/fleet/actions/$a" '{"issue":999,"reason":"r","allow":["x"]}')
   assert_eq "404" "$(status "$R")" "$a on an issue outside the epic: 404"
 done
 R=$(post /api/fleets/fleet/actions/relaunch '{"issue":13}')
@@ -124,10 +124,12 @@ assert_contains "$(body "$R" | js 'b.stderrTail')" "no failed workflow run on ac
 # --- relaunch: fleet relaunch through the runner ------------------------------------------
 : > "$STUB_CALLS"
 R=$(post /api/fleets/fleet/actions/relaunch '{"issue":12,"reason":"x"}')
-assert_eq "409" "$(status "$R")" "relaunch on a package with a session: 409"
+assert_eq "409" "$(status "$R")" "relaunch on a package with a live session: 409"
 R=$(post /api/fleets/fleet/actions/relaunch '{"issue":11,"reason":"x"}')
 assert_eq "409" "$(status "$R")" "relaunch on a merged package: 409"
 assert_eq "0" "$(lines "$STUB_CALLS")" "no refused relaunch runs the fleet command"
+R=$(post /api/fleets/fleet/actions/relaunch '{"issue":20,"reason":"its session ended"}')
+assert_eq "200" "$(status "$R")" "relaunch on a package whose session record has ended (no live process): 200"
 R=$(post /api/fleets/fleet/actions/relaunch '{"issue":15,"reason":"the session was lost"}')
 assert_eq "200" "$(status "$R")" "relaunch: 200"
 assert_contains "$(tail -n 1 "$STUB_CALLS")" '"relaunch","15","--reason","the session was lost","--apply"' "fleet relaunch ran with the issue, the reason and --apply"
@@ -143,5 +145,115 @@ R=$(post /api/fleets/fleet/actions/fix-scope '{"issue":19}')
 assert_eq "200" "$(status "$R")" "fix-scope on the package whose SCOPE.json has a problem: 200"
 assert_contains "$(tail -n 1 "$STUB_CALLS")" '"fix-scope","19","--apply"' "fleet fix-scope ran with the issue and --apply"
 assert_eq "fix-scope" "$(tail -n 1 "$LOG" | js 'b.action')" "the fix-scope is logged"
+
+# --- lane: the globs as flags, through the runner ---------------------------------
+: > "$STUB_CALLS"
+R=$(post /api/fleets/fleet/actions/lane '{"issue":15}')
+assert_eq "400" "$(status "$R")" "lane with no glob: 400"
+R=$(post /api/fleets/fleet/actions/lane '{"issue":15,"allow":["--apply"]}')
+assert_eq "400" "$(status "$R")" "lane with a glob that reads as a flag: 400"
+R=$(post /api/fleets/fleet/actions/lane '{"issue":15,"allow":"docs/**"}')
+assert_eq "400" "$(status "$R")" "lane with allow not a list: 400"
+R=$(post /api/fleets/fleet/actions/lane '{"issue":11,"allow":["x"]}')
+assert_eq "409" "$(status "$R")" "lane on a merged package: 409"
+assert_eq "0" "$(lines "$STUB_CALLS")" "no refused lane runs the fleet command"
+R=$(post /api/fleets/fleet/actions/lane '{"issue":15,"allow":["docs/ui/x.json"],"unforbid":["docs/ui/**"],"reason":"blocker"}')
+assert_eq "200" "$(status "$R")" "lane: 200"
+assert_contains "$(tail -n 1 "$STUB_CALLS")" '"lane","15","--allow","docs/ui/x.json","--unforbid","docs/ui/**","--reason","blocker","--apply"' "fleet lane ran with each glob as its flag, the reason and --apply"
+assert_eq "lane" "$(tail -n 1 "$LOG" | js 'b.action')" "the lane change is logged"
+
+# --- coordinate: a reason, through the runner -----------------------------------
+: > "$STUB_CALLS"
+R=$(post /api/fleets/fleet/actions/coordinate '{"issue":15}')
+assert_eq "400" "$(status "$R")" "coordinate without a reason: 400"
+R=$(post /api/fleets/fleet/actions/coordinate '{"issue":11,"reason":"x"}')
+assert_eq "409" "$(status "$R")" "coordinate on a merged package: 409"
+assert_eq "0" "$(lines "$STUB_CALLS")" "no refused coordinate runs the fleet command"
+R=$(post /api/fleets/fleet/actions/coordinate '{"issue":15,"reason":"fix the fixture on main"}')
+assert_eq "200" "$(status "$R")" "coordinate: 200"
+assert_contains "$(tail -n 1 "$STUB_CALLS")" '"coordinate","15","--reason","fix the fixture on main","--apply"' "fleet coordinate ran with the issue, the reason and --apply"
+assert_eq "coordinate" "$(tail -n 1 "$LOG" | js 'b.action')" "the coordinate is logged"
+R=$(post /api/fleets/fleet/actions/coordinate '{"issue":12,"reason":"x","onBranch":true}')
+assert_eq "409" "$(status "$R")" "coordinate on the branch of a package whose worker is live: 409"
+R=$(post /api/fleets/fleet/actions/coordinate '{"issue":15,"reason":"x","onBranch":"yes"}')
+assert_eq "400" "$(status "$R")" "onBranch not a boolean: 400"
+R=$(post /api/fleets/fleet/actions/coordinate '{"issue":15,"reason":"commit the images","onBranch":true}')
+assert_eq "200" "$(status "$R")" "coordinate on the package branch: 200"
+assert_contains "$(tail -n 1 "$STUB_CALLS")" '"coordinate","15","--reason","commit the images","--on-branch","--apply"' "fleet coordinate ran with --on-branch"
+
+# --- the BLOCKER.md read: from origin/<branch>, parsed --------------------------------
+getj() { curl -s -w '\n%{http_code}' -H "Authorization: Bearer $TOKEN" "$BASE$1"; }
+API="$FX/fleet/api"
+git init -q --bare -b main "$TMP/api.git"
+git -C "$API" remote add origin "$TMP/api.git" 2>/dev/null || git -C "$API" remote set-url origin "$TMP/api.git"
+git -C "$API" push -q origin main 2>/dev/null
+git -C "$API" checkout -q -b feat/p1-5
+mkdir -p "$API/.agentic/cells/feat/p1-5"
+cat > "$API/.agentic/cells/feat/p1-5/BLOCKER.md" <<'MD'
+# BLOCKER: P1.5 — the report fixture is outside the lane
+
+**Bucket:** on a decision
+**Kind:** human-decision
+**Reference:** #15
+**Owner:** coordinator
+**Un-blocks when:** `fixtures/report.json` is in the lane
+
+## The ask
+
+P1.5-a: How is the fixture updated? Options: (a) add `fixtures/report.json` to allowedPaths; (b) the coordinator commits it on main : recommend (a) — one file : decide-by the next relaunch : cost-of-waiting P1.6
+MD
+git -C "$API" -c user.name=f -c user.email=f@example.invalid add -A
+git -C "$API" -c user.name=f -c user.email=f@example.invalid commit -qm "P1.5: blocker"
+git -C "$API" push -q origin feat/p1-5 2>/dev/null
+git -C "$API" checkout -q main && git -C "$API" branch -q -D feat/p1-5
+git -C "$API" update-ref -d refs/remotes/origin/feat/p1-5
+R=$(getj /api/fleets/fleet/packages/15/blocker)
+assert_eq "200" "$(status "$R")" "blocker read: 200"
+assert_eq "true" "$(body "$R" | js 'b.exists')" "the BLOCKER.md is read from origin/feat/p1-5, fetched for the read"
+assert_eq "human-decision" "$(body "$R" | js 'b.blocker.kind')" "its Kind is parsed"
+assert_eq "\`fixtures/report.json\` is in the lane" "$(body "$R" | js 'b.blocker.unblocksWhen')" "its Un-blocks when"
+assert_eq '["a","b"]' "$(body "$R" | js 'b.blocker.asks[0].options.map(o=>o.key)')" "the ask's options"
+assert_eq "0" "$(body "$R" | js 'String(b.blocker.asks[0].recommended)')" "the recommended option is (a)"
+assert_eq "P1.6" "$(body "$R" | js 'b.blocker.asks[0].costOfWaiting')" "the cost of waiting"
+assert_eq "{}" "$(body "$R" | js 'JSON.stringify(b.answered)')" "no answer given: answered is empty"
+# An answer given after the file's commit counts; one before it, or one whose
+# decision names another id, does not.
+sleep 300 & COORD=$!
+node -e "const f='$STATE/state.json',fs=require('fs');const s=JSON.parse(fs.readFileSync(f,'utf8'));
+s.dispatches['P1.5']=[{reason:'relaunch',note:'BLOCKER.md answered: P1.5-a (b) old',ts:'2000-01-01T00:00:00.000Z'},{reason:'relaunch',note:'BLOCKER.md answered: P1.5-ab (a) other',ts:'2999-01-01T00:00:00.000Z'}];
+s.coordinators={'15:branch':{issue:15,id:'P1.5',branch:'feat/p1-5',onBranch:true,pid:$COORD,startedAt:'2999-01-02T00:00:00.000Z',reason:'How is the fixture updated? Decided: P1.5-a (a) add it'}};
+fs.writeFileSync(f,JSON.stringify(s))"
+R=$(getj /api/fleets/fleet/packages/15/blocker)
+assert_eq "coordinator on the branch|2999-01-02T00:00:00.000Z" "$(body "$R" | js "b.answered['P1.5-a'].how+'|'+b.answered['P1.5-a'].at")" "the coordinator's decision answers P1.5-a"
+assert_eq "1" "$(body "$R" | js 'Object.keys(b.answered).length')" "and nothing else"
+R=$(post /api/fleets/fleet/actions/relaunch '{"issue":15,"reason":"go"}')
+assert_eq "409" "$(status "$R")" "relaunch while a coordinator works on the branch: 409"
+assert_contains "$(body "$R" | js 'b.error')" "has a coordinator working on its branch" "the refusal names the coordinator"
+kill "$COORD" 2>/dev/null; wait "$COORD" 2>/dev/null
+R=$(getj /api/fleets/fleet/packages/14/blocker)
+assert_eq "200 false" "$(status "$R") $(body "$R" | js 'String(b.exists)')" "a package with no BLOCKER.md: exists false"
+R=$(getj /api/fleets/fleet/packages/999/blocker)
+assert_eq "404" "$(status "$R")" "an issue outside the epic: 404"
+
+# --- allow: a rule into targets[].workerAllow, then relaunch ---------------------------
+: > "$STUB_CALLS"
+R=$(post /api/fleets/fleet/actions/allow '{"repo":"acme/api","rules":["--dangerously-skip"]}')
+assert_eq "400" "$(status "$R")" "allow with a rule that is not one: 400"
+R=$(post /api/fleets/fleet/actions/allow '{"repo":"acme/nope","rules":["Bash(gh run download *)"]}')
+assert_eq "400" "$(status "$R")" "allow on a repo that is not a target: 400"
+R=$(post /api/fleets/fleet/actions/allow '{"repo":"acme/api","rules":["Bash(gh run download *)"],"issue":12,"reason":"r"}')
+assert_eq "409" "$(status "$R")" "allow and relaunch on a package with a live session: 409"
+assert_eq "0" "$(lines "$STUB_CALLS")" "no refused allow runs the fleet command"
+assert_eq "[]" "$(node -e "console.log(JSON.stringify(require('$CFG').targets[0].workerAllow||[]))")" "and the config is unchanged"
+R=$(post /api/fleets/fleet/actions/allow '{"repo":"acme/api","rules":["Bash(gh run download *)"],"issue":20,"reason":"BLOCKER.md answered: allow it"}')
+assert_eq "200" "$(status "$R")" "allow and relaunch: 200"
+assert_eq '["Bash(gh run download *)"]' "$(node -e "console.log(JSON.stringify(JSON.parse(require('fs').readFileSync('$CFG','utf8')).targets[0].workerAllow))")" "the rule is in the config's targets[0].workerAllow"
+assert_eq "1" "$(ls "$CFG".bak-* 2>/dev/null | wc -l | tr -d ' ')" "the config was backed up first"
+assert_contains "$(tail -n 1 "$STUB_CALLS")" '"relaunch","20","--reason","BLOCKER.md answered: allow it","--apply"' "then fleet relaunch ran"
+assert_contains "$(body "$R" | js 'b.stdoutTail')" "acme/api: workers may now run Bash(gh run download *)" "the result names the rule"
+assert_eq "allow" "$(tail -n 1 "$LOG" | js 'b.action')" "the allow is logged"
+R=$(post /api/fleets/fleet/actions/allow '{"repo":"acme/api","rules":["Bash(gh run download *)"]}')
+assert_contains "$(body "$R" | js 'b.stdoutTail')" "workers already have" "a rule already there is not added twice"
+assert_eq "1" "$(ls "$CFG".bak-* 2>/dev/null | wc -l | tr -d ' ')" "and nothing is written"
 
 finish

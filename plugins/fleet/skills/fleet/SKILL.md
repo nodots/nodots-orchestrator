@@ -130,8 +130,20 @@ merge, a dependency on a branch no package builds) and what runs now. Each item
 has the button that deals with it: Merge PR (`gh pr merge --match-head-commit`,
 only with every check passed at the head), Rerun failed checks, Send to worker,
 Answer and relaunch, and Relaunch worker (all `fleet relaunch`), Fix issue
-(`fleet fix-scope`), Resume, Dry run, Run cycle, or a link to the PR, checks,
+(`fleet fix-scope`), Edit lane (`fleet lane`), Send to coordinator (`fleet
+coordinate`), Resume, Dry run, Run cycle, or a link to the PR, checks,
 issue or branch.
+
+Now numbers the items in the order to act ("Step 1: do this first"): an alarm
+and an unreadable lane first, a merge before the work it unblocks, and the stop
+latch after every other step of its fleet. A package blocked on an unmerged
+package of the epic is listed under Waiting, with nothing to press. Each item
+lists its options, each with what it does, and marks one Recommended with why.
+A blocked package's options are its BLOCKER.md asks, read from
+`origin/<branch>` (`GET /api/fleets/:id/packages/:issue/blocker`): each
+option becomes Edit lane (a path into the lane), Send to coordinator (a change
+outside it), Answer and relaunch (a decision), or Wait, with its text filled
+in, and the worker's recommendation is the one marked.
 
 ## Fixing a package's SCOPE.json
 
@@ -144,6 +156,58 @@ default` to `default`). The rest of the issue body is kept byte for byte, and
 accepted value or more than one, and every other problem (a block that is not
 JSON, an unsafe branch, empty `allowedPaths`), is left for a person and named;
 exit 1 when any is left.
+
+## Changing a package's lane
+
+`fleet lane <issue> [--allow|--disallow|--forbid|--unforbid <glob>]... [--reason <text>] [--apply]`
+adds globs to, or takes them from, the `allowedPaths` and `forbiddenPaths` of
+the package's SCOPE.json block on its issue. Only the two arrays are rewritten,
+in their own layout; the rest of the body is kept byte for byte. A change that
+adds a problem is refused: a path under a forbidden `<dir>/**` needs that glob
+unforbidden in the same edit. `--apply` writes the issue and comments each
+change; the next launch writes the lane to the branch.
+
+## A coordinator for a blocker outside the lane
+
+`fleet coordinate <issue> --reason <text> [--apply]` starts a Claude session
+that is not a worker: on a new branch `coord/<slug>-<UTC stamp>` cut from the
+target's base, in its own worktree, with no SCOPE.json, so the lane hooks do not
+restrict it. Its prompt carries the package's BLOCKER.md from
+`origin/<branch>` and the reason. It opens its own `[COORD]: <id>` PR against
+the base, never pushes to the package branch, and comments on the issue with
+what it did and what still needs a person. It runs at the strongest tier with
+the workers' permission mode and budget, so a command the target's permissions
+deny a worker is denied to it too. One live coordinator per issue; the record
+is `state.coordinators[<issue>]`, its log under `<stateDir>/logs/coord-*`.
+
+With `--on-branch` the change goes on the package's own branch instead, for a
+file outside the lane that the package's PR must carry: the session works on a
+detached checkout of `origin/<branch>`, pushes by fast-forward, and opens no
+PR. It is refused while the package's worker is live. Running now lists each
+live coordinator.
+
+A package may have one coordinator of each kind at once: one on its branch
+(`state.coordinators["<issue>:branch"]`) and one on a coord/ branch
+(`state.coordinators[<issue>]`). `fleet relaunch` is refused while the
+on-branch one lives, so two sessions never push to one branch.
+
+In Now, a blocked package with a live coordinator is listed under In progress,
+not as a step; its asks stay there. An ask whose decision a coordinator or a
+relaunch has carried since BLOCKER.md was last committed (the reason starts
+with the ask id, or has it after "Decided: " or "answered: ") shows as answered
+with that decision and no buttons. An ask with no options that names main or
+another package offers Send to coordinator on a new branch.
+
+## Commands a worker may run
+
+`targets[].workerAllow` in the fleet config lists permission rules a target's
+workers and coordinators get on top of the target's `.claude/settings.json`,
+passed to claude as `--allowedTools`: a command the repository does not allow,
+such as `Bash(docker compose *)`. `fleet doctor` warns on a broad one
+(`Bash(docker *)`), as for the settings file. In the UI, a BLOCKER.md option
+that names a command offers Allow and relaunch: it adds the rules (the config
+is backed up first, then validated and saved), then runs `fleet relaunch` with
+your answer.
 
 ## Relaunching a package
 

@@ -76,6 +76,8 @@ function relaunch(cfg, { issue: number, reason, apply = false }, { store, tracke
     if (prior && LIVE.includes(prior.status) && prior.pid && isAlive(prior.pid)) {
       return refuse(`${id}: a worker session is live (pid ${prior.pid}); fleet stop ${number} --apply first`);
     }
+    const onBranch = require('./coordinate').liveCoordinators(state, number).find(c => c.onBranch);
+    if (onBranch) return refuse(`${id}: a coordinator is working on ${sc.branch} (pid ${onBranch.pid}); two sessions never push to one branch: wait for it to end`);
     if (prior && LIVE.includes(prior.status)) {
       return refuse(`${id}: its session record is ${prior.status} with no live process; run a cycle so reap classifies it`);
     }
@@ -122,7 +124,7 @@ function relaunch(cfg, { issue: number, reason, apply = false }, { store, tracke
 
     const at = new Date().toISOString();
     if (!state.dispatches[id]) state.dispatches[id] = [];
-    state.dispatches[id].push({ n: attempt, tier, reason: 'relaunch', runId: out.session.sessionId || null, ts: at });
+    state.dispatches[id].push({ n: attempt, tier, reason: 'relaunch', note: reason.trim(), runId: out.session.sessionId || null, ts: at });
     store.save(state);
     const me = tracker.login(cfg.repo);
     const c = tracker.comment(cfg.repo, number, relaunchComment({ by: me.ok ? me.login : 'unknown', at, id, attempt, reason: reason.trim() }));
