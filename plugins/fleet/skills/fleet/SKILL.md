@@ -40,7 +40,9 @@ hooks, the worker contract, and the hook registrations in
 `node "$FLEET" install --target <owner/repo> --config fleet.config.json`, a dry
 run that lists each file as `add`, `update` or `same`, then the same command
 with `--apply`, which pushes a `chore/install-agentic-work-packages-<version>`
-branch and prints the `gh pr create` command for a person to run. It prints, per target, the identity fleet commits under:
+branch and prints the `gh pr create` command for a person to run. In a target whose root `package.json` sets `"type": "module"`, the hooks are
+installed and registered as `.cjs`, since Node would load a `.js` hook there as
+an ES module. It prints, per target, the identity fleet commits under:
 the `user.name` and `user.email` configured in that target's clone, which the
 scope commit and its re-cut carry as author and committer. With `isolateWorkers` on, it also checks that no
 `CLAUDE.md`, `CLAUDE.local.md` or `.claude/CLAUDE.md` sits in `worktreesDir` or

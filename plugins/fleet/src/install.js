@@ -28,6 +28,38 @@ const COPIES = [
   ['.claude/worker-contract.md', 'skills/agentic-work-packages/assets/worker-contract.md'],
 ];
 const SNIPPET = 'skills/agentic-work-packages/assets/settings-snippet.json';
+const HOOK_JS = /^(\.claude\/hooks\/[^/]+)\.js$/;
+
+// The hooks are CommonJS. In a target whose root package.json sets
+// "type": "module", Node loads a .js file as an ES module and a hook fails on
+// require; there each hook is installed, and registered, as .cjs.
+// hookExt(cfg, target, ref) -> '.js' | '.cjs'. Throws on a package.json that
+// is not valid JSON.
+function hookExt(cfg, target, ref) {
+  const pkg = readAt(cfg, target.localPath, ref, 'package.json');
+  if (!pkg.ok) throw new Error(pkg.error);
+  if (pkg.text === null) return '.js';
+  let json;
+  try { json = JSON.parse(pkg.text); } catch (e) { throw new Error(`package.json on ${ref} in ${target.localPath} is not valid JSON (${e.message}), so the hooks' module type cannot be told`); }
+  return json && json.type === 'module' ? '.cjs' : '.js';
+}
+
+// COPIES with each hook's target path given ext.
+function copiesFor(ext) {
+  return COPIES.map(([dest, src]) => [dest.replace(HOOK_JS, `$1${ext}`), src]);
+}
+
+// The snippet with each hook command naming its file with ext.
+function snippetFor(json, ext) {
+  if (ext === '.js') return json;
+  const out = JSON.parse(JSON.stringify(json));
+  for (const groups of Object.values(out.hooks || {})) {
+    for (const g of groups) for (const h of g.hooks || []) {
+      if (typeof h.command === 'string') h.command = h.command.replace(/(\.claude\/hooks\/[^/"'\s]+)\.js(?=["'\s]|$)/g, `$1${ext}`);
+    }
+  }
+  return out;
+}
 
 function pluginVersion(cfg) {
   const file = path.join(cfg.pluginRoot, '.claude-plugin', 'plugin.json');
@@ -91,19 +123,23 @@ function readAt(cfg, cwd, ref, file) {
   return { ok: true, text: show.stdout };
 }
 
-// plan(cfg, target) -> { ref, files: [{ path, status, content }], registrations: [{ event, command, present }] }
-// status is add, update or same; content is what --apply writes. Throws on a
+// plan(cfg, target) -> { ref, ext, files: [{ path, status, content }], registrations: [{ event, command, present }] }
+// status is add, update or same; content is what --apply writes; ext is the
+// hooks' extension (hookExt). Throws on a
 // base ref or a settings.json that cannot be read.
 function plan(cfg, target) {
   const ref = launch.baseRef(target);
+  const ext = hookExt(cfg, target, ref);
   const files = [];
-  for (const [dest, src] of COPIES) {
+  for (const [dest, src] of copiesFor(ext)) {
     const want = fs.readFileSync(path.join(cfg.pluginRoot, src), 'utf8');
     const have = readAt(cfg, target.localPath, ref, dest);
     if (!have.ok) throw new Error(have.error);
     files.push({ path: dest, status: have.text === null ? 'add' : have.text === want ? 'same' : 'update', content: want });
   }
-  const snippet = readSnippet(cfg);
+  const raw = readSnippet(cfg);
+  const snippetJson = snippetFor(raw.json, ext);
+  const snippet = { json: snippetJson, text: ext === '.js' ? raw.text : JSON.stringify(snippetJson, null, 2) + '\n' };
   const regs = registrations(snippet.json);
   const have = readAt(cfg, target.localPath, ref, SETTINGS);
   if (!have.ok) throw new Error(have.error);
@@ -116,7 +152,7 @@ function plan(cfg, target) {
   if (settings === null) files.push({ path: SETTINGS, status: 'add', content: snippet.text });
   else if (missing.length) files.push({ path: SETTINGS, status: 'update', content: JSON.stringify(mergeSettings(settings, missing), null, 2) + '\n' });
   else files.push({ path: SETTINGS, status: 'same', content: null });
-  return { ref, files, registrations: regs.map(r => ({ event: r.event, command: r.hook.command, present: !missing.includes(r) })) };
+  return { ref, ext, files, registrations: regs.map(r => ({ event: r.event, command: r.hook.command, present: !missing.includes(r) })) };
 }
 
 function installBranch(version) { return `chore/install-agentic-work-packages-${version}`; }
@@ -209,4 +245,4 @@ function doctor(cfg, target, check) {
   }
 }
 
-module.exports = { plan, apply, doctor, pluginVersion, installBranch, registrations, hasRegistration, mergeSettings, COPIES, SETTINGS };
+module.exports = { plan, apply, doctor, pluginVersion, installBranch, registrations, hasRegistration, mergeSettings, hookExt, copiesFor, snippetFor, COPIES, SETTINGS };

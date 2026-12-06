@@ -190,4 +190,45 @@ assert_contains "$OUT" "acme/api" "I: the message names the configured targets"
 OUT=$(fleet install 2>&1); EXIT=$?
 assert_eq 64 "$EXIT" "I: a missing --target exits 64"
 
+# --- J. a "type": "module" target: the hooks are installed and registered as .cjs --
+# Node loads a .js file there as an ES module, and the CommonJS hooks fail on
+# require. The target's old .cjs registration is kept, not doubled.
+git init -q --bare -b main "$TMP/mremote.git"
+git clone -q "$TMP/mremote.git" "$TMP/mclone" 2>/dev/null
+git -C "$TMP/mclone" checkout -q -b main 2>/dev/null || true
+git -C "$TMP/mclone" config user.email ada@example.invalid; git -C "$TMP/mclone" config user.name "Ada Human"
+mkdir -p "$TMP/mclone/.claude/hooks"
+printf '{"name":"m","type":"module"}\n' > "$TMP/mclone/package.json"
+printf '// old\n' > "$TMP/mclone/.claude/hooks/enforce-scope.cjs"
+printf '{"hooks":{"PreToolUse":[{"matcher":"Edit|Write","hooks":[{"type":"command","command":"node \\"$CLAUDE_PROJECT_DIR/.claude/hooks/enforce-scope.cjs\\""}]}]},"permissions":{"allow":["Bash(git *)"]}}\n' > "$TMP/mclone/.claude/settings.json"
+git -C "$TMP/mclone" add -A && git -C "$TMP/mclone" commit -qm init && git -C "$TMP/mclone" push -q -u origin main
+sed -e "s#$TMP/clone#$TMP/mclone#" -e "s#$TMP/worktrees#$TMP/mworktrees#" -e "s#$TMP/state#$TMP/mstate#" "$TMP/fleet.config.json" > "$TMP/mfleet.config.json"
+node -e "const f='$TMP/claude.json',fs=require('fs');const c=JSON.parse(fs.readFileSync(f,'utf8'));c.projects['$TMP/mclone']={hasTrustDialogAccepted:true};fs.writeFileSync(f,JSON.stringify(c))"
+mfleet() { node "$FLEET" "$@" --config "$TMP/mfleet.config.json"; }
+HOOKS="enforce-scope require-coordinator require-handoff standards-preamble"
+OUT=$(mfleet install --target acme/api 2>&1)
+assert_contains "$OUT" "update .claude/hooks/enforce-scope.cjs" "J: the dry run updates the old enforce-scope.cjs"
+for h in require-coordinator require-handoff standards-preamble; do assert_contains "$OUT" "add    .claude/hooks/$h.cjs" "J: the dry run adds $h.cjs"; done
+assert_not_contains "$OUT" ".claude/hooks/enforce-scope.js" "J: no .js hook is listed"
+OUT=$(mfleet install --target acme/api --apply 2>&1); EXIT=$?
+assert_eq 0 "$EXIT" "J: --apply exits 0"
+for h in $HOOKS; do
+  git --git-dir "$TMP/mremote.git" show "$BRANCH:.claude/hooks/$h.cjs" > "$TMP/got" 2>/dev/null
+  cmp -s "$TMP/got" "$PLUGIN/hooks/$h.js" && _pass "J: $h.cjs is the plugin's $h.js byte for byte" || _fail "J: $h.cjs is the plugin's $h.js byte for byte" "missing or different on $BRANCH"
+  git --git-dir "$TMP/mremote.git" cat-file -e "$BRANCH:.claude/hooks/$h.js" 2>/dev/null && _fail "J: no $h.js is written" "$h.js is on $BRANCH" || _pass "J: no $h.js is written"
+done
+MSET=$(git --git-dir "$TMP/mremote.git" show "$BRANCH:.claude/settings.json")
+for h in $HOOKS; do assert_eq 1 "$(printf '%s' "$MSET" | grep -c "hooks/$h.cjs")" "J: settings.json registers $h.cjs once"; done
+assert_eq 0 "$(printf '%s' "$MSET" | grep -c 'hooks/[a-z-]*\.js')" "J: settings.json registers no .js hook"
+assert_contains "$MSET" "Bash(git *)" "J: the target's other settings are kept"
+git -C "$TMP/mclone" fetch -q origin && git -C "$TMP/mclone" merge -q --ff-only "origin/$BRANCH" && git -C "$TMP/mclone" push -q origin main && git -C "$TMP/mclone" push -q origin --delete "$BRANCH"
+L=$(mfleet doctor 2>/dev/null | grep -E 'worker file|hook registration')
+assert_empty "$(printf '%s\n' "$L" | grep '^FAIL')" "J: doctor passes the installed module target"
+assert_eq 10 "$(printf '%s\n' "$L" | grep -c '^ok ')" "J: six files and four registrations are ok"
+for h in $HOOKS; do
+  printf '{}' | CLAUDE_PROJECT_DIR="$TMP/mclone" node "$TMP/mclone/.claude/hooks/$h.cjs" >/dev/null 2>"$TMP/herr"
+  assert_not_contains "$(cat "$TMP/herr")" "require is not defined" "J: $h.cjs runs in the module target"
+done
+assert_eq "true false" "$(node -e "const l=require('$(cd .. && pwd -P)/src/launch.js');const s=JSON.parse(require('fs').readFileSync('$TMP/mclone/.claude/settings.json','utf8'));console.log(l.hookWiredByPath(s,'enforce-scope'), l.hookWiredByPath({hooks:{}},'enforce-scope'))")" "J: launch counts a .cjs registration as the hook wired"
+
 finish
