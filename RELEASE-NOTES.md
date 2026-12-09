@@ -1,5 +1,33 @@
 # Release notes
 
+## agentic-work-packages 1.9.0, fleet 0.9.0 (2026-12-09)
+
+Hooks that load in a `"type": "module"` repo, `fleet close` and `fleet reopen`, and a faster fleet UI. Platform support is unchanged: `fleet` runs on macOS and Linux only.
+
+### What is in this release
+
+- **Every hook ships as `.cjs`** (#380). In a repo whose `package.json` sets `"type": "module"`, Node loaded a `.js` hook as an ES module, where `require` does not exist, and the hook exited 1 on every fire. Node loads a `.cjs` file as CommonJS in any repo. Each hook checks for `require` first: a copy renamed `.js` writes one stderr line and exits 0.
+- **`require-handoff` (Stop) holds a fleet worker or a scoped branch** (#380). It holds a session when `FLEET_WORKER_ID` is set or a `SCOPE.json` governs the branch. A session another tool runs in the same repo can stop.
+- **`fleet install` replaces `.js` hooks** (#380). It removes a `.js` hook copy an earlier release installed and rewrites its registration in `.claude/settings.json` to the `.cjs` path. `fleet doctor` fails a legacy copy. Launch accepts a `.js` or a `.cjs` registration.
+- **`fleet close` and `fleet reopen`** (#357). `fleet close [--apply] [--force --reason <text>]` runs a final sync, comments on the epic, closes it and records the close. `fleet reopen --reason <text>` reverses it. The cycle and `fleet launch` refuse a closed fleet (`fleet-closed`, exit 80).
+- **`fleet review` diffs against the PR's base** (#355). A PR into a base other than the target's raises `review-base-mismatch` and is held.
+- **`sync-cells.sh` links a PR to a package by its head branch** (#353). A title or body that names the package's issue no longer claims it.
+- **fleet UI**: one Board for every fleet under "All fleets" (#356); each fleet's reads run in a worker thread, and PR comments are read in batches (#358); skeletons replace spinners (#359).
+
+### Upgrade notes
+
+- **Run `fleet install --target <owner/repo>`** on each target. The dry run lists each legacy `.js` hook as `remove`; `--apply` pushes the branch that replaces them.
+- **A manual install**: copy the hooks from `assets/hooks/` as `.cjs`, and register the `.cjs` paths in `.claude/settings.json`.
+- **A session that relied on `require-handoff` outside fleet** needs a `SCOPE.json` for its branch, or `FLEET_WORKER_ID` set.
+
+### Known issues
+
+- **Fleet does not re-dispatch a PR whose CI is red after a passing review**, and a closed PR or session blocks a relaunch (#265).
+- **A worker's allow rules refuse some command forms**, and a denial parks the package (#330).
+- **`plugins/fleet/tests/stop.test.sh` fails on macOS**: `setsid` is absent, so `bash scripts/test.sh` ends `FAILED` there.
+- **Windows hosts** for `fleet` (#148).
+- **`fleet ui` peers on Gitea**: a peer is read from GitHub.
+
 ## fleet 0.8.1 (2026-12-05)
 
 A fix for a queued Gitea Actions run (#350, #351). agentic-work-packages is unchanged at 1.8.2. Platform support is unchanged: `fleet` runs on macOS and Linux only.
