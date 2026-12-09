@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fixture test for require-fleet-worker.js (X1.6).
+# Fixture test for require-fleet-worker.cjs (X1.6).
 #
 # The opt-in PreToolUse Edit|Write hook refuses, in a session without
 # FLEET_WORKER_ID, a write on a branch that carries a work package lane
@@ -11,7 +11,7 @@ set -uo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh
 
-HOOK_SRC="$(cd ../hooks && pwd -P)/require-fleet-worker.js"
+HOOK_SRC="$(cd ../hooks && pwd -P)/require-fleet-worker.cjs"
 assert_file "$HOOK_SRC" "the hook under test exists"
 
 TMPROOT=$(mktemp -d)
@@ -201,23 +201,23 @@ if node -e '
   const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
   const pre = (s.hooks && s.hooks.PreToolUse) || [];
   const ok = pre.some(e => e.matcher === "Edit|Write" &&
-    (e.hooks || []).some(h => (h.command || "").includes("require-fleet-worker.js")));
+    (e.hooks || []).some(h => (h.command || "").includes("require-fleet-worker.cjs")));
   process.exit(ok ? 0 : 1);
 ' ../settings-snippet-optional.json; then
-  _pass "settings-snippet-optional.json wires PreToolUse Edit|Write to require-fleet-worker.js"
+  _pass "settings-snippet-optional.json wires PreToolUse Edit|Write to require-fleet-worker.cjs"
 else
-  _fail "settings-snippet-optional.json wires PreToolUse Edit|Write to require-fleet-worker.js" "no such matcher"
+  _fail "settings-snippet-optional.json wires PreToolUse Edit|Write to require-fleet-worker.cjs" "no such matcher"
 fi
 
 for f in ../../../../hooks/hooks.json ../settings-snippet.json; do
   if grep -q "require-fleet-worker" "$f"; then
-    _fail "$(basename "$f") does not wire require-fleet-worker.js (it is opt-in)" "found in $f"
+    _fail "$(basename "$f") does not wire require-fleet-worker.cjs (it is opt-in)" "found in $f"
   else
-    _pass "$(basename "$f") does not wire require-fleet-worker.js (it is opt-in)"
+    _pass "$(basename "$f") does not wire require-fleet-worker.cjs (it is opt-in)"
   fi
 done
 
-if diff -q "$HOOK_SRC" ../../../../hooks/require-fleet-worker.js >/dev/null 2>&1; then
+if diff -q "$HOOK_SRC" ../../../../hooks/require-fleet-worker.cjs >/dev/null 2>&1; then
   _pass "the plugin and asset copies of the hook are byte-identical"
 else
   _fail "the plugin and asset copies of the hook are byte-identical" "they differ"

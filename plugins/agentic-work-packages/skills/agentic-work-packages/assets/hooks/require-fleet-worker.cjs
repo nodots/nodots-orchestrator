@@ -1,6 +1,15 @@
 #!/usr/bin/env node
 'use strict';
 
+// Loaded as an ES module (a copy renamed .js in a repo whose package.json sets
+// "type": "module"), require does not exist. Fail open, as on any other error.
+if (typeof require !== 'function') {
+  try {
+    process.stderr.write('require-fleet-worker: loaded as an ES module, where require does not exist; rename this file .cjs. Allowing.\n');
+  } catch { /* stderr gone; nothing further this hook can do */ }
+  process.exit(0);
+}
+
 /*
  * Fleet-worker-only package writes (self-contained; Node builtins only). Opt-in.
  *
@@ -43,7 +52,7 @@
  * Wire it up in .claude/settings.json (see settings-snippet-optional.json):
  *   { "hooks": { "PreToolUse": [ { "matcher": "Edit|Write",
  *       "hooks": [ { "type": "command",
- *                    "command": "node .claude/hooks/require-fleet-worker.js" } ] } ] } }
+ *                    "command": "node .claude/hooks/require-fleet-worker.cjs" } ] } ] } }
  */
 
 const fs = require('fs');

@@ -6,8 +6,8 @@
 #    scripts/check-secrets.sh, naming the commit and not the token. A clean
 #    range passes.
 # 2. Lane. After `echo x > outside.txt` in a repo with a SCOPE.json lane,
-#    enforce-scope.js given the PostToolUse Bash event blocks, naming
-#    outside.txt, and require-handoff.js given the Stop event blocks the stop.
+#    enforce-scope.cjs given the PostToolUse Bash event blocks, naming
+#    outside.txt, and require-handoff.cjs given the Stop event blocks the stop.
 # 3. Allow rules. fleet doctor against a target whose settings on the default
 #    branch allow Bash(docker *) prints a WARN line naming it.
 # 4. Race. CLAUDE_STUB_DELAY=3 bash plugins/fleet/tests/sv1-standards-gate.test.sh
@@ -30,7 +30,7 @@ HOOKS="$ROOT/plugins/agentic-work-packages/hooks"
 FLEET="$ROOT/plugins/fleet/bin/fleet.js"
 STUBS="$ROOT/plugins/fleet/tests/stubs"
 SV1="$ROOT/plugins/fleet/tests/sv1-standards-gate.test.sh"
-for f in "$SECRETS" "$HOOKS/enforce-scope.js" "$HOOKS/require-handoff.js" "$FLEET" "$SV1"; do
+for f in "$SECRETS" "$HOOKS/enforce-scope.cjs" "$HOOKS/require-handoff.cjs" "$FLEET" "$SV1"; do
   assert_file "$f" "${f#"$ROOT"/} exists"
 done
 
@@ -115,19 +115,19 @@ STOP=$(node -e 'console.log(JSON.stringify({hook_event_name: "Stop", stop_hook_a
 # with the Plan check is present, so the stop is judged on the lane alone.
 printf '# HANDOFF\n\n## Plan check\n\nPackage issue still matches: yes\n' > "$L/.agentic/cells/feat/hv-lane/HANDOFF.md"
 (cd "$L" && echo x > src/inside.txt)
-OUT=$(hook enforce-scope.js "$POST")
-assert_empty "$OUT" "2: an in-lane Bash write draws no output from enforce-scope.js"
-OUT=$(hook require-handoff.js "$STOP")
+OUT=$(hook enforce-scope.cjs "$POST")
+assert_empty "$OUT" "2: an in-lane Bash write draws no output from enforce-scope.cjs"
+OUT=$(hook require-handoff.cjs "$STOP")
 assert_empty "$OUT" "2: an in-lane change does not block the stop"
 
 (cd "$L" && eval "$CMD")
 assert_file "$L/outside.txt" "2: the Bash command wrote outside.txt"
-OUT=$(hook enforce-scope.js "$POST")
-assert_eq "block" "$(decision "$OUT")" "2: enforce-scope.js returns a block after the Bash call"
+OUT=$(hook enforce-scope.cjs "$POST")
+assert_eq "block" "$(decision "$OUT")" "2: enforce-scope.cjs returns a block after the Bash call"
 assert_contains "$OUT" "outside.txt" "2: the block names outside.txt"
 assert_not_contains "$OUT" "src/inside.txt" "2: the block does not name the in-lane file"
-OUT=$(hook require-handoff.js "$STOP")
-assert_eq "block" "$(decision "$OUT")" "2: require-handoff.js blocks the stop with outside.txt present"
+OUT=$(hook require-handoff.cjs "$STOP")
+assert_eq "block" "$(decision "$OUT")" "2: require-handoff.cjs blocks the stop with outside.txt present"
 assert_contains "$OUT" "outside.txt" "2: the stop block names outside.txt"
 
 # --- 3. Allow rules ----------------------------------------------------------

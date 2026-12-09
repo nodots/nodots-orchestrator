@@ -57,7 +57,7 @@ When workers run on other Claude accounts, a package also carries at most one
 ## Filing
 
 Only the coordinator files packages and applies `agent-ready`, `cell:*` and
-`worker:*`. With `FLEET_WORKER_ID` set, `require-coordinator.js` refuses; write
+`worker:*`. With `FLEET_WORKER_ID` set, `require-coordinator.cjs` refuses; write
 `BLOCKER.md`.
 
 ```bash
@@ -183,7 +183,7 @@ branch.
 
 ## The scope hook in the target repo
 
-Every target repo carries `enforce-scope.js` before a wave dispatches into it —
+Every target repo carries `enforce-scope.cjs` before a wave dispatches into it —
 by installing the plugin, or by copying the hook into `.claude/hooks/` and
 merging `assets/settings-snippet.json`. Without it, `SCOPE.json` is a comment.
 

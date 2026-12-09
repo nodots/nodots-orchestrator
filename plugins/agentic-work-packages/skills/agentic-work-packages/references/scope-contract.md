@@ -93,9 +93,9 @@ copies identical.
 
 | Check | When | What it judges |
 |---|---|---|
-| `enforce-scope.js`, PreToolUse `Edit\|Write` | before the write | the one `file_path` the tool names |
-| `enforce-scope.js`, PostToolUse `Bash` | right after each Bash call | every path the branch changes |
-| `require-handoff.js`, Stop | before the worker can stop | every path the branch changes |
+| `enforce-scope.cjs`, PreToolUse `Edit\|Write` | before the write | the one `file_path` the tool names |
+| `enforce-scope.cjs`, PostToolUse `Bash` | right after each Bash call | every path the branch changes |
+| `require-handoff.cjs`, Stop | before the worker can stop | every path the branch changes |
 
 "Every path the branch changes" is read from the worktree's actual state, never
 from the command: `git status --porcelain -z` for staged, unstaged and
@@ -123,12 +123,12 @@ Install per repo:
 
 ```bash
 mkdir -p .claude/hooks
-cp <skill>/assets/hooks/enforce-scope.js .claude/hooks/
+cp <skill>/assets/hooks/enforce-scope.cjs .claude/hooks/
 # merge assets/settings-snippet.json into .claude/settings.json
 ```
 
 `assets/settings-snippet.json` wires the PreToolUse and Stop hooks; add the
-PostToolUse `Bash` entry from `enforce-scope.js`'s header by hand, since the
+PostToolUse `Bash` entry from `enforce-scope.cjs`'s header by hand, since the
 snippet does not carry it yet.
 
 Installing the plugin wires the same hook, in both modes, through its own
@@ -138,7 +138,7 @@ CI asserts it.
 ### The control's three fields
 
 Every control in this model states three things in one place, so a reader never
-has to infer a posture from the code. `enforce-scope.js` carries them in its
+has to infer a posture from the code. `enforce-scope.cjs` carries them in its
 file header:
 
 | Field | Value |
@@ -155,7 +155,7 @@ reads the worktree. Every check reads the worktree as it is, so a change that
 is gone by then is not seen, and git does not list an ignored path. A change to
 any of the three fields is a change to this table, not only to the code.
 
-`require-handoff.js` states the same residue for the stop-time check, plus one
+`require-handoff.cjs` states the same residue for the stop-time check, plus one
 of its own: the loop guard allows a second stop, so an out-of-lane change left
 in place after the first block is not blocked again.
 

@@ -91,7 +91,7 @@ JavaScript or TypeScript dependencies and compiles native Node.js addons
 addon needs the install to finish before the worker writes any code.
 
 The plugin does not register a session-start hook. Its registered hooks are
-`enforce-scope.js` (`PreToolUse`) and `require-handoff.js` (`Stop`), described
+`enforce-scope.cjs` (`PreToolUse`) and `require-handoff.cjs` (`Stop`), described
 in `SKILL.md` §Procedure step 7. An opt-in script,
 `assets/hooks/session-start-install-deps.sh`, is wired by hand from
 `assets/settings-snippet-optional.json`. It runs `npm install --prefer-offline`

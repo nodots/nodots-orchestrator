@@ -38,7 +38,7 @@ hooks, the worker contract, and the hook registrations in
 `.claude/settings.json`) match the plugin's. A stale or missing one is a
 `FAIL` naming the file or the event; fix it with
 `node "$FLEET" install --target <owner/repo> --config fleet.config.json`, a dry
-run that lists each file as `add`, `update` or `same`, then the same command
+run that lists each file as `add`, `update`, `remove` (a `.js` hook an earlier release installed) or `same`, then the same command
 with `--apply`, which pushes a `chore/install-agentic-work-packages-<version>`
 branch and prints the `gh pr create` command for a person to run. It prints, per target, the identity fleet commits under:
 the `user.name` and `user.email` configured in that target's clone, which the

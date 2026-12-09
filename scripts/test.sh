@@ -4,7 +4,7 @@
 #
 # 1. The plugin hooks and their manual-install copies are byte-identical.
 # 2. The installed worker hooks (.claude/hooks/) and contract (.claude/worker-contract.md)
-#    are byte-identical to the plugin's. enforce-scope.js and require-handoff.js must be
+#    are byte-identical to the plugin's. enforce-scope.cjs and require-handoff.cjs must be
 #    installed; any other plugin hook that is installed must match too.
 # 2b. The installed standards workflow, runner and validator (.github/) are byte-identical
 #    to their assets.
@@ -45,7 +45,7 @@ nested=${FLEET_TEST_SH_NESTED:-}
 export FLEET_TEST_SH_NESTED=1
 
 echo "=== hook copies are byte-identical ==="
-hooks=("$AWP"/hooks/*.js)
+hooks=("$AWP"/hooks/*.cjs)
 if [ ${#hooks[@]} -eq 0 ]; then
   echo "FAIL  No plugin hooks found - the glob matched nothing."
   status=1
@@ -65,7 +65,7 @@ done
 
 echo "=== installed worker hooks and contract match the plugin copies ==="
 # The worker hooks must be installed. Any other plugin hook that is installed must match too.
-required_hooks=" enforce-scope.js require-handoff.js "
+required_hooks=" enforce-scope.cjs require-handoff.cjs "
 for h in "${hooks[@]}"; do
   name=$(basename "$h")
   if [ ! -f ".claude/hooks/$name" ]; then

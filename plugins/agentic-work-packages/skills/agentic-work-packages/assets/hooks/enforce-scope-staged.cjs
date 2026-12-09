@@ -1,12 +1,21 @@
 #!/usr/bin/env node
 'use strict';
 
+// Loaded as an ES module (a copy renamed .js in a repo whose package.json sets
+// "type": "module"), require does not exist. Fail open, as on any other error.
+if (typeof require !== 'function') {
+  try {
+    process.stderr.write('enforce-scope-staged: loaded as an ES module, where require does not exist; rename this file .cjs. Allowing.\n');
+  } catch { /* stderr gone; nothing further this hook can do */ }
+  process.exit(0);
+}
+
 /*
  * Pre-commit scope check (opt-in; self-contained; Node builtins only).
  *
  * Refuses a commit whose staged files fall outside the active work package's
  * SCOPE.json allowedPaths, or match forbiddenPaths. It is the commit-time
- * counterpart of enforce-scope.js: that hook judges Edit and Write, this one
+ * counterpart of enforce-scope.cjs: that hook judges Edit and Write, this one
  * judges what is about to be committed, so it also catches writes that went
  * through a shell command. No SCOPE.json present => no restriction.
  *
@@ -17,18 +26,18 @@
  *   behalf.
  * Fail posture: open, and loud. Any error evaluating the lane exits 0 after
  *   one stderr line naming this script and the error, for the same reason as
- *   enforce-scope.js: a coordination guardrail must not halt a fleet, and a
+ *   enforce-scope.cjs: a coordination guardrail must not halt a fleet, and a
  *   silent exit 0 is indistinguishable from "in lane".
  * Residue — what this does not judge: a commit made with `--no-verify`, a
  *   write that is never staged, and file contents. It judges paths only.
  *
- * Lane resolution is identical to enforce-scope.js: SCOPE.json from
+ * Lane resolution is identical to enforce-scope.cjs: SCOPE.json from
  * .agentic/cells/<branch>/, then .auto-shop/cells/<branch>/, then the repo
  * root. SCOPE.json, HANDOFF.md and BLOCKER.md are always committable. Keep the
- * glob and the resolution in step with enforce-scope.js.
+ * glob and the resolution in step with enforce-scope.cjs.
  *
  * Wire it up as a git pre-commit hook, for example in .husky/pre-commit:
- *   node .claude/hooks/enforce-scope-staged.js
+ *   node .claude/hooks/enforce-scope-staged.cjs
  */
 
 const fs = require('fs');

@@ -1,6 +1,15 @@
 #!/usr/bin/env node
 'use strict';
 
+// Loaded as an ES module (a copy renamed .js in a repo whose package.json sets
+// "type": "module"), require does not exist. Fail open, as on any other error.
+if (typeof require !== 'function') {
+  try {
+    process.stderr.write('standards-preamble: loaded as an ES module, where require does not exist; rename this file .cjs. Allowing.\n');
+  } catch { /* stderr gone; nothing further this hook can do */ }
+  process.exit(0);
+}
+
 /*
  * SessionStart hook: the repo's standards reach the session deterministically.
  *
@@ -26,7 +35,7 @@
  *
  * Wire it up in .claude/settings.json:
  *   { "hooks": { "SessionStart": [ { "matcher": "", "hooks": [ { "type": "command",
- *       "command": "node .claude/hooks/standards-preamble.js" } ] } ] } }
+ *       "command": "node .claude/hooks/standards-preamble.cjs" } ] } ] } }
  */
 
 const fs = require('fs');

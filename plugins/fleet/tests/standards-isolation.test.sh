@@ -95,10 +95,10 @@ launched() { printf '%s' "$1" | node -e "const r=JSON.parse(require('fs').readFi
 detail() { printf '%s' "$1" | node -e "const r=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(r.alarms.filter(a=>a.code===process.argv[1]).map(a=>a.detail).join(' | '))" "$2"; }
 
 WIRED_BOTH='{"hooks": {
-  "PreToolUse": [{"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/enforce-scope.js\""}]}],
-  "Stop": [{"hooks": [{"type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-handoff.js\""}]}]}}'
+  "PreToolUse": [{"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/enforce-scope.cjs\""}]}],
+  "Stop": [{"hooks": [{"type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-handoff.cjs\""}]}]}}'
 WIRED_SCOPE_ONLY='{"hooks": {
-  "PreToolUse": [{"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/enforce-scope.js\""}]}]}}'
+  "PreToolUse": [{"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/enforce-scope.cjs\""}]}]}}'
 ENABLED='{"enabledPlugins": {"agentic-work-packages@example-market": true}}'
 DISABLED='{"enabledPlugins": {"agentic-work-packages@example-market": false}}'
 

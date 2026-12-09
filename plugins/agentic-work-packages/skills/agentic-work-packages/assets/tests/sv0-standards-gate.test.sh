@@ -18,8 +18,8 @@ cd "$(dirname "$0")"
 . ./lib.sh
 
 SCRIPT="$(cd ../scripts && pwd -P)/check-standards.js"
-ASSET_HOOK="$(cd ../hooks && pwd -P)/standards-preamble.js"
-PLUGIN_HOOK="$(cd ../../../../hooks && pwd -P)/standards-preamble.js"
+ASSET_HOOK="$(cd ../hooks && pwd -P)/standards-preamble.cjs"
+PLUGIN_HOOK="$(cd ../../../../hooks && pwd -P)/standards-preamble.cjs"
 FIX="$(pwd -P)/fixtures/standards"
 ROOT="$(cd ../../../../../.. && pwd -P)"
 MANIFEST=.claude/standards.json
