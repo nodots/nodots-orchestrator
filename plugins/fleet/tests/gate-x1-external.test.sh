@@ -24,9 +24,9 @@ cd "$(dirname "$0")"
 HERE=$(pwd -P)
 FLEET="$(cd .. && pwd -P)/bin/fleet.js"
 PLUGIN="$(cd ../../agentic-work-packages && pwd -P)"
-HOOK="$PLUGIN/hooks/require-fleet-worker.js"
+HOOK="$PLUGIN/hooks/require-fleet-worker.cjs"
 assert_file "$FLEET" "fleet.js exists"
-assert_file "$HOOK" "require-fleet-worker.js exists"
+assert_file "$HOOK" "require-fleet-worker.cjs exists"
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT

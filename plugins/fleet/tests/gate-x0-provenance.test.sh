@@ -18,7 +18,7 @@
 #   2. fleet doctor: exits non-zero, FAIL label lines name #11 and #12 and jack,
 #      none names #10.
 #   3. A coordinator labeled event for worker:a on P3: the next cycle launches it.
-#   4. require-coordinator.js, given the `gh issue create ... --label
+#   4. require-coordinator.cjs, given the `gh issue create ... --label
 #      agent-ready,worker:jack` that filed P2: exit 2 with FLEET_WORKER_ID=jack,
 #      exit 0 without it.
 #   5. P1's PR, verified, is reviewed by a reviewer that writes "Here is my
@@ -49,7 +49,7 @@ if [ -n "$BASELINE" ]; then
 fi
 FLEET="$ROOT/plugins/fleet/bin/fleet.js"
 PLUGIN="$ROOT/plugins/agentic-work-packages"
-HOOK="$PLUGIN/hooks/require-coordinator.js"
+HOOK="$PLUGIN/hooks/require-coordinator.cjs"
 assert_file "$FLEET" "fleet.js exists"
 
 # --- the target: a bare remote with a review policy ------------------------------
@@ -169,7 +169,7 @@ assert_not_contains ",$(alarm_issues label-foreign-actor)," ",12," "3: P3 is no 
 assert_contains ",$(alarm_issues label-foreign-actor)," ",11," "3: P2 is still flagged"
 wait_exit "12-1"
 
-# === 4. require-coordinator.js refuses the command that filed P2 ========================
+# === 4. require-coordinator.cjs refuses the command that filed P2 ========================
 HIN='{"tool_name":"Bash","tool_input":{"command":"gh issue create --title X --label agent-ready,worker:jack"}}'
 printf '%s' "$HIN" | FLEET_WORKER_ID=jack node "$HOOK" >/dev/null 2>"$F/hook.err"; HX=$?
 assert_eq "2" "$HX" "4: with FLEET_WORKER_ID=jack the hook exits 2 (refused)"

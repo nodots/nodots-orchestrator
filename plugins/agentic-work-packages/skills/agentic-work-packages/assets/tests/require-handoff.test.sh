@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fixture test for require-handoff.js (N-5).
+# Fixture test for require-handoff.cjs (N-5).
 #
 # Four repo states plus the loop guard. The hook blocks in exactly one of them:
 # a non-default branch, uncommitted changes, and no written state.
@@ -7,7 +7,10 @@ set -uo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh
 
-HOOK="$(cd ../hooks && pwd -P)/require-handoff.js"
+# The hook holds a fleet worker; esm-target.test.sh covers a session that is not one.
+export FLEET_WORKER_ID=test-worker
+
+HOOK="$(cd ../hooks && pwd -P)/require-handoff.cjs"
 assert_file "$HOOK" "the hook under test exists"
 
 TMPROOT=$(mktemp -d)
@@ -26,8 +29,8 @@ git -C "$REPO" commit -qm "fixture"
 
 # The hook runs from outside the repo, as a plugin-installed hook does.
 mkdir -p "$TMPROOT/fake-plugin/hooks"
-cp "$HOOK" "$TMPROOT/fake-plugin/hooks/require-handoff.js"
-PLUGIN="$TMPROOT/fake-plugin/hooks/require-handoff.js"
+cp "$HOOK" "$TMPROOT/fake-plugin/hooks/require-handoff.cjs"
+PLUGIN="$TMPROOT/fake-plugin/hooks/require-handoff.cjs"
 
 # run_stop [--active]  -> sets EXIT, OUT, ERR
 run_stop() {
@@ -366,7 +369,7 @@ if blocked; then _pass "a branch no SCOPE.json names as a base still needs a HAN
 else _fail "a branch no SCOPE.json names as a base still needs a HANDOFF" "got [$OUT]"; fi
 
 # --- the two shipped copies must not drift -----------------------------------
-if diff -q "$HOOK" ../../../../hooks/require-handoff.js >/dev/null 2>&1; then
+if diff -q "$HOOK" ../../../../hooks/require-handoff.cjs >/dev/null 2>&1; then
   _pass "the plugin and asset copies of the hook are byte-identical"
 else
   _fail "the plugin and asset copies of the hook are byte-identical" "they differ"
@@ -378,11 +381,11 @@ for f in ../../../../hooks/hooks.json ../settings-snippet.json; do
     const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
     const stop = (s.hooks && s.hooks.Stop) || [];
     const cmds = stop.flatMap(e => (e.hooks || []).map(h => h.command || ""));
-    process.exit(cmds.some(c => c.includes("require-handoff.js")) ? 0 : 1);
+    process.exit(cmds.some(c => c.includes("require-handoff.cjs")) ? 0 : 1);
   ' "$f"; then
     _pass "$(basename "$f") wires the Stop hook"
   else
-    _fail "$(basename "$f") wires the Stop hook" "no require-handoff.js command found"
+    _fail "$(basename "$f") wires the Stop hook" "no require-handoff.cjs command found"
   fi
 done
 

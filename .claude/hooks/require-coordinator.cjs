@@ -1,6 +1,15 @@
 #!/usr/bin/env node
 'use strict';
 
+// Loaded as an ES module (a copy renamed .js in a repo whose package.json sets
+// "type": "module"), require does not exist. Fail open, as on any other error.
+if (typeof require !== 'function') {
+  try {
+    process.stderr.write('require-coordinator: loaded as an ES module, where require does not exist; rename this file .cjs. Allowing.\n');
+  } catch { /* stderr gone; nothing further this hook can do */ }
+  process.exit(0);
+}
+
 /*
  * Coordinator-only filing hook (self-contained; Node builtins only).
  *
@@ -77,7 +86,7 @@
  * Wire it up in .claude/settings.json:
  *   { "hooks": { "PreToolUse": [ { "matcher": "Bash",
  *       "hooks": [ { "type": "command",
- *                    "command": "node .claude/hooks/require-coordinator.js" } ] } ] } }
+ *                    "command": "node .claude/hooks/require-coordinator.cjs" } ] } ] } }
  */
 
 const HOOK = 'require-coordinator';

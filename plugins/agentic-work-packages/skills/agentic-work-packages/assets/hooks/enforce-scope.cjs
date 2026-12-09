@@ -1,6 +1,15 @@
 #!/usr/bin/env node
 'use strict';
 
+// Loaded as an ES module (a copy renamed .js in a repo whose package.json sets
+// "type": "module"), require does not exist. Fail open, as on any other error.
+if (typeof require !== 'function') {
+  try {
+    process.stderr.write('enforce-scope: loaded as an ES module, where require does not exist; rename this file .cjs. Allowing.\n');
+  } catch { /* stderr gone; nothing further this hook can do */ }
+  process.exit(0);
+}
+
 /*
  * Scope-enforcement hook (self-contained; Node builtins only). Two modes.
  *
@@ -40,7 +49,7 @@
  *   the repo has no integration branch (origin/HEAD, development, develop,
  *   main, master) to take a merge base from; and the tools neither matcher
  *   names — MCP filesystem tools, NotebookEdit, MultiEdit — until the next
- *   Bash call, or the stop, where require-handoff.js runs the same lane check.
+ *   Bash call, or the stop, where require-handoff.cjs runs the same lane check.
  *   An agent routing around its lane is a coordination signal, not a threat
  *   model.
  *
@@ -65,10 +74,10 @@
  *   { "hooks": {
  *       "PreToolUse": [ { "matcher": "Edit|Write",
  *         "hooks": [ { "type": "command",
- *                      "command": "node .claude/hooks/enforce-scope.js" } ] } ],
+ *                      "command": "node .claude/hooks/enforce-scope.cjs" } ] } ],
  *       "PostToolUse": [ { "matcher": "Bash",
  *         "hooks": [ { "type": "command",
- *                      "command": "node .claude/hooks/enforce-scope.js" } ] } ] } }
+ *                      "command": "node .claude/hooks/enforce-scope.cjs" } ] } ] } }
  */
 
 const fs = require('fs');
@@ -102,7 +111,7 @@ function currentBranch(root) {
 }
 
 // --- lane matcher: begin -----------------------------------------------------
-// Copied verbatim into enforce-scope.js and require-handoff.js, because each
+// Copied verbatim into enforce-scope.cjs and require-handoff.cjs, because each
 // hook is self-contained (Node builtins only). A test keeps the two copies
 // identical: change both or neither.
 const ARTIFACTS = { scope: 'SCOPE.json', handoff: 'HANDOFF.md', blocker: 'BLOCKER.md' };

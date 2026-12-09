@@ -21,13 +21,20 @@ const SETTINGS = '.claude/settings.json';
 // [target path, source path relative to pluginRoot], settings.json excepted:
 // it is merged, never copied.
 const COPIES = [
-  ['.claude/hooks/enforce-scope.js', 'hooks/enforce-scope.js'],
-  ['.claude/hooks/require-coordinator.js', 'hooks/require-coordinator.js'],
-  ['.claude/hooks/require-handoff.js', 'hooks/require-handoff.js'],
-  ['.claude/hooks/standards-preamble.js', 'hooks/standards-preamble.js'],
+  ['.claude/hooks/enforce-scope.cjs', 'hooks/enforce-scope.cjs'],
+  ['.claude/hooks/require-coordinator.cjs', 'hooks/require-coordinator.cjs'],
+  ['.claude/hooks/require-handoff.cjs', 'hooks/require-handoff.cjs'],
+  ['.claude/hooks/standards-preamble.cjs', 'hooks/standards-preamble.cjs'],
   ['.claude/worker-contract.md', 'skills/agentic-work-packages/assets/worker-contract.md'],
 ];
 const SNIPPET = 'skills/agentic-work-packages/assets/settings-snippet.json';
+
+// Earlier releases installed the hooks as .js. In a target whose
+// package.json sets "type": "module", Node loads a .js hook as an ES module and
+// it fails on require; a .cjs file is CommonJS in every target. install
+// removes each legacy .js copy and rewrites a legacy registration in place.
+const legacyPath = p => p.replace(/\.cjs$/, '.js');
+const legacyCommand = c => c.replace(/\.cjs(?=["'\s]|$)/g, '.js');
 
 function pluginVersion(cfg) {
   const file = path.join(cfg.pluginRoot, '.claude-plugin', 'plugin.json');
@@ -72,7 +79,9 @@ function mergeSettings(settings, missing) {
   for (const r of missing) {
     if (!Array.isArray(s.hooks[r.event])) s.hooks[r.event] = [];
     const g = s.hooks[r.event].find(x => x && (x.matcher || '') === r.matcher && Array.isArray(x.hooks));
-    if (g) g.hooks.push({ ...r.hook });
+    const old = g && g.hooks.findIndex(h => h && typeof h.command === 'string' && h.command === legacyCommand(r.hook.command));
+    if (g && old >= 0) g.hooks[old] = { ...g.hooks[old], command: r.hook.command };
+    else if (g) g.hooks.push({ ...r.hook });
     else s.hooks[r.event].push({ ...r.group, hooks: [{ ...r.hook }] });
   }
   return s;
@@ -92,7 +101,8 @@ function readAt(cfg, cwd, ref, file) {
 }
 
 // plan(cfg, target) -> { ref, files: [{ path, status, content }], registrations: [{ event, command, present }] }
-// status is add, update or same; content is what --apply writes. Throws on a
+// status is add, update, remove (a legacy .js hook copy) or same; content is
+// what --apply writes. Throws on a
 // base ref or a settings.json that cannot be read.
 function plan(cfg, target) {
   const ref = launch.baseRef(target);
@@ -102,6 +112,10 @@ function plan(cfg, target) {
     const have = readAt(cfg, target.localPath, ref, dest);
     if (!have.ok) throw new Error(have.error);
     files.push({ path: dest, status: have.text === null ? 'add' : have.text === want ? 'same' : 'update', content: want });
+    if (legacyPath(dest) === dest) continue;
+    const legacy = readAt(cfg, target.localPath, ref, legacyPath(dest));
+    if (!legacy.ok) throw new Error(legacy.error);
+    if (legacy.text !== null) files.push({ path: legacyPath(dest), status: 'remove', content: null });
   }
   const snippet = readSnippet(cfg);
   const regs = registrations(snippet.json);
@@ -162,11 +176,17 @@ function apply(cfg, target, log = () => {}) {
   const w = g(['worktree', 'add', '-q', '-b', branch, worktree, p.ref]);
   if (w.status !== 0) return { ok: false, stage: 'worktree', error: why(w) };
   for (const x of todo) {
+    if (x.status === 'remove') {
+      const r = g(['rm', '-q', '--', x.path], worktree);
+      if (r.status !== 0) return { ok: false, stage: 'commit', error: why(r) };
+      log(`remove ${x.path}`);
+      continue;
+    }
     fs.mkdirSync(path.dirname(path.join(worktree, x.path)), { recursive: true });
     fs.writeFileSync(path.join(worktree, x.path), x.content);
     log(`${x.status} ${x.path}`);
   }
-  const a = g(['add', '--', ...todo.map(x => x.path)], worktree);
+  const a = g(['add', '--', ...todo.filter(x => x.status !== 'remove').map(x => x.path)], worktree);
   if (a.status !== 0) return { ok: false, stage: 'commit', error: why(a) };
   const as = commitAs(identity);
   const c = run(git, ['-C', worktree, ...as.args, 'commit', '-q', '-m', `chore: install agentic-work-packages ${version} worker files`], { timeoutMs: 120000, env: as.env });
@@ -198,6 +218,10 @@ function doctor(cfg, target, check) {
   for (const x of p.files) {
     if (x.path === SETTINGS) {
       check(x.status !== 'add', `worker file ${x.path} in ${target.repo}`, x.status === 'add' ? `missing on ${p.ref}; ${fix}` : `present on ${p.ref}; its registrations follow`);
+      continue;
+    }
+    if (x.status === 'remove') {
+      check(false, `legacy worker file ${x.path} in ${target.repo}`, `present on ${p.ref}; the hooks are .cjs now; ${fix}`);
       continue;
     }
     check(x.status === 'same', `worker file ${x.path} in ${target.repo}`, x.status === 'same' ? `same as the plugin's on ${p.ref}`

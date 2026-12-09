@@ -1,8 +1,21 @@
 #!/usr/bin/env node
 'use strict';
 
+// Loaded as an ES module (a copy renamed .js in a repo whose package.json sets
+// "type": "module"), require does not exist. Fail open, as on any other error.
+if (typeof require !== 'function') {
+  try {
+    process.stderr.write('require-handoff: loaded as an ES module, where require does not exist; rename this file .cjs. Allowing.\n');
+  } catch { /* stderr gone; nothing further this hook can do */ }
+  process.exit(0);
+}
+
 /*
  * Stop hook: a worker leaves written state, or it does not leave.
+ *
+ * Who it holds: a fleet worker (FLEET_WORKER_ID set), or a session on a branch
+ * that a SCOPE.json under .agentic/cells/ governs. Any other session, such as
+ * one another orchestrator runs in the same repo, is allowed to stop.
  *
  * On a branch that is neither the default, nor develop, nor a branch that a
  * SCOPE.json under .agentic/cells/ names as its baseBranch, with uncommitted
@@ -13,7 +26,7 @@
  * conversation that has been compacted away.
  *
  * Lane check: when a SCOPE.json governs the branch, the stop first runs the
- * same lane check as enforce-scope.js's PostToolUse Bash mode, over the
+ * same lane check as enforce-scope.cjs's PostToolUse Bash mode, over the
  * branch's whole change against its merge base with the lane's baseBranch when
  * SCOPE.json names one, else the nearest integration branch — committed,
  * staged, unstaged and untracked. An out-of-lane path
@@ -30,7 +43,7 @@
  *   a HANDOFF.md with the section all allow the stop; the hook is silent
  *   whenever it allows.
  * Fail posture: open, and loud. Any error exits 0 after one stderr line naming
- *   this hook and the error, the same posture as enforce-scope.js. A lane it
+ *   this hook and the error, the same posture as enforce-scope.cjs. A lane it
  *   cannot evaluate is reported the same way and skipped, and the handoff
  *   check still runs. A handoff convention is a coordination guardrail; a
  *   broken sensor must not trap a session in a turn it cannot end.
@@ -62,7 +75,7 @@
  *
  * Wire it up in .claude/settings.json:
  *   { "hooks": { "Stop": [ { "hooks": [ { "type": "command",
- *       "command": "node .claude/hooks/require-handoff.js" } ] } ] } }
+ *       "command": "node .claude/hooks/require-handoff.cjs" } ] } ] } }
  */
 
 const fs = require('fs');
@@ -114,7 +127,7 @@ function defaultBranch(root) {
 }
 
 // --- lane matcher: begin -----------------------------------------------------
-// Copied verbatim into enforce-scope.js and require-handoff.js, because each
+// Copied verbatim into enforce-scope.cjs and require-handoff.cjs, because each
 // hook is self-contained (Node builtins only). A test keeps the two copies
 // identical: change both or neither.
 const ARTIFACTS = { scope: 'SCOPE.json', handoff: 'HANDOFF.md', blocker: 'BLOCKER.md' };
@@ -343,6 +356,9 @@ process.stdin.on('end', () => {
     if (def && branch === def) process.exit(0);        // default branch: not a package
     if (INTEGRATION_BRANCHES.includes(branch)) process.exit(0); // integration branch: not a package
     if (namedAsBase(root, branch)) process.exit(0);    // a lane's baseBranch: not a package
+    // Neither a fleet worker nor a branch a SCOPE.json governs: not a package.
+    // Another tool's session in the same repo is not this hook's to hold.
+    if (!process.env.FLEET_WORKER_ID && !fs.existsSync(artifactPath(root, 'scope', branch))) process.exit(0);
 
     const block = reason => {
       if (completion) {

@@ -25,7 +25,7 @@ ALL PASS
 ## Rules
 
 - **Branch.** The default branch is `development`. Never commit on it; work on a feature branch and open a PR.
-- **Hook copies.** `plugins/agentic-work-packages/hooks/*.js` and `plugins/agentic-work-packages/skills/agentic-work-packages/assets/hooks/*.js` stay byte-identical. `scripts/test.sh` checks it.
+- **Hook copies.** `plugins/agentic-work-packages/hooks/*.cjs` and `plugins/agentic-work-packages/skills/agentic-work-packages/assets/hooks/*.cjs` stay byte-identical. `scripts/test.sh` checks it.
 - **Plugin references govern docs.** The plugin `references/` govern `docs/`.
 
 ## Where intent and spec live

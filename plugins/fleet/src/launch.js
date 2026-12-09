@@ -183,7 +183,7 @@ function pluginEnabled(settings, key) {
 }
 
 function hookWiredByPath(settings, name) {
-  const file = new RegExp(`(^|[\\\\/"'\\s])${name}\\.js(["'\\s]|$)`);
+  const file = new RegExp(`(^|[\\\\/"'\\s])${name}\\.c?js(["'\\s]|$)`);
   const events = settings && settings.hooks && typeof settings.hooks === 'object' ? Object.values(settings.hooks) : [];
   return events.some(groups => Array.isArray(groups) && groups.some(g => g && Array.isArray(g.hooks)
     && g.hooks.some(h => h && typeof h.command === 'string' && file.test(h.command))));
@@ -201,7 +201,7 @@ function checkIsolation(cfg, target, manifest) {
   const absent = viaPlugin ? [] : WORKER_HOOKS.filter(h => !hookWiredByPath(settings, h));
   if (absent.length) {
     const where = settings ? `${PROJECT_SETTINGS} on ${ref} does not provide` : `there is no ${PROJECT_SETTINGS} on ${ref} to provide`;
-    return { ok: false, stage: 'hooks-missing', error: `${target.repo}: ${where} ${absent.join(' or ')}, and an isolated worker (--setting-sources project,local) loads no plugin enabled only in user settings, so ${absent.length > 1 ? 'those hooks' : 'that hook'} would not run. Fix it in that file either way: wire each hook by path in a hooks command (node "$CLAUDE_PROJECT_DIR/.claude/hooks/<hook>.js"), or set enabledPlugins["${HOOKS_PLUGIN}@<marketplace>"] to true. Or set isolateWorkers to false in fleet.config.json` };
+    return { ok: false, stage: 'hooks-missing', error: `${target.repo}: ${where} ${absent.join(' or ')}, and an isolated worker (--setting-sources project,local) loads no plugin enabled only in user settings, so ${absent.length > 1 ? 'those hooks' : 'that hook'} would not run. Fix it in that file either way: wire each hook by path in a hooks command (node "$CLAUDE_PROJECT_DIR/.claude/hooks/<hook>.cjs"), or set enabledPlugins["${HOOKS_PLUGIN}@<marketplace>"] to true. Or set isolateWorkers to false in fleet.config.json` };
   }
   const missing = manifest ? manifest.plugins.map(p => `${p.name}@${p.marketplace}`).filter(k => !pluginEnabled(settings, k)) : [];
   if (missing.length) {

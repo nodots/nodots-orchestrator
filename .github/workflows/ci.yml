@@ -52,7 +52,7 @@ jobs:
         run: |
           plugin=plugins/agentic-work-packages
           status=0
-          for name in enforce-scope.js require-handoff.js; do
+          for name in enforce-scope.cjs require-handoff.cjs; do
             if [ ! -f ".claude/hooks/$name" ]; then
               echo "Missing installed hook: .claude/hooks/$name"
               status=1

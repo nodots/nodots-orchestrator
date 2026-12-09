@@ -506,8 +506,10 @@ Each makes the cycle an alarm, even beside movement, except where noted.
 A target repo commits its own copies of the worker files, because an isolated
 or cloud worker sees only what the repo commits:
 
-- `hooks/enforce-scope.js`, `hooks/require-handoff.js` and
-  `hooks/standards-preamble.js` from `pluginRoot`, as `.claude/hooks/`;
+- `hooks/enforce-scope.cjs`, `hooks/require-handoff.cjs` and
+  `hooks/standards-preamble.cjs` from `pluginRoot`, as `.claude/hooks/`. A
+  `.js` copy an earlier release installed is removed, and a registration of it
+  in `.claude/settings.json` is rewritten to the `.cjs` path;
 - `skills/agentic-work-packages/assets/worker-contract.md`, as
   `.claude/worker-contract.md`;
 - each hook registration in `assets/settings-snippet.json`, in
@@ -629,7 +631,7 @@ refuses the launch in two cases (S2.1):
 
 - `hooks-missing`: `enforce-scope` or `require-handoff` is not provided. Each
   counts as present when a hook `command` in that file names its script by
-  path (for example `node "$CLAUDE_PROJECT_DIR/.claude/hooks/enforce-scope.js"`),
+  path (for example `node "$CLAUDE_PROJECT_DIR/.claude/hooks/enforce-scope.cjs"`),
   or when `enabledPlugins["agentic-work-packages@<marketplace>"]` is `true`
   there, for any marketplace. An absent, unreadable or non-JSON file is refused
   the same way.

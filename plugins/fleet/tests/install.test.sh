@@ -6,7 +6,8 @@
 # at .claude/worker-contract.md, and the hook registrations of the plugin's
 # settings-snippet.json in .claude/settings.json. Every hook the snippet
 # registers is a file install writes. fleet install compares each
-# with the target's base ref: the dry run lists add, update or same and writes
+# with the target's base ref: the dry run lists add, update, remove (a legacy
+# .js hook) or same and writes
 # nothing; --apply cuts chore/install-agentic-work-packages-<version> from the
 # base ref in a worktree, commits once under the clone's identity, pushes, and
 # prints the gh pr create command. fleet doctor fails a file that differs from
@@ -59,7 +60,7 @@ cat > "$TMP/fleet.config.json" <<JSON
 }
 JSON
 fleet() { node "$FLEET" "$@" --config "$TMP/fleet.config.json"; }
-FILES=".claude/hooks/enforce-scope.js .claude/hooks/require-coordinator.js .claude/hooks/require-handoff.js .claude/hooks/standards-preamble.js .claude/worker-contract.md .claude/settings.json"
+FILES=".claude/hooks/enforce-scope.cjs .claude/hooks/require-coordinator.cjs .claude/hooks/require-handoff.cjs .claude/hooks/standards-preamble.cjs .claude/worker-contract.md .claude/settings.json"
 src() {
   case "$1" in
     .claude/hooks/*) printf '%s/hooks/%s' "$PLUGIN" "${1#.claude/hooks/}" ;;
@@ -93,7 +94,7 @@ L=$(doctor_lines)
 for f in $FILES; do
   assert_contains "$(printf '%s\n' "$L" | grep "worker file $f ")" "FAIL" "B: doctor fails missing $f"
 done
-assert_contains "$(printf '%s\n' "$L" | grep 'worker file .claude/hooks/enforce-scope.js ')" "fleet install --target acme/api" "B: the FAIL names the fix"
+assert_contains "$(printf '%s\n' "$L" | grep 'worker file .claude/hooks/enforce-scope.cjs ')" "fleet install --target acme/api" "B: the FAIL names the fix"
 fleet doctor >/dev/null 2>&1; assert_ne 0 "$?" "B: doctor exits non-zero"
 
 # --- C. --apply: one commit under the clone identity, pushed, byte for byte ------
@@ -106,11 +107,11 @@ for f in $FILES; do
   git --git-dir "$TMP/remote.git" show "$BRANCH:$f" > "$TMP/got" 2>/dev/null
   cmp -s "$TMP/got" "$(src "$f")" && _pass "C: $f matches the plugin byte for byte" || _fail "C: $f matches the plugin byte for byte" "$(src "$f")"
 done
-git --git-dir "$TMP/remote.git" show "$BRANCH:.claude/hooks/require-coordinator.js" > "$TMP/got" 2>/dev/null
-cmp -s "$TMP/got" "$PLUGIN/hooks/require-coordinator.js" && _pass "C: a bare target gets .claude/hooks/require-coordinator.js, byte-identical to the plugin's" \
-  || _fail "C: a bare target gets .claude/hooks/require-coordinator.js, byte-identical to the plugin's" "missing or different on $BRANCH"
+git --git-dir "$TMP/remote.git" show "$BRANCH:.claude/hooks/require-coordinator.cjs" > "$TMP/got" 2>/dev/null
+cmp -s "$TMP/got" "$PLUGIN/hooks/require-coordinator.cjs" && _pass "C: a bare target gets .claude/hooks/require-coordinator.cjs, byte-identical to the plugin's" \
+  || _fail "C: a bare target gets .claude/hooks/require-coordinator.cjs, byte-identical to the plugin's" "missing or different on $BRANCH"
 # Every hook the snippet registers is a file the install writes.
-REGISTERED=$(grep -o '\.claude/hooks/[A-Za-z0-9_.-]*\.js' "$ASSETS/settings-snippet.json" | sort -u)
+REGISTERED=$(grep -o '\.claude/hooks/[A-Za-z0-9_.-]*\.cjs' "$ASSETS/settings-snippet.json" | sort -u)
 assert_eq 4 "$(printf '%s\n' "$REGISTERED" | grep -c .)" "C: the snippet registers four hooks"
 for h in $REGISTERED; do
   git --git-dir "$TMP/remote.git" cat-file -e "$BRANCH:$h" 2>/dev/null && _pass "C: the registered hook $h is installed" \
@@ -138,14 +139,14 @@ assert_eq "main " "$(remote_branches)" "E: a second --apply creates no branch"
 assert_eq "$HEAD_BEFORE" "$(git --git-dir "$TMP/remote.git" rev-parse main)" "E: a second --apply adds no commit"
 
 # --- F. a stale hook: doctor fails naming it, the dry run lists it update --------
-printf '// stale\n' >> "$TMP/clone/.claude/hooks/require-handoff.js"
+printf '// stale\n' >> "$TMP/clone/.claude/hooks/require-handoff.cjs"
 git -C "$TMP/clone" commit -qam "stale hook" && git -C "$TMP/clone" push -q origin main
 L=$(doctor_lines)
-assert_contains "$(printf '%s\n' "$L" | grep 'worker file .claude/hooks/require-handoff.js ')" "FAIL" "F: doctor fails the stale hook"
-assert_contains "$(printf '%s\n' "$L" | grep 'worker file .claude/hooks/require-handoff.js ')" "fleet install --target acme/api" "F: the FAIL names the fix"
+assert_contains "$(printf '%s\n' "$L" | grep 'worker file .claude/hooks/require-handoff.cjs ')" "FAIL" "F: doctor fails the stale hook"
+assert_contains "$(printf '%s\n' "$L" | grep 'worker file .claude/hooks/require-handoff.cjs ')" "fleet install --target acme/api" "F: the FAIL names the fix"
 assert_eq 1 "$(printf '%s\n' "$L" | grep -c '^FAIL')" "F: only the stale hook fails"
 OUT=$(fleet install --target acme/api 2>&1)
-assert_contains "$OUT" "update .claude/hooks/require-handoff.js" "F: the dry run lists the stale hook as update"
+assert_contains "$OUT" "update .claude/hooks/require-handoff.cjs" "F: the dry run lists the stale hook as update"
 assert_eq 5 "$(printf '%s\n' "$OUT" | grep -c '^same ')" "F: the other files are same"
 OUT=$(fleet install --target acme/api --apply 2>&1); EXIT=$?
 assert_eq 0 "$EXIT" "F: --apply after the first install landed exits 0"
@@ -169,13 +170,41 @@ assert_contains "$OUT" "update .claude/settings.json" "G: the dry run lists sett
 fleet install --target acme/api --apply >/dev/null 2>&1; assert_eq 0 "$?" "G: --apply exits 0"
 GOT=$(git --git-dir "$TMP/remote.git" show "$BRANCH:.claude/settings.json")
 assert_contains "$GOT" "Bash(git status:*)" "G: the unrelated key is kept"
-assert_contains "$GOT" "standards-preamble.js" "G: the missing registration is added"
-assert_eq 1 "$(printf '%s\n' "$GOT" | grep -c 'enforce-scope.js')" "G: a present registration is not duplicated"
+assert_contains "$GOT" "standards-preamble.cjs" "G: the missing registration is added"
+assert_eq 1 "$(printf '%s\n' "$GOT" | grep -c 'enforce-scope.cjs')" "G: a present registration is not duplicated"
 land
 assert_empty "$(doctor_lines | grep '^FAIL')" "G: after the install lands, doctor passes"
 
+# --- J. a target from an earlier release: .js hooks and .js registrations -------
+for h in require-handoff enforce-scope; do
+  git -C "$TMP/clone" mv ".claude/hooks/$h.cjs" ".claude/hooks/$h.js"
+done
+sed -i 's#require-handoff\.cjs#require-handoff.js#; s#enforce-scope\.cjs#enforce-scope.js#g' "$TMP/clone/.claude/settings.json"
+git -C "$TMP/clone" commit -qam "earlier release" && git -C "$TMP/clone" push -q origin main
+L=$(doctor_lines)
+assert_contains "$(printf '%s\n' "$L" | grep 'legacy worker file .claude/hooks/require-handoff.js ')" "FAIL" "J: doctor fails the legacy .js copy"
+OUT=$(fleet install --target acme/api 2>&1)
+assert_contains "$OUT" "remove .claude/hooks/require-handoff.js" "J: the dry run lists the legacy require-handoff.js as remove"
+assert_contains "$OUT" "remove .claude/hooks/enforce-scope.js" "J: the dry run lists the legacy enforce-scope.js as remove"
+assert_contains "$OUT" "add    .claude/hooks/require-handoff.cjs" "J: the dry run lists require-handoff.cjs as add"
+assert_contains "$OUT" "update .claude/settings.json" "J: the dry run lists settings.json as update"
+fleet install --target acme/api --apply >/dev/null 2>&1; assert_eq 0 "$?" "J: --apply exits 0"
+for h in require-handoff enforce-scope; do
+  git --git-dir "$TMP/remote.git" cat-file -e "$BRANCH:.claude/hooks/$h.js" 2>/dev/null \
+    && _fail "J: $h.js is removed" "$BRANCH still has it" || _pass "J: $h.js is removed"
+  git --git-dir "$TMP/remote.git" cat-file -e "$BRANCH:.claude/hooks/$h.cjs" 2>/dev/null \
+    && _pass "J: $h.cjs is installed" || _fail "J: $h.cjs is installed" "$BRANCH lacks it"
+done
+GOT=$(git --git-dir "$TMP/remote.git" show "$BRANCH:.claude/settings.json")
+assert_not_contains "$GOT" "require-handoff.js" "J: the legacy require-handoff.js registration is gone"
+assert_not_contains "$GOT" "enforce-scope.js" "J: the legacy enforce-scope.js registrations are gone"
+assert_eq 1 "$(printf '%s\n' "$GOT" | grep -c 'require-handoff.cjs')" "J: require-handoff.cjs is registered once"
+assert_eq 1 "$(printf '%s\n' "$GOT" | grep -c 'enforce-scope.cjs')" "J: enforce-scope.cjs is registered once"
+land
+assert_empty "$(doctor_lines | grep '^FAIL')" "J: after the install lands, doctor passes"
+
 # --- H. a clone without identity is refused --------------------------------------
-printf '// stale\n' >> "$TMP/clone/.claude/hooks/enforce-scope.js"
+printf '// stale\n' >> "$TMP/clone/.claude/hooks/enforce-scope.cjs"
 git -C "$TMP/clone" commit -qam "stale hook" && git -C "$TMP/clone" push -q origin main
 git -C "$TMP/clone" config --unset user.name; git -C "$TMP/clone" config --unset user.email
 OUT=$(fleet install --target acme/api --apply 2>&1); EXIT=$?

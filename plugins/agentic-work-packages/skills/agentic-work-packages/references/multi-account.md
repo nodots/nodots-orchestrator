@@ -19,7 +19,7 @@ process one account holds a handle on, does not.
 | Role | Does | Never does |
 |---|---|---|
 | Coordinator account | runs `sync-cells.sh`, promotes packages to `cell:queued`, runs `assign-cells.sh`, logs the wave, resolves `BLOCKER.md` | writes feature code, as in `coordination.md` §The coordinator |
-| Worker account `<id>` | works only packages labeled `worker:<id>`, one worktree and one PR each | assigns itself work, files an issue, changes any `cell:*` or `worker:*` label; `require-coordinator.js` refuses these when `FLEET_WORKER_ID` is set |
+| Worker account `<id>` | works only packages labeled `worker:<id>`, one worktree and one PR each | assigns itself work, files an issue, changes any `cell:*` or `worker:*` label; `require-coordinator.cjs` refuses these when `FLEET_WORKER_ID` is set |
 
 ## The `worker:<id>` label
 
@@ -116,7 +116,7 @@ and pushes nothing. Each refusal is listed in the `fleet` README §External
 workers.
 
 The session it starts carries `FLEET_WORKER_ID`. A repo that wires the opt-in
-`require-fleet-worker.js` hook refuses, in a session without it, an `Edit` or
+`require-fleet-worker.cjs` hook refuses, in a session without it, an `Edit` or
 `Write` of any `SCOPE.json` lane file and any `Edit` or `Write` in a repo
 whose current branch has a lane, so package work goes through `fleet cycle`
 or `fleet claim`.
@@ -170,7 +170,7 @@ contract already covers: three consecutive cycles with none, stop and report.
 |---|---|
 | **Default** | convention: a worker acts only on packages with its own label |
 | **Fail posture** | `assign-cells.sh` refuses to assign from a truncated collection and exits non-zero when a label write fails |
-| **Residue** | nothing stops a worker from working a package labeled for another account; nothing verifies that a session launched as worker `a` is actually logged into the account the operator means by `a`; a worker's `Edit`/`Write` scope is still enforced only by `enforce-scope.js` |
+| **Residue** | nothing stops a worker from working a package labeled for another account; nothing verifies that a session launched as worker `a` is actually logged into the account the operator means by `a`; a worker's `Edit`/`Write` scope is still enforced only by `enforce-scope.cjs` |
 
 The residue is why the reviewer reads the PR against the label at review time,
 the same way the scope hook's residue is read against `allowedPaths`. Binding
