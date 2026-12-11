@@ -1048,4 +1048,55 @@ assert_eq "71" "$(node -e 'const s=require(process.argv[1]);process.stdout.write
 assert_contains "$(printf '%s' "$OUT" | grep -E '^#62 ' || true)" "unchanged" "a PR closing #62 from a branch that is not Q1.2's does not claim it"
 assert_contains "$(printf '%s' "$OUT" | grep -E '^#63 ' || true)" "unchanged" "a package with a SCOPE.json branch is not claimed by a PR on another branch carrying its id"
 
+# --- a closed, unmerged PR does not hold the package (#265) -----------------
+# A coordinator closes a package's PR to relaunch it from the issue. The closed
+# PR stayed the package's PR, and its head counted as an existing branch even
+# after the branch was deleted, so fleet held the package forever. A closed PR
+# is skipped at the pick; whether the branch exists comes from the branch list.
+cat > "$STUB/gh" <<'GH'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "issue list")
+    cat <<'JSON'
+[
+  {"number": 81, "title": "Q2.1 Relaunch, branch deleted", "state": "OPEN", "labels": [{"name": "cell:queued"}],
+   "body": "### SCOPE.json\n```json\n{\"branch\": \"feat/q2-1-retry\"}\n```"},
+  {"number": 82, "title": "Q2.2 Relaunch, branch kept", "state": "OPEN", "labels": [{"name": "cell:queued"}]},
+  {"number": 83, "title": "Q2.3 Merged, branch deleted", "state": "CLOSED", "labels": [{"name": "cell:merged"}]}
+]
+JSON
+    ;;
+  "pr list")
+    cat <<'JSON'
+[
+  {"number": 93, "title": "[READY]: Q2.1 retry", "body": "Closes #81", "state": "CLOSED",
+   "baseRefName": "development", "headRefName": "feat/q2-1-retry", "headRefOid": "5555555555555555555555555555555555555555"},
+  {"number": 92, "title": "[READY]: Q2.2", "body": "Closes #82", "state": "CLOSED",
+   "baseRefName": "development", "headRefName": "feat/q2-2", "headRefOid": "6666666666666666666666666666666666666666"},
+  {"number": 91, "title": "[READY]: Q2.3", "body": "Closes #83", "state": "MERGED",
+   "baseRefName": "development", "headRefName": "feat/q2-3", "headRefOid": "7777777777777777777777777777777777777777"}
+]
+JSON
+    ;;
+  "api "*)
+    case "$*" in
+      *"/branches"*) printf '%s\n' development feat/q2-2 ;;
+      *"BLOCKER.md"*) exit 1 ;;
+      *".default_branch"*) echo development ;;
+      *) : ;;
+    esac
+    ;;
+  *) exit 1 ;;
+esac
+GH
+chmod +x "$STUB/gh"
+OUT=$(GH_BIN="$STUB/gh" bash "$SCRIPT" --repo acme/host --emit-state "$TMP/c-state.json" 2>/dev/null)
+cstate() { node -e 'const s=require(process.argv[1]);const i=s.issues.find(i=>i.number===Number(process.argv[2]));process.stdout.write(JSON.stringify({branch:i.branch,branchExists:i.branchExists,pr:i.pr&&i.pr.number}))' "$TMP/c-state.json" "$1"; }
+assert_eq '{"branch":null,"branchExists":false,"pr":null}' "$(cstate 81)" "#265: a closed PR on a deleted head leaves the package untouched"
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#81 ' || true)" "unchanged" "#265: the package of a closed PR stays queued"
+assert_eq '{"branch":"feat/q2-2","branchExists":true,"pr":null}' "$(cstate 82)" "#265: a closed PR is not the package's PR; its kept branch still counts"
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#82 ' || true)" "cell:active" "#265: a kept branch after a closed PR falls through to the branch rule"
+assert_eq '{"branch":"feat/q2-3","branchExists":false,"pr":91}' "$(cstate 83)" "#265: a merged PR still counts with its branch deleted"
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#83 ' || true)" "unchanged" "#265: the merged package stays merged"
+
 finish
