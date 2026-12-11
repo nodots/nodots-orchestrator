@@ -1,5 +1,29 @@
 # Release notes
 
+## fleet 0.10.0 (2026-12-11)
+
+Targets enable the plugin in place of committed worker-file copies. agentic-work-packages is unchanged at 1.9.0. Platform support is unchanged: `fleet` runs on macOS and Linux only.
+
+### What is in this release
+
+- **`fleet install` enables the plugin** (#382). By default it writes `enabledPlugins["agentic-work-packages@<marketplace>"]: true` in the target's `.claude/settings.json` and copies no files. An isolated worker loads a plugin the project enables, and launch falls back to the plugin's worker contract.
+- **`fleet install --copy`** commits the hook copies, the worker contract and their registrations, as earlier releases did, for a worker that runs without the plugin installed.
+- **`fleet doctor` checks worker files only with `isolateWorkers: true`** (#382). It accepts `agentic-work-packages` enabled from any marketplace in place of the copies, as launch does. With `isolateWorkers: false` it prints one `ok` line saying they are not checked.
+
+### Upgrade notes
+
+- **Run `fleet install --target <owner/repo> --apply`** on each isolated target to enable the plugin. The plugin must be installed on the machine that runs the workers.
+- **Copies already committed in a target are left in place.** With the plugin enabled, a registered copy and the plugin both run that hook. Remove the copies and their registrations by hand, or keep them up to date with `fleet install --copy`.
+
+### Known issues
+
+- **`fleet install` does not write `extraKnownMarketplaces`.** A machine without the plugin installed is untested.
+- **Fleet does not re-dispatch a PR whose CI is red after a passing review**, and a closed PR or session blocks a relaunch (#265).
+- **A worker's allow rules refuse some command forms**, and a denial parks the package (#330).
+- **`plugins/fleet/tests/stop.test.sh` fails on macOS**: `setsid` is absent, so `bash scripts/test.sh` ends `FAILED` there.
+- **Windows hosts** for `fleet` (#148).
+- **`fleet ui` peers on Gitea**: a peer is read from GitHub.
+
 ## agentic-work-packages 1.9.0, fleet 0.9.0 (2026-12-09)
 
 Hooks that load in a `"type": "module"` repo, `fleet close` and `fleet reopen`, and a faster fleet UI. Platform support is unchanged: `fleet` runs on macOS and Linux only.
