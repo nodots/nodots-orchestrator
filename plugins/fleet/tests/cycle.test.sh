@@ -330,7 +330,9 @@ assert_contains "$OUT" '"launched": []' "fleet launch of an external worker's pa
 OUT=$(fleet doctor 2>&1); EXIT=$?
 assert_contains "$OUT" "ok    sync-cells.sh supports --emit-state" "doctor confirms the plugin version"
 assert_contains "$OUT" "ok    sync-cells.sh supports --epic" "doctor confirms sync-cells can be scoped to the epic"
-assert_contains "$OUT" "FAIL  worker file .claude/hooks/enforce-scope.cjs in acme/api" "doctor flags a target without committed hooks"
-assert_ne 0 "$EXIT" "doctor exits non-zero when a check fails"
+# The fixture's settings.json enables agentic-work-packages, so doctor needs
+# no hook copies (install.test.sh covers the copies).
+assert_contains "$OUT" "ok    worker plugin in acme/api: .claude/settings.json on origin/main enables agentic-work-packages@example-market" "doctor accepts the enabled plugin in place of hook copies"
+assert_not_contains "$OUT" "worker file .claude/hooks/" "doctor checks no hook copies when the plugin is enabled"
 
 finish

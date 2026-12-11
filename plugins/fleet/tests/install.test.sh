@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 # fleet install writes a target's worker files, and fleet doctor reports drift.
 #
-# The worker files are the four hooks under .claude/hooks/ (enforce-scope,
+# By default fleet install enables the plugin in the target's
+# .claude/settings.json (enabledPlugins["agentic-work-packages@<marketplace>"])
+# and copies nothing (sections K to N). fleet doctor checks the worker files
+# only with isolateWorkers true, and accepts the enabled plugin in place of
+# the copies.
+#
+# With --copy (sections A to J), the worker files are the four hooks under .claude/hooks/ (enforce-scope,
 # require-coordinator, require-handoff, standards-preamble), the worker contract
 # at .claude/worker-contract.md, and the hook registrations of the plugin's
 # settings-snippet.json in .claude/settings.json. Every hook the snippet
@@ -78,7 +84,7 @@ land() {
 doctor_lines() { fleet doctor 2>/dev/null | grep -E 'worker file|hook registration'; }
 
 # --- A. dry run on an empty target: every file add, nothing written -------------
-OUT=$(fleet install --target acme/api 2>&1); EXIT=$?
+OUT=$(fleet install --target acme/api --copy 2>&1); EXIT=$?
 assert_eq 0 "$EXIT" "A: the dry run exits 0"
 for f in $FILES; do
   assert_contains "$OUT" "add    $f" "A: the dry run lists $f as add"
@@ -98,7 +104,7 @@ assert_contains "$(printf '%s\n' "$L" | grep 'worker file .claude/hooks/enforce-
 fleet doctor >/dev/null 2>&1; assert_ne 0 "$?" "B: doctor exits non-zero"
 
 # --- C. --apply: one commit under the clone identity, pushed, byte for byte ------
-OUT=$(fleet install --target acme/api --apply 2>&1); EXIT=$?
+OUT=$(fleet install --target acme/api --copy --apply 2>&1); EXIT=$?
 assert_eq 0 "$EXIT" "C: --apply exits 0"
 assert_eq "$BRANCH main " "$(remote_branches)" "C: --apply pushes $BRANCH"
 assert_eq 1 "$(git --git-dir "$TMP/remote.git" rev-list --count "main..$BRANCH")" "C: the branch is one commit on main"
@@ -121,7 +127,7 @@ assert_contains "$OUT" "gh pr create --repo acme/api --base main --head $BRANCH"
 assert_eq '[]' "$(node -e "console.log(JSON.stringify(require('fs').existsSync('$TMP/gh/prs.json') ? JSON.parse(require('fs').readFileSync('$TMP/gh/prs.json','utf8')) : []))")" "C: --apply opens no PR"
 
 # --- D. the branch still open: a second --apply refuses the existing branch ------
-OUT=$(fleet install --target acme/api --apply 2>&1); EXIT=$?
+OUT=$(fleet install --target acme/api --copy --apply 2>&1); EXIT=$?
 assert_ne 0 "$EXIT" "D: --apply refuses while $BRANCH exists"
 assert_contains "$OUT" "$BRANCH" "D: the refusal names the branch"
 
@@ -130,10 +136,10 @@ land
 L=$(doctor_lines)
 assert_empty "$(printf '%s\n' "$L" | grep '^FAIL')" "E: doctor passes every worker file on an installed target"
 assert_eq 10 "$(printf '%s\n' "$L" | grep -c '^ok ')" "E: six files and four registrations are ok"
-OUT=$(fleet install --target acme/api 2>&1)
+OUT=$(fleet install --target acme/api --copy 2>&1)
 assert_eq 6 "$(printf '%s\n' "$OUT" | grep -c '^same ')" "E: the dry run lists every file as same"
 HEAD_BEFORE=$(git --git-dir "$TMP/remote.git" rev-parse main)
-OUT=$(fleet install --target acme/api --apply 2>&1); EXIT=$?
+OUT=$(fleet install --target acme/api --copy --apply 2>&1); EXIT=$?
 assert_eq 0 "$EXIT" "E: a second --apply with nothing changed exits 0"
 assert_eq "main " "$(remote_branches)" "E: a second --apply creates no branch"
 assert_eq "$HEAD_BEFORE" "$(git --git-dir "$TMP/remote.git" rev-parse main)" "E: a second --apply adds no commit"
@@ -145,10 +151,10 @@ L=$(doctor_lines)
 assert_contains "$(printf '%s\n' "$L" | grep 'worker file .claude/hooks/require-handoff.cjs ')" "FAIL" "F: doctor fails the stale hook"
 assert_contains "$(printf '%s\n' "$L" | grep 'worker file .claude/hooks/require-handoff.cjs ')" "fleet install --target acme/api" "F: the FAIL names the fix"
 assert_eq 1 "$(printf '%s\n' "$L" | grep -c '^FAIL')" "F: only the stale hook fails"
-OUT=$(fleet install --target acme/api 2>&1)
+OUT=$(fleet install --target acme/api --copy 2>&1)
 assert_contains "$OUT" "update .claude/hooks/require-handoff.cjs" "F: the dry run lists the stale hook as update"
 assert_eq 5 "$(printf '%s\n' "$OUT" | grep -c '^same ')" "F: the other files are same"
-OUT=$(fleet install --target acme/api --apply 2>&1); EXIT=$?
+OUT=$(fleet install --target acme/api --copy --apply 2>&1); EXIT=$?
 assert_eq 0 "$EXIT" "F: --apply after the first install landed exits 0"
 land
 assert_empty "$(doctor_lines | grep '^FAIL')" "F: after the install lands, doctor passes"
@@ -165,9 +171,9 @@ L=$(doctor_lines)
 assert_contains "$(printf '%s\n' "$L" | grep 'hook registration SessionStart')" "FAIL" "G: doctor fails the missing SessionStart registration"
 assert_contains "$(printf '%s\n' "$L" | grep 'hook registration SessionStart')" "fleet install --target acme/api" "G: the FAIL names the fix"
 assert_contains "$(printf '%s\n' "$L" | grep 'hook registration PreToolUse')" "ok" "G: the present PreToolUse registration is ok"
-OUT=$(fleet install --target acme/api 2>&1)
+OUT=$(fleet install --target acme/api --copy 2>&1)
 assert_contains "$OUT" "update .claude/settings.json" "G: the dry run lists settings.json as update"
-fleet install --target acme/api --apply >/dev/null 2>&1; assert_eq 0 "$?" "G: --apply exits 0"
+fleet install --target acme/api --copy --apply >/dev/null 2>&1; assert_eq 0 "$?" "G: --apply exits 0"
 GOT=$(git --git-dir "$TMP/remote.git" show "$BRANCH:.claude/settings.json")
 assert_contains "$GOT" "Bash(git status:*)" "G: the unrelated key is kept"
 assert_contains "$GOT" "standards-preamble.cjs" "G: the missing registration is added"
@@ -183,12 +189,12 @@ sed -i 's#require-handoff\.cjs#require-handoff.js#; s#enforce-scope\.cjs#enforce
 git -C "$TMP/clone" commit -qam "earlier release" && git -C "$TMP/clone" push -q origin main
 L=$(doctor_lines)
 assert_contains "$(printf '%s\n' "$L" | grep 'legacy worker file .claude/hooks/require-handoff.js ')" "FAIL" "J: doctor fails the legacy .js copy"
-OUT=$(fleet install --target acme/api 2>&1)
+OUT=$(fleet install --target acme/api --copy 2>&1)
 assert_contains "$OUT" "remove .claude/hooks/require-handoff.js" "J: the dry run lists the legacy require-handoff.js as remove"
 assert_contains "$OUT" "remove .claude/hooks/enforce-scope.js" "J: the dry run lists the legacy enforce-scope.js as remove"
 assert_contains "$OUT" "add    .claude/hooks/require-handoff.cjs" "J: the dry run lists require-handoff.cjs as add"
 assert_contains "$OUT" "update .claude/settings.json" "J: the dry run lists settings.json as update"
-fleet install --target acme/api --apply >/dev/null 2>&1; assert_eq 0 "$?" "J: --apply exits 0"
+fleet install --target acme/api --copy --apply >/dev/null 2>&1; assert_eq 0 "$?" "J: --apply exits 0"
 for h in require-handoff enforce-scope; do
   git --git-dir "$TMP/remote.git" cat-file -e "$BRANCH:.claude/hooks/$h.js" 2>/dev/null \
     && _fail "J: $h.js is removed" "$BRANCH still has it" || _pass "J: $h.js is removed"
@@ -207,7 +213,7 @@ assert_empty "$(doctor_lines | grep '^FAIL')" "J: after the install lands, docto
 printf '// stale\n' >> "$TMP/clone/.claude/hooks/enforce-scope.cjs"
 git -C "$TMP/clone" commit -qam "stale hook" && git -C "$TMP/clone" push -q origin main
 git -C "$TMP/clone" config --unset user.name; git -C "$TMP/clone" config --unset user.email
-OUT=$(fleet install --target acme/api --apply 2>&1); EXIT=$?
+OUT=$(fleet install --target acme/api --copy --apply 2>&1); EXIT=$?
 assert_ne 0 "$EXIT" "H: --apply without an identity exits non-zero"
 assert_contains "$OUT" "launch-identity-missing" "H: the refusal is launch-identity-missing"
 assert_eq "main " "$(remote_branches)" "H: no branch is pushed"
@@ -218,5 +224,82 @@ assert_eq 64 "$EXIT" "I: an unknown target exits 64"
 assert_contains "$OUT" "acme/api" "I: the message names the configured targets"
 OUT=$(fleet install 2>&1); EXIT=$?
 assert_eq 64 "$EXIT" "I: a missing --target exits 64"
+
+# --- K. plugin route, the default: settings.json enables the plugin, no copies ---
+git init -q --bare -b main "$TMP/remote2.git"
+git clone -q "$TMP/remote2.git" "$TMP/clone2" 2>/dev/null
+git -C "$TMP/clone2" checkout -q -b main 2>/dev/null || true
+git -C "$TMP/clone2" config user.email ada@example.invalid; git -C "$TMP/clone2" config user.name "Ada Human"
+printf '# web\n' > "$TMP/clone2/README.md"
+git -C "$TMP/clone2" add -A && git -C "$TMP/clone2" commit -qm init && git -C "$TMP/clone2" push -q -u origin main
+node -e "const f='$TMP/claude.json', c=JSON.parse(require('fs').readFileSync(f,'utf8')); c.projects['$TMP/clone2']={hasTrustDialogAccepted:true}; require('fs').writeFileSync(f, JSON.stringify(c))"
+mkcfg() {
+  cat > "$TMP/fleet2.config.json" <<JSON
+{
+  "repo": "acme/host", "epic": 1,
+  "targets": [{ "repo": "acme/web", "localPath": "$TMP/clone2", "defaultBranch": "main" }],
+  "workers": { "a": { "mode": "local" } },
+  "wipCap": 4, "worktreesDir": "$TMP/worktrees2", "stateDir": "$TMP/state2",
+  "pluginRoot": "$PLUGIN", "noMovementLimit": 99, "isolateWorkers": $1
+}
+JSON
+}
+mkcfg true
+fleet2() { node "$FLEET" "$@" --config "$TMP/fleet2.config.json"; }
+doctor2_lines() { fleet2 doctor 2>/dev/null | grep -E 'worker file|worker plugin|hook registration'; }
+MARKET=$(node -p "require('$PLUGIN/../../.claude-plugin/marketplace.json').name")
+KEY="agentic-work-packages@$MARKET"
+remote2_branches() { git --git-dir "$TMP/remote2.git" for-each-ref --format='%(refname:short)' refs/heads | sort | tr '\n' ' '; }
+land2() {
+  git -C "$TMP/clone2" fetch -q origin && git -C "$TMP/clone2" merge -q --ff-only "origin/$BRANCH" \
+    && git -C "$TMP/clone2" push -q origin main && git -C "$TMP/clone2" push -q origin --delete "$BRANCH"
+}
+
+OUT=$(fleet2 install --target acme/web 2>&1); EXIT=$?
+assert_eq 0 "$EXIT" "K: the dry run exits 0"
+assert_contains "$OUT" "add    .claude/settings.json" "K: the dry run lists settings.json as add"
+assert_eq 1 "$(printf '%s\n' "$OUT" | grep -cE '^(add|update|remove|same) ')" "K: the dry run lists settings.json alone"
+L=$(doctor2_lines)
+assert_contains "$(printf '%s\n' "$L" | grep 'worker file .claude/hooks/enforce-scope.cjs ')" "FAIL" "K: isolated doctor fails a target with neither the plugin nor copies"
+assert_contains "$(printf '%s\n' "$L" | grep 'worker file .claude/hooks/enforce-scope.cjs ')" "--copy" "K: the FAIL names both routes"
+
+printf '{\n  "permissions": { "allow": ["Bash(git status:*)"] }\n}\n' > "$TMP/clone2/.claude-settings.tmp"
+mkdir -p "$TMP/clone2/.claude" && mv "$TMP/clone2/.claude-settings.tmp" "$TMP/clone2/.claude/settings.json"
+git -C "$TMP/clone2" add -A && git -C "$TMP/clone2" commit -qm "settings" && git -C "$TMP/clone2" push -q origin main
+OUT=$(fleet2 install --target acme/web 2>&1)
+assert_contains "$OUT" "update .claude/settings.json" "K: with a settings.json, the dry run lists it as update"
+OUT=$(fleet2 install --target acme/web --apply 2>&1); EXIT=$?
+assert_eq 0 "$EXIT" "K: --apply exits 0"
+assert_eq "$BRANCH main " "$(remote2_branches)" "K: --apply pushes $BRANCH"
+assert_eq ".claude/settings.json" "$(git --git-dir "$TMP/remote2.git" diff --name-only "main..$BRANCH")" "K: the commit changes settings.json alone"
+GOT=$(git --git-dir "$TMP/remote2.git" show "$BRANCH:.claude/settings.json")
+assert_eq true "$(printf '%s' "$GOT" | node -e "let t='';process.stdin.on('data',d=>t+=d).on('end',()=>console.log(JSON.parse(t).enabledPlugins['$KEY']))")" "K: settings.json enables $KEY"
+assert_contains "$GOT" "Bash(git status:*)" "K: the unrelated key is kept"
+assert_contains "$OUT" "Enables $KEY" "K: the PR body names the plugin"
+
+# --- L. plugin enabled: isolated doctor passes without copies --------------------
+land2
+L=$(doctor2_lines)
+assert_contains "$(printf '%s\n' "$L" | grep "worker plugin in acme/web")" "ok" "L: doctor accepts the enabled plugin"
+assert_empty "$(printf '%s\n' "$L" | grep -E 'worker file|hook registration')" "L: doctor checks no copies"
+OUT=$(fleet2 install --target acme/web 2>&1)
+assert_contains "$OUT" "same   .claude/settings.json" "L: the dry run lists settings.json as same"
+fleet2 install --target acme/web --apply >/dev/null 2>&1; assert_eq 0 "$?" "L: a second --apply exits 0"
+assert_eq "main " "$(remote2_branches)" "L: a second --apply creates no branch"
+
+# --- M. the plugin from another marketplace counts, as launch accepts it ---------
+node -e "const f='$TMP/clone2/.claude/settings.json', s=JSON.parse(require('fs').readFileSync(f,'utf8')); s.enabledPlugins={'agentic-work-packages@other-market':true}; require('fs').writeFileSync(f, JSON.stringify(s,null,2)+'\n')"
+git -C "$TMP/clone2" commit -qam "other marketplace" && git -C "$TMP/clone2" push -q origin main
+L=$(doctor2_lines)
+assert_contains "$(printf '%s\n' "$L" | grep "worker plugin in acme/web")" "agentic-work-packages@other-market" "M: doctor accepts the plugin from another marketplace"
+assert_empty "$(printf '%s\n' "$L" | grep '^FAIL')" "M: doctor fails nothing"
+
+# --- N. isolateWorkers false: doctor does not check the worker files -------------
+git -C "$TMP/clone2" rm -q .claude/settings.json && git -C "$TMP/clone2" commit -qm "no settings" && git -C "$TMP/clone2" push -q origin main
+mkcfg false
+L=$(fleet2 doctor 2>/dev/null | grep -E 'worker file|worker plugin|hook registration')
+assert_contains "$L" "worker files in acme/web" "N: doctor reports the worker files line"
+assert_contains "$L" "not checked, isolateWorkers is false" "N: it says they are not checked"
+assert_empty "$(printf '%s\n' "$L" | grep '^FAIL')" "N: doctor fails no worker file"
 
 finish

@@ -16,7 +16,7 @@
  *   fleet daemon --config <a.json> [--config <b.json> ...] [--interval <minutes>]
  *                                                       cycle --apply per config on an interval and on worker exit
  *   fleet standards init --target <owner/repo> [--write] draft the target's .claude/standards.json and validate it
- *   fleet install --target <owner/repo> [--apply]       write the target's worker files on a branch; dry run unless --apply
+ *   fleet install --target <owner/repo> [--apply] [--copy]  enable the plugin in the target's settings on a branch (--copy: commit copies of the worker files); dry run unless --apply
  *   fleet claim  [--resume] [--dry-run] [--interactive] <issue> <worker>
  *                                                       an external worker starts on the package assigned to it;
  *                                                       --resume restarts its rework on a PR that failed review
@@ -222,6 +222,8 @@ function main() {
 
   if (cmd === 'install') {
     // Writes the worker files on a new branch and pushes it; never opens a PR.
+    // By default it enables the plugin in .claude/settings.json; --copy commits
+    // copies of the hooks, the contract and their registrations instead.
     if (typeof flags.target !== 'string') { process.stderr.write('fleet install: --target <owner/repo> is required\n'); process.exit(EXIT.usage); }
     const cfg = config(flags);
     const target = cfg.targets.find(t => t.repo === flags.target);
@@ -230,16 +232,17 @@ function main() {
       process.exit(EXIT.usage);
     }
     const install = require('../src/install');
+    const copy = Boolean(flags.copy);
     const list = p => { for (const x of p.files) process.stdout.write(`${x.status.padEnd(6)} ${x.path}\n`); };
     if (!flags.apply) {
       let p;
-      try { p = install.plan(cfg, target); } catch (e) { process.stderr.write(`fleet install: ${e.message}\n`); process.exit(1); }
+      try { p = install.plan(cfg, target, { copy }); } catch (e) { process.stderr.write(`fleet install: ${e.message}\n`); process.exit(1); }
       list(p);
       process.stderr.write(`fleet install: dry run against ${p.ref}; nothing written. Run with --apply to write the files on a branch\n`);
       process.exit(EXIT.ok);
     }
     let r;
-    try { r = install.apply(cfg, target); } catch (e) { process.stderr.write(`fleet install: ${e.message}\n`); process.exit(1); }
+    try { r = install.apply(cfg, target, undefined, { copy }); } catch (e) { process.stderr.write(`fleet install: ${e.message}\n`); process.exit(1); }
     if (!r.ok) { process.stderr.write(`fleet install: ${r.stage}: ${r.error}\n`); process.exit(1); }
     list(r.plan);
     if (!r.branch) { process.stderr.write(`fleet install: every worker file in ${target.repo} is the same as the plugin's on ${r.plan.ref}; no branch created\n`); process.exit(EXIT.ok); }
@@ -369,8 +372,8 @@ function main() {
       check(be.ok && be.exists, `base ref ${t.repo}: ${base}`, !be.ok ? `cannot be read: ${be.error}`
         : be.exists ? `exists${t.integrationBranch ? ` (integrationBranch; PRs open against ${t.integrationBranch})` : ''}`
         : `missing${t.integrationBranch ? `; launch refuses integration-branch-missing. Create it by running ${launchMod.createIntegrationCommand(t)} in ${t.localPath}` : `; fetch origin in ${t.localPath}`}`);
-      // The installed worker files on the base ref against the plugin's; a
-      // cloud or isolated worker sees only committed hooks.
+      // With isolateWorkers, the target's settings on the base ref enable the
+      // plugin, or its committed worker files match the plugin's.
       require('../src/install').doctor(cfg, t, check);
       // A WARN names a broad allow rule; it does not fail doctor or refuse a launch.
       const broad = broadAllowRules(cfg, t);
