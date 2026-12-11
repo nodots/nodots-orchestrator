@@ -503,28 +503,48 @@ Each makes the cycle an alarm, even beside movement, except where noted.
 
 ## Installing the worker files
 
-A target repo commits its own copies of the worker files, because an isolated
-or cloud worker sees only what the repo commits:
+A worker that is not isolated (`"isolateWorkers": false`) gets every hook from
+the plugin in the operator's user settings, and needs nothing in the target.
 
-- `hooks/enforce-scope.cjs`, `hooks/require-handoff.cjs` and
-  `hooks/standards-preamble.cjs` from `pluginRoot`, as `.claude/hooks/`. A
-  `.js` copy an earlier release installed is removed, and a registration of it
-  in `.claude/settings.json` is rewritten to the `.cjs` path;
+An isolated worker (`--setting-sources project,local`) loads a plugin that the
+target's `.claude/settings.json` enables, so by default `fleet install` writes
+one entry there:
+
+```json
+{ "enabledPlugins": { "agentic-work-packages@<marketplace>": true } }
+```
+
+The marketplace is the one `pluginRoot` comes from. Every other key and entry
+in the file is kept; a target without the file gets one holding this entry.
+No hook or contract is copied: launch falls back to the plugin's
+`assets/worker-contract.md` when the worktree has none. This route needs the
+plugin installed on the machine that runs the worker.
+
+`fleet install --copy` commits copies of the worker files instead, for a
+worker that must run without the plugin installed:
+
+- `hooks/enforce-scope.cjs`, `hooks/require-coordinator.cjs`,
+  `hooks/require-handoff.cjs` and `hooks/standards-preamble.cjs` from
+  `pluginRoot`, as `.claude/hooks/`. A `.js` copy an earlier release installed
+  is removed, and a registration of it in `.claude/settings.json` is rewritten
+  to the `.cjs` path;
 - `skills/agentic-work-packages/assets/worker-contract.md`, as
   `.claude/worker-contract.md`;
 - each hook registration in `assets/settings-snippet.json`, in
   `.claude/settings.json`. A registration that is missing is added; every other
   key and entry is kept. A target without the file gets the snippet.
 
-`fleet install` writes them:
+Copies go out of date when the plugin is updated, and `fleet doctor` fails
+them until `fleet install --copy` runs again.
 
 ```bash
-node "$PLUGIN/bin/fleet.js" install --target acme/api           # dry run
+node "$PLUGIN/bin/fleet.js" install --target acme/api                  # dry run
 node "$PLUGIN/bin/fleet.js" install --target acme/api --apply
+node "$PLUGIN/bin/fleet.js" install --target acme/api --copy --apply   # copies
 ```
 
 The dry run compares each file with the target's base ref (the base-ref rule
-below) and lists it as `add`, `update` or `same`. It writes nothing.
+below) and lists it as `add`, `update`, `remove` or `same`. It writes nothing.
 
 `--apply` fetches origin, then cuts
 `chore/install-agentic-work-packages-<version>` from the base ref in a
@@ -537,10 +557,14 @@ branch and exits 0. When the branch already exists on origin, it is refused
 until that PR is merged or closed and the branch deleted. An unknown
 `--target` exits 64 and names the configured targets.
 
-`fleet doctor` compares each installed file on the base ref with the plugin's
-copy. A file that differs or is missing is a `FAIL` naming the file and
-`fleet install --target <repo>`. A `.claude/settings.json` without one of the
-snippet's registrations is a `FAIL` naming the event.
+`fleet doctor` checks the worker files only when `isolateWorkers` is true;
+with it false, it prints one `ok` line saying they are not checked. With it
+true, a `.claude/settings.json` on the base ref that enables
+`agentic-work-packages` from any marketplace passes, as launch accepts it.
+Otherwise doctor compares each copied file on the base ref with the plugin's:
+a file that differs or is missing is a `FAIL` naming the file and both
+routes, `fleet install --target <repo>` and `--copy`. A `.claude/settings.json`
+without one of the snippet's registrations is a `FAIL` naming the event.
 
 ## Integration branch
 
@@ -872,7 +896,7 @@ src/merge.js        the merge stage: autoMerge PRs into the integration branch, 
 src/store.js        atomic state file, cycle lock
 src/report.js       report JSON, rendering, idempotent post
 src/standards.js    drafts a target's .claude/standards.json from its clone
-src/install.js      a target's worker files against the base ref: install branch, doctor drift
+src/install.js      a target's worker files against the base ref: enabledPlugins or copies, install branch, doctor drift
 src/provenance.js   who applied each coordinator label; flags any account not in coordinators
 src/progress.js     the progress hold: whether a review-failed package's reworks still converge
 src/ready.js        pure classify(): which open PRs wait on a person (ready-for-review)

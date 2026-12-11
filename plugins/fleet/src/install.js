@@ -3,12 +3,21 @@
 /*
  * Installing the worker files in a target repo.
  *
- * A target commits copies of the plugin's worker hooks, its worker contract
- * and the hook registrations of settings-snippet.json, because an isolated or
- * cloud worker sees only what the repo commits. plan() compares each with the
- * target's base ref (launch.js baseRef); apply() writes the ones that differ
- * on a new branch cut from that ref, commits once under the clone's identity
- * and pushes. Nothing here opens a PR. doctor() reports the same comparison.
+ * By default a target enables the plugin in its .claude/settings.json
+ * (enabledPlugins["agentic-work-packages@<marketplace>"]: true). An isolated
+ * worker (--setting-sources project,local) loads a plugin the project enables,
+ * so it gets every hook from the plugin, and launch falls back to the plugin's
+ * worker contract when the worktree has none.
+ *
+ * With copy, a target instead commits copies of the plugin's worker hooks, its
+ * worker contract and the hook registrations of settings-snippet.json, for a
+ * worker that runs where the plugin is not installed.
+ *
+ * plan() compares the files with the target's base ref (launch.js baseRef);
+ * apply() writes the ones that differ on a new branch cut from that ref,
+ * commits once under the clone's identity and pushes. Nothing here opens a PR.
+ * doctor() checks the worker files only when isolateWorkers is true, and
+ * accepts the enabled plugin in place of the copies.
  */
 
 const fs = require('fs');
@@ -43,6 +52,24 @@ function pluginVersion(cfg) {
   if (typeof v !== 'string' || !v) throw new Error(`${file} has no version`);
   return v;
 }
+
+// The marketplace pluginRoot comes from, in the two layouts of config.js:
+//   repo:      <root>/plugins/agentic-work-packages, with <root>/.claude-plugin/marketplace.json
+//   installed: <cache>/<marketplace>/agentic-work-packages/<ver>
+function pluginMarketplace(cfg) {
+  const repoFile = path.resolve(cfg.pluginRoot, '..', '..', '.claude-plugin', 'marketplace.json');
+  if (fs.existsSync(repoFile)) {
+    let name;
+    try { name = JSON.parse(fs.readFileSync(repoFile, 'utf8')).name; } catch (e) { throw new Error(`cannot read the marketplace name from ${repoFile}: ${e.message}`); }
+    if (typeof name !== 'string' || !name) throw new Error(`${repoFile} has no name`);
+    return name;
+  }
+  const parent = path.dirname(path.resolve(cfg.pluginRoot));
+  if (path.basename(parent) === launch.HOOKS_PLUGIN) return path.basename(path.dirname(parent));
+  throw new Error(`cannot tell the marketplace of ${cfg.pluginRoot}: no .claude-plugin/marketplace.json two levels up, and it is not under <marketplace>/${launch.HOOKS_PLUGIN}/<version>`);
+}
+
+function pluginKey(cfg) { return `${launch.HOOKS_PLUGIN}@${pluginMarketplace(cfg)}`; }
 
 function readSnippet(cfg) {
   const file = path.join(cfg.pluginRoot, SNIPPET);
@@ -100,11 +127,57 @@ function readAt(cfg, cwd, ref, file) {
   return { ok: true, text: show.stdout };
 }
 
-// plan(cfg, target) -> { ref, files: [{ path, status, content }], registrations: [{ event, command, present }] }
-// status is add, update, remove (a legacy .js hook copy) or same; content is
-// what --apply writes. Throws on a
+// readSettings(cfg, target, ref) -> the parsed .claude/settings.json on ref,
+// or null when it is absent. Throws when it cannot be read or is not an object.
+function readSettings(cfg, target, ref) {
+  const have = readAt(cfg, target.localPath, ref, SETTINGS);
+  if (!have.ok) throw new Error(have.error);
+  if (have.text === null) return null;
+  let settings;
+  try { settings = JSON.parse(have.text); } catch (e) { throw new Error(`${SETTINGS} on ${ref} in ${target.localPath} is not valid JSON (${e.message}); fix it by hand before installing`); }
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error(`${SETTINGS} on ${ref} in ${target.localPath} is not a JSON object; fix it by hand before installing`);
+  return settings;
+}
+
+// The key of an enabledPlugins entry that is true for agentic-work-packages
+// from any marketplace, as launch.js checkIsolation accepts it, or null.
+function enabledPluginKey(settings) {
+  const ep = settings && settings.enabledPlugins;
+  if (!ep || typeof ep !== 'object' || Array.isArray(ep)) return null;
+  return Object.keys(ep).find(k => k.startsWith(`${launch.HOOKS_PLUGIN}@`) && ep[k] === true) || null;
+}
+
+// plan(cfg, target, { copy }) -> { ref, mode, pluginKey, files: [{ path, status, content }], registrations: [{ event, command, present }] }
+// mode is plugin (the default) or copy. status is add, update, remove (a
+// legacy .js hook copy) or same; content is what --apply writes. Throws on a
 // base ref or a settings.json that cannot be read.
-function plan(cfg, target) {
+function plan(cfg, target, { copy = false } = {}) {
+  return copy ? planCopy(cfg, target) : planPlugin(cfg, target);
+}
+
+// The plugin route: .claude/settings.json with
+// enabledPlugins["agentic-work-packages@<marketplace>"] set to true. Every
+// other key and entry is kept; no file is copied.
+function planPlugin(cfg, target) {
+  const ref = launch.baseRef(target);
+  const key = pluginKey(cfg);
+  const settings = readSettings(cfg, target, ref);
+  const enabled = Boolean(settings && settings.enabledPlugins && typeof settings.enabledPlugins === 'object'
+    && !Array.isArray(settings.enabledPlugins) && settings.enabledPlugins[key] === true);
+  let file;
+  if (enabled) file = { path: SETTINGS, status: 'same', content: null };
+  else {
+    const s = settings ? JSON.parse(JSON.stringify(settings)) : {};
+    if (!s.enabledPlugins || typeof s.enabledPlugins !== 'object' || Array.isArray(s.enabledPlugins)) s.enabledPlugins = {};
+    s.enabledPlugins[key] = true;
+    file = { path: SETTINGS, status: settings ? 'update' : 'add', content: JSON.stringify(s, null, 2) + '\n' };
+  }
+  return { ref, mode: 'plugin', pluginKey: key, files: [file], registrations: [] };
+}
+
+// The copy route: the hooks, the worker contract and the snippet's
+// registrations, committed in the target.
+function planCopy(cfg, target) {
   const ref = launch.baseRef(target);
   const files = [];
   for (const [dest, src] of COPIES) {
@@ -119,18 +192,12 @@ function plan(cfg, target) {
   }
   const snippet = readSnippet(cfg);
   const regs = registrations(snippet.json);
-  const have = readAt(cfg, target.localPath, ref, SETTINGS);
-  if (!have.ok) throw new Error(have.error);
-  let settings = null;
-  if (have.text !== null) {
-    try { settings = JSON.parse(have.text); } catch (e) { throw new Error(`${SETTINGS} on ${ref} in ${target.localPath} is not valid JSON (${e.message}); fix it by hand before installing`); }
-    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error(`${SETTINGS} on ${ref} in ${target.localPath} is not a JSON object; fix it by hand before installing`);
-  }
+  const settings = readSettings(cfg, target, ref);
   const missing = regs.filter(r => !hasRegistration(settings, r));
   if (settings === null) files.push({ path: SETTINGS, status: 'add', content: snippet.text });
   else if (missing.length) files.push({ path: SETTINGS, status: 'update', content: JSON.stringify(mergeSettings(settings, missing), null, 2) + '\n' });
   else files.push({ path: SETTINGS, status: 'same', content: null });
-  return { ref, files, registrations: regs.map(r => ({ event: r.event, command: r.hook.command, present: !missing.includes(r) })) };
+  return { ref, mode: 'copy', pluginKey: null, files, registrations: regs.map(r => ({ event: r.event, command: r.hook.command, present: !missing.includes(r) })) };
 }
 
 function installBranch(version) { return `chore/install-agentic-work-packages-${version}`; }
@@ -143,9 +210,9 @@ function commitAs(identity) {
   };
 }
 
-// apply(cfg, target, log) -> { ok, branch, worktree, plan, prCommand } | { ok, branch:null, plan } when
+// apply(cfg, target, log, { copy }) -> { ok, branch, worktree, plan, prCommand } | { ok, branch:null, plan } when
 // every file is same | { ok:false, stage, error }
-function apply(cfg, target, log = () => {}) {
+function apply(cfg, target, log = () => {}, { copy = false } = {}) {
   const git = cfg.bins.git;
   const g = (args, cwd) => run(git, ['-C', cwd || target.localPath, ...args], { timeoutMs: 120000 });
   const why = r => r.error || r.stderr.trim() || `exit ${r.status}`;
@@ -159,7 +226,7 @@ function apply(cfg, target, log = () => {}) {
   const e = launch.baseRefExists(cfg, target);
   if (!e.ok || !e.exists) return { ok: false, stage: 'base-ref', error: `${target.repo}: ${launch.baseRef(target)} ${e.ok ? 'does not exist' : `cannot be read: ${e.error}`} in ${target.localPath}` };
 
-  const p = plan(cfg, target);
+  const p = plan(cfg, target, { copy });
   const todo = p.files.filter(x => x.status !== 'same');
   if (!todo.length) return { ok: true, branch: null, plan: p };
 
@@ -205,16 +272,27 @@ function apply(cfg, target, log = () => {}) {
   const gitea = target.forge && target.forge.type === 'gitea'
     ? `FLEET_FORGES='${JSON.stringify({ [target.repo]: { type: 'gitea', url: target.forge.url, bases: target.forge.bases || [] } })}' ${require('./forge/config').SHIM_DIR}/`
     : '';
-  const prCommand = `${gitea}gh pr create --repo ${target.repo} --base ${base} --head ${branch} --title "chore: install agentic-work-packages ${version} worker files" --body "Installs the worker hooks, the worker contract and the hook registrations of agentic-work-packages ${version}, written by fleet install."`;
+  const prCommand = `${gitea}gh pr create --repo ${target.repo} --base ${base} --head ${branch} --title "chore: install agentic-work-packages ${version} worker files" --body "${p.mode === 'copy'
+    ? `Installs the worker hooks, the worker contract and the hook registrations of agentic-work-packages ${version}, written by fleet install --copy.`
+    : `Enables ${p.pluginKey} in ${SETTINGS}, written by fleet install.`}"`;
   return { ok: true, branch, worktree, plan: p, prCommand };
 }
 
-// doctor(cfg, target, check): one check per installed file, then one per
-// snippet registration, against the base ref of the clone.
+// doctor(cfg, target, check): with isolateWorkers false, one check that says
+// the worker files are not checked: a worker that is not isolated gets every
+// hook from the plugin in user settings. With isolateWorkers true, one check
+// when .claude/settings.json on the base ref enables agentic-work-packages
+// from any marketplace, as launch.js checkIsolation accepts it; else one
+// check per copied file, then one per snippet registration.
 function doctor(cfg, target, check) {
-  const fix = `run fleet install --target ${target.repo}`;
+  if (!cfg.isolateWorkers) { check(true, `worker files in ${target.repo}`, 'not checked, isolateWorkers is false'); return; }
+  const fix = `run fleet install --target ${target.repo} to enable the plugin, or fleet install --target ${target.repo} --copy to commit copies`;
+  const ref = launch.baseRef(target);
+  let key;
+  try { key = enabledPluginKey(readSettings(cfg, target, ref)); } catch (e) { check(false, `worker files in ${target.repo}`, `${e.message}; ${fix}`); return; }
+  if (key) { check(true, `worker plugin in ${target.repo}`, `${SETTINGS} on ${ref} enables ${key}; no copies needed`); return; }
   let p;
-  try { p = plan(cfg, target); } catch (e) { check(false, `worker files in ${target.repo}`, `${e.message}; ${fix}`); return; }
+  try { p = planCopy(cfg, target); } catch (e) { check(false, `worker files in ${target.repo}`, `${e.message}; ${fix}`); return; }
   for (const x of p.files) {
     if (x.path === SETTINGS) {
       check(x.status !== 'add', `worker file ${x.path} in ${target.repo}`, x.status === 'add' ? `missing on ${p.ref}; ${fix}` : `present on ${p.ref}; its registrations follow`);
@@ -225,12 +303,12 @@ function doctor(cfg, target, check) {
       continue;
     }
     check(x.status === 'same', `worker file ${x.path} in ${target.repo}`, x.status === 'same' ? `same as the plugin's on ${p.ref}`
-      : `${x.status === 'add' ? 'missing' : 'differs from the plugin\'s'} on ${p.ref}; ${fix}`);
+      : `${x.status === 'add' ? 'missing' : 'differs from the plugin\'s'} on ${p.ref}, and ${SETTINGS} enables no ${launch.HOOKS_PLUGIN}; ${fix}`);
   }
   for (const r of p.registrations) {
     check(r.present, `hook registration ${r.event} in ${target.repo}`, r.present ? r.command
-      : `${SETTINGS} on ${p.ref} does not register ${r.command}; ${fix}`);
+      : `${SETTINGS} on ${p.ref} does not register ${r.command}, and enables no ${launch.HOOKS_PLUGIN}; ${fix}`);
   }
 }
 
-module.exports = { plan, apply, doctor, pluginVersion, installBranch, registrations, hasRegistration, mergeSettings, COPIES, SETTINGS };
+module.exports = { plan, apply, doctor, pluginVersion, pluginMarketplace, pluginKey, installBranch, registrations, hasRegistration, mergeSettings, COPIES, SETTINGS };
