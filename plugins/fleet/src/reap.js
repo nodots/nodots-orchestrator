@@ -14,7 +14,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { isAlive, processStart, signal } = require('./exec');
+const { isAlive, sameProcess, signal } = require('./exec');
 const scope = require('./scope');
 
 const KINDS = new Set(['tracked-task', 'human-decision', 'external', 'foreign-lease', 'not-before']);
@@ -172,7 +172,7 @@ function reap(cfg, state, pulls, now = Date.now(), blockerOnBranch = null) {
     }
     if (!['launching', 'running'].includes(session.status)) continue;
 
-    const leaderAlive = session.pid && isAlive(session.pid) && (!session.procStart || processStart(session.pid) === session.procStart);
+    const leaderAlive = session.pid && isAlive(session.pid) && sameProcess(session.pid, session.procStart);
     // A stop's SIGTERM takes the wrapper first; a worker left in its group
     // until the SIGKILL is still live, and still holds its WIP slot.
     const alive = leaderAlive || (session.stopRequested && groupAlive(session.pid));

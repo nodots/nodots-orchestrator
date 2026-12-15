@@ -69,12 +69,40 @@ function isAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
 
-// Start time as ps reports it (lstart), or null when ps cannot say.
+// Start identity of a process, or null when it cannot be read.
+// /proc/<pid>/stat field 22 (starttime, clock ticks since boot) is fixed for
+// the life of the process; `ps lstart` is btime + starttime, and btime moves
+// on WSL2. Without /proc (macOS) it falls back to ps lstart.
 function processStart(pid) {
   if (!pid) return null;
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    // comm (field 2) may hold spaces or parens: split after the last ')'.
+    // fields[0] is field 3, so fields[19] is field 22.
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    if (/^\d+$/.test(fields[19] || '')) return `jiffies:${fields[19]}`;
+  } catch { /* no /proc entry: fall back */ }
   const r = run('ps', ['-o', 'lstart=', '-p', String(pid)], { timeoutMs: 5000 });
   const s = (r.stdout || '').trim();
   return r.status === 0 && s ? s : null;
+}
+
+// LEGACY_TOLERANCE_MS: how far a recorded `ps lstart` (a record from an
+// earlier release, or from a host without /proc) may sit from the process's
+// current lstart and still name the same process.
+const LEGACY_TOLERANCE_MS = 10 * 60 * 1000;
+
+// Is pid the process recorded as `recorded`? No record: nothing to compare.
+function sameProcess(pid, recorded) {
+  if (!recorded) return true;
+  const now = processStart(pid);
+  if (!now) return false;
+  if (now === recorded) return true;
+  if (String(recorded).startsWith('jiffies:')) return false;
+  const r = run('ps', ['-o', 'lstart=', '-p', String(pid)], { timeoutMs: 5000 });
+  const cur = Date.parse((r.stdout || '').trim()); const rec = Date.parse(recorded);
+  return r.status === 0 && Number.isFinite(cur) && Number.isFinite(rec)
+    && Math.abs(cur - rec) <= LEGACY_TOLERANCE_MS;
 }
 
 function signal(pid, sig) {
@@ -82,4 +110,4 @@ function signal(pid, sig) {
   try { process.kill(pid, sig); return true; } catch { return false; }
 }
 
-module.exports = { run, runJson, spawnDetached, isAlive, processStart, signal };
+module.exports = { run, runJson, spawnDetached, isAlive, processStart, sameProcess, signal };
