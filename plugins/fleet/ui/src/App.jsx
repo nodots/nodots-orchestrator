@@ -52,6 +52,38 @@ function SummaryTiles({ packages }) {
 
 const packagesPath = id => `/api/fleets/${encodeURIComponent(id)}/packages`;
 
+// How often the packages are read again while the page is visible.
+export const REFRESH_MS = 30 * 1000;
+
+// readPackages(fleetId, list) -> Promise<packages state>: one fleet's packages,
+// or with list (All fleets) every listed fleet's, each its own answer or error.
+// Never rejects: a failed read is an error state.
+function readPackages(fleetId, list) {
+  if (list) {
+    return Promise.all(list.map(fleet => get(packagesPath(fleet.id)).then(
+      data => ({ fleet, status: 'ok', data }),
+      error => ({ fleet, status: 'error', error }),
+    ))).then(entries => ({ status: 'ok', fleetId, entries }));
+  }
+  return get(packagesPath(fleetId)).then(
+    data => ({ status: 'ok', fleetId, data }),
+    error => ({ status: 'error', fleetId, error }),
+  );
+}
+
+// A timed read's state over the last one: an error keeps the last data read
+// for the same fleet; in All fleets, per fleet.
+function keepLast(prev, next) {
+  if (prev.fleetId !== next.fleetId || prev.status !== 'ok') return next;
+  if (next.status === 'error') return prev;
+  if (!next.entries) return next;
+  const before = new Map((prev.entries || []).map(e => [e.fleet.id, e]));
+  return {
+    ...next,
+    entries: next.entries.map(e => (e.status === 'error' && before.get(e.fleet.id)?.status === 'ok' ? before.get(e.fleet.id) : e)),
+  };
+}
+
 export default function App() {
   const [loaded, setFleets] = useState({ status: 'loading' });
   const [showClosed, setShowClosed] = useState(false);
@@ -107,19 +139,35 @@ export default function App() {
   useEffect(() => {
     if (fleetId === null || (all && fleets.status !== 'ok')) return undefined;
     let live = true;
-    if (all) {
-      Promise.all(fleets.list.map(fleet => get(packagesPath(fleet.id)).then(
-        data => ({ fleet, status: 'ok', data }),
-        error => ({ fleet, status: 'error', error }),
-      ))).then(entries => { if (live) setPackages({ status: 'ok', fleetId, entries }); });
-    } else {
-      get(packagesPath(fleetId)).then(
-        data => { if (live) setPackages({ status: 'ok', fleetId, data }); },
-        e => { if (live) setPackages({ status: 'error', fleetId, error: e }); },
-      );
-    }
+    readPackages(fleetId, all ? fleets.list : null).then(next => { if (live) setPackages(next); });
     return () => { live = false; };
   }, [fleetId, all, fleets, reload]);
+
+  // Every REFRESH_MS while the page is visible, and once when it becomes
+  // visible again, the packages are read again and replaced in place: reload
+  // is not bumped, so the view is not remounted. A read that fails keeps the
+  // last data; a read still in flight skips the tick.
+  useEffect(() => {
+    if (fleetId === null || (all && fleets.status !== 'ok')) return undefined;
+    let live = true;
+    let busy = false;
+    const read = () => {
+      if (busy || document.visibilityState === 'hidden') return;
+      busy = true;
+      readPackages(fleetId, all ? fleets.list : null).then(next => {
+        busy = false;
+        if (live) setPackages(prev => keepLast(prev, next));
+      });
+    };
+    const timer = setInterval(read, REFRESH_MS);
+    const onVisible = () => { if (document.visibilityState === 'visible') read(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [fleetId, all, fleets]);
 
   const fleet = fleets.status === 'ok' ? fleets.list.find(f => f.id === fleetId) : null;
   // Packages read for another fleet than the picked one are not this fleet's:

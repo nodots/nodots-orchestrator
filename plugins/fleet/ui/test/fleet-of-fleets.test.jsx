@@ -128,7 +128,8 @@ test('All fleets: the tiles count every fleet\'s packages', async () => {
   const q54 = within(queued).getByRole('article', { name: 'Q54' });
   expect(q54.textContent).toContain(`fleet ${peer.id}`);
   expect(q54.textContent).toContain('attempt on the peer\'s machine');
-  expect(within(queued).getByRole('article', { name: 'Q51' }).textContent).toContain(`fleet ${peer.id}`);
+  // Q51 is closed and merged: Merged, whatever its label says.
+  expect(within(screen.getByRole('region', { name: 'Merged' })).getByRole('article', { name: 'Q51' }).textContent).toContain(`fleet ${peer.id}`);
   // A peer answers only its packages: nothing here asks it for local state.
   expect(fetchMock.mock.calls.map(c => c[0]).filter(p => p.startsWith(`/api/fleets/${peer.id}/`) && !p.endsWith('/packages'))).toEqual([]);
 });

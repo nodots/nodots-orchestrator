@@ -30,8 +30,10 @@ const fixturePackages = issues
   .map(i => {
     const cell = i.labels.find(l => l.startsWith('cell:'));
     const worker = i.labels.find(l => l.startsWith('worker:'));
-    return { id: i.title.split(' ')[0], issue: i.number, cell, column: COLUMN[cell], worker: worker ? worker.slice('worker:'.length) : null };
+    return { id: i.title.split(' ')[0], issue: i.number, state: i.state, cell, column: COLUMN[cell], worker: worker ? worker.slice('worker:'.length) : null };
   });
+// The Board shows no closed issue unless it merged (P1.11 is closed and queued).
+const boardPackages = fixturePackages.filter(p => p.state !== 'CLOSED' || p.cell === 'cell:merged');
 
 const VIEWS = ['Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config'];
 
@@ -108,7 +110,7 @@ test('the Board shows each fixture package in the column of its cell label, with
   const errors = watchErrors(page);
   await page.goto(url);
 
-  for (const p of fixturePackages) {
+  for (const p of boardPackages) {
     const card = page.getByRole('region', { name: p.column }).getByRole('article', { name: p.id, exact: true });
     await expect(card, `${p.id} in ${p.column}`).toBeVisible();
     await expect(card).toContainText(`#${p.issue}`);
@@ -117,6 +119,7 @@ test('the Board shows each fixture package in the column of its cell label, with
   }
   // Q9.1 is a package of another epic in the same host repo.
   await expect(page.getByRole('article', { name: 'Q9.1' })).toHaveCount(0);
+  await expect(page.getByRole('article', { name: 'P1.11', exact: true })).toHaveCount(0);
 
   // PR and stamp, from the fixture's PRs and comments.
   const merged = page.getByRole('region', { name: 'Merged' }).getByRole('article', { name: 'P1.1', exact: true });
@@ -136,7 +139,7 @@ test('the Board shows each fixture package in the column of its cell label, with
   await expect(reports).toContainText('waits on P1.2');
 
   // Summary tiles, from the same packages.
-  await expect(page.getByRole('group', { name: 'Packages' }).getByTestId('tile-value')).toHaveText(String(fixturePackages.length));
+  await expect(page.getByRole('group', { name: 'Packages' }).getByTestId('tile-value')).toHaveText(String(boardPackages.length));
   await expect(page.getByRole('group', { name: 'Launchable' }).getByTestId('tile-value')).toHaveText('1');
   expect(errors).toEqual([]);
 });

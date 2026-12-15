@@ -106,6 +106,9 @@ function rowsOf(data, { stampMod, ownedIds, sessions }) {
       // Merged: the sync's cell:merged label, or the package PR merged.
       merged: status === 'cell:merged' || Boolean(pr && String(pr.state).toUpperCase() === 'MERGED'),
       session: Boolean(sessions[i.number]),
+      // A work package: a cell: label, or a SCOPE.json block (even a broken
+      // one). An issue with neither (a gate, a decision, a bug) is not one.
+      package: status !== null || !(d.problems.length === 1 && d.problems[0] === scope.NO_BLOCK),
     };
   });
 
@@ -315,4 +318,4 @@ function parseLimit(query) {
 // The one model the routes share, so its cache is shared across them.
 const model = createModel();
 
-module.exports = { model, createModel, makeCached, readLocal, fleetIds, prForBranch, parseLimit, httpError, TTL_MS };
+module.exports = { model, createModel, makeCached, readLocal, rowsOf, fleetIds, prForBranch, parseLimit, httpError, TTL_MS };
