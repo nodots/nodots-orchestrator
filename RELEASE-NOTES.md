@@ -1,5 +1,29 @@
 # Release notes
 
+## fleet 0.10.1 (2026-12-15)
+
+Fixes to the fleet UI Board and to worker liveness on WSL2. agentic-work-packages is unchanged at 1.9.0. Platform support is unchanged: `fleet` runs on macOS and Linux only.
+
+### What is in this release
+
+- **The Board hides closed issues** (#386). A closed issue is not shown unless it merged; a closed merged package counts in Merged, whatever its `cell:` label. The summary tiles count the same rows.
+- **No column means a package with a missing or unknown `cell:` label** (#386). An open issue with no `cell:` label and no SCOPE.json block (a gate, a decision, a bug) is listed under Not a package, collapsed by default. The packages API marks each row with `package`.
+- **The Board refreshes every 30 seconds** (#387) while the page is visible, and once when it becomes visible again. A refresh does not remount the view, and a failed refresh keeps the last data shown.
+- **Worker liveness is judged by `/proc/<pid>/stat` starttime** (#389), not `ps` lstart. On WSL2, lstart moves as the VM clock is corrected, so reap relaunched a live worker beside the running one and `fleet stop` called it not running. Where `/proc` is absent, and for a session recorded by an earlier release, lstart is accepted within 10 minutes.
+
+### Upgrade notes
+
+- **None.** A session recorded by 0.10.0 is matched by its lstart, within 10 minutes.
+
+### Known issues
+
+- **`fleet install` does not write `extraKnownMarketplaces`.** A machine without the plugin installed is untested.
+- **Fleet does not re-dispatch a PR whose CI is red after a passing review**, and a closed PR or session blocks a relaunch (#265).
+- **A worker's allow rules refuse some command forms**, and a denial parks the package (#330).
+- **`plugins/fleet/tests/stop.test.sh` fails on macOS**: `setsid` is absent, so `bash scripts/test.sh` ends `FAILED` there.
+- **Windows hosts** for `fleet` (#148).
+- **`fleet ui` peers on Gitea**: a peer is read from GitHub.
+
 ## fleet 0.10.0 (2026-12-11)
 
 Targets enable the plugin in place of committed worker-file copies. agentic-work-packages is unchanged at 1.9.0. Platform support is unchanged: `fleet` runs on macOS and Linux only.
