@@ -9,10 +9,12 @@ import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { get, send } from '../api.js';
-import { COLUMNS, columnOf, isBlocked } from '../columns.js';
+import { COLUMNS, columnOf, isBlocked, placeOf } from '../columns.js';
 
 // The Board: one column per cell: label group (columns.js), one card per
-// package. Packages come from the shell (GET /api/fleets/:id/packages); tier
+// package. A closed issue is not shown, unless it merged (Merged). A package
+// with a missing or unknown cell: label is in No column; an open issue that is
+// not a package is under Not a package, collapsed. Packages come from the shell (GET /api/fleets/:id/packages); tier
 // and attempt come from the newest dispatch in GET /api/fleets/:id/sessions.
 
 // What a package waits on, from the read model's own fields.
@@ -174,13 +176,17 @@ export default function Board({ fleet, packages, all }) {
   const loaded = all ? all.filter(e => e.status === 'ok') : [{ fleet, data: packages }];
   const failed = all ? all.filter(e => e.status === 'error') : [];
   const dispatch = useDispatches(loaded.map(e => e.fleet));
+  const [showOther, setShowOther] = useState(false);
 
   const byColumn = Object.fromEntries(COLUMNS.map(c => [c.key, []]));
   const unplaced = [];
+  const other = [];
   for (const e of loaded) {
     for (const p of e.data.packages) {
-      const col = columnOf(p.status);
-      (col ? byColumn[col] : unplaced).push({ fleet: e.fleet, p });
+      const place = placeOf(p);
+      if (place === null) continue;
+      const list = place === 'unplaced' ? unplaced : place === 'other' ? other : byColumn[place];
+      list.push({ fleet: e.fleet, p });
     }
   }
   const errors = loaded.filter(e => dispatch[e.fleet.id] && dispatch[e.fleet.id].status === 'error');
@@ -212,6 +218,18 @@ export default function Board({ fleet, packages, all }) {
       {unplaced.length > 0 && (
         <Box sx={{ mt: 3 }}>
           <Column label="No column" items={unplaced} dispatch={dispatch} showFleet={showFleet} showLabel={() => true} />
+        </Box>
+      )}
+      {other.length > 0 && (
+        <Box sx={{ mt: 3 }}>
+          <Button size="small" aria-expanded={showOther} onClick={() => setShowOther(v => !v)}>
+            {`${showOther ? 'Hide' : 'Show'} Not a package (${other.length})`}
+          </Button>
+          {showOther && (
+            <Box sx={{ mt: 1 }}>
+              <Column label="Not a package" items={other} dispatch={dispatch} showFleet={showFleet} showLabel={() => false} />
+            </Box>
+          )}
         </Box>
       )}
     </Box>

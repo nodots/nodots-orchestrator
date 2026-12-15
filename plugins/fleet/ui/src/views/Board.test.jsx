@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import Board from './Board.jsx';
 
 const TOKEN = 'b'.repeat(64);
@@ -97,6 +97,34 @@ test('a package with no column label is listed, never dropped', () => {
   const other = column('No column');
   expect(within(other).getByRole('article', { name: 'Z1' }).textContent).toContain('no cell: label');
   expect(within(other).getByRole('article', { name: 'Z2' }).textContent).toContain('cell:sideways');
+});
+
+test('a closed issue that did not merge is not listed; a closed merged package counts in Merged', () => {
+  const data = { ...packages, packages: [
+    pkg({ id: 'C1', issue: 50, state: 'CLOSED', status: 'cell:queued' }),
+    pkg({ id: 'C2', issue: 51, state: 'CLOSED', status: null, package: false }),
+    pkg({ id: 'C3', issue: 52, state: 'CLOSED', status: 'cell:awaiting-review', merged: true }),
+  ] };
+  render(<Board fleet={{ id: 'fleet' }} packages={data} />);
+  expect(screen.queryByRole('article', { name: 'C1' })).toBeNull();
+  expect(screen.queryByRole('article', { name: 'C2' })).toBeNull();
+  expect(card('Merged', 'C3')).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'No column' })).toBeNull();
+});
+
+test('an open issue that is not a package is under Not a package, collapsed, never dropped', () => {
+  const data = { ...packages, packages: [
+    pkg({ id: 'N1', issue: 60, status: null, package: false }),
+    pkg({ id: 'Z1', issue: 40, status: null, package: true }),
+  ] };
+  render(<Board fleet={{ id: 'fleet' }} packages={data} />);
+  expect(within(column('No column')).queryAllByRole('article').map(a => a.getAttribute('aria-label'))).toEqual(['Z1']);
+  const toggle = screen.getByRole('button', { name: 'Show Not a package (1)' });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('region', { name: 'Not a package' })).toBeNull();
+  fireEvent.click(toggle);
+  expect(card('Not a package', 'N1')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Hide Not a package (1)' }).getAttribute('aria-expanded')).toBe('true');
 });
 
 test('a card shows id, issue, title, worker, PR and stamp', () => {
