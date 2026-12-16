@@ -177,6 +177,24 @@ test('at 1920x1080 with the nav expanded, no card is taller than 200 px, not cou
   }));
   expect(heights.some(h => h.height > 0)).toBe(true);
   for (const h of heights) expect(h.height, `${h.id} is ${h.height} px tall`).toBeLessThanOrEqual(200);
+
+  // The PR and the stamp share one line; the PR gives way first, so no stamp,
+  // and so no current or stale, is cut off.
+  const stamps = await cards.evaluateAll(articles => articles.map(a => {
+    const lines = [...a.querySelectorAll('[data-line="pr"]')];
+    if (lines.length !== 1) return { id: a.getAttribute('aria-label'), lines: lines.length };
+    // The stamp's text element ends inside the line and inside its own box.
+    const box = lines[0].lastElementChild;
+    const text = box.firstElementChild || box;
+    const right = text.getBoundingClientRect().right;
+    const clipped = right > lines[0].getBoundingClientRect().right + 0.5 || right > box.getBoundingClientRect().right + 0.5;
+    return { id: a.getAttribute('aria-label'), lines: 1, clipped, height: lines[0].getBoundingClientRect().height };
+  }));
+  for (const s of stamps) {
+    expect(s.lines, `${s.id} has one PR line`).toBe(1);
+    expect(s.clipped, `${s.id} stamp is clipped`).toBe(false);
+    expect(s.height, `${s.id} PR line is one line`).toBeLessThan(30);
+  }
   expect(errors).toEqual([]);
 });
 

@@ -186,6 +186,7 @@ test('a card is compact: id, issue and chips on line 1; worker, attempt and tier
   expect(await within(el).findByText('worker b · attempt 2 · tier strongest')).toBeTruthy();
   expect(line(el, 'run').textContent).toBe('worker b · attempt 2 · tier strongest');
   expect(line(el, 'pr').textContent).toBe('acme/web#201 · stamp web-ci-9 @ 0000000 (stale)');
+  expect(line(el, 'pr').getAttribute('title')).toBe('acme/web#201 · stamp web-ci-9 @ 0000000 (stale)');
   expect(within(line(el, 'pr')).getByRole('link', { name: 'acme/web#201' })).toBeTruthy();
 
   const blocked = card('Active', 'P1.8');
