@@ -10,6 +10,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { get, send } from '../api.js';
 import { COLUMNS, columnOf, faultOf, isBlocked, placeOf } from '../columns.js';
+import { useUrlParams } from '../urlState.js';
 
 // The Board: one column per cell: label group (columns.js), one card per
 // package. A closed issue is not shown, unless it merged (Merged). A package
@@ -235,7 +236,11 @@ export default function Board({ fleet, packages, all }) {
   const loaded = all ? all.filter(e => e.status === 'ok') : [{ fleet, data: packages }];
   const failed = all ? all.filter(e => e.status === 'error') : [];
   const dispatch = useDispatches(loaded.map(e => e.fleet));
-  const [showOther, setShowOther] = useState(false);
+  // Not a package shown is other=1 in the URL fragment (urlState.js), written
+  // in place, so a reload keeps it.
+  const [params, setParams] = useUrlParams();
+  const showOther = params.other === '1';
+  const toggleOther = () => setParams({ other: showOther ? null : '1' });
 
   const byColumn = Object.fromEntries(COLUMNS.map(c => [c.key, []]));
   const other = [];
@@ -276,7 +281,7 @@ export default function Board({ fleet, packages, all }) {
       </Stack>
       {other.length > 0 && (
         <Box sx={{ mt: 3 }}>
-          <Button size="small" aria-expanded={showOther} onClick={() => setShowOther(v => !v)}>
+          <Button size="small" aria-expanded={showOther} onClick={toggleOther}>
             {`${showOther ? 'Hide' : 'Show'} Not a package (${other.length})`}
           </Button>
           {showOther && (

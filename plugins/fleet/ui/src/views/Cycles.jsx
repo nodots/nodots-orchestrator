@@ -11,6 +11,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useTheme } from '@mui/material/styles';
 import { get } from '../api.js';
+import { useUrlParams } from '../urlState.js';
 import FleetGroup, { PeerNote } from '../components/FleetGroup.jsx';
 import Loading from '../components/Loading.jsx';
 
@@ -270,7 +271,7 @@ function PeerCycles({ packages }) {
 // One fleet's cycles, or with all (the shell's "All fleets" entries) every
 // fleet's, grouped by fleet.
 export default function Cycles({ fleet, packages, all }) {
-  const one = (f, data) => (f.peer ? <PeerCycles packages={data} /> : <FleetCycles fleet={f} />);
+  const one = (f, data) => (f.peer ? <PeerCycles packages={data} /> : <FleetCycles fleet={f} inUrl={!all} />);
   return (
     <Box>
       <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Cycles</Typography>
@@ -282,10 +283,19 @@ export default function Cycles({ fleet, packages, all }) {
 }
 Cycles.allFleets = true;
 
-function FleetCycles({ fleet }) {
+// inUrl: the outcome filter and the selected record live in the URL fragment
+// (urlState.js) as outcome and cycle, written in place, so a reload keeps
+// them. All fleets shows one of these per fleet: there they are each group's
+// own, and the URL's are neither read nor written.
+function FleetCycles({ fleet, inUrl }) {
   const [state, setState] = useState({ status: 'loading' });
-  const [outcome, setOutcome] = useState('all');
-  const [selected, setSelected] = useState(null);
+  const [params, setParams] = useUrlParams();
+  const [ownOutcome, setOwnOutcome] = useState('all');
+  const [ownSelected, setOwnSelected] = useState(null);
+  const wanted = inUrl ? params.outcome || 'all' : ownOutcome;
+  const selected = inUrl ? params.cycle || null : ownSelected;
+  const setOutcome = v => (inUrl ? setParams({ outcome: v === 'all' ? null : v }) : setOwnOutcome(v));
+  const setSelected = id => (inUrl ? setParams({ cycle: id }) : setOwnSelected(id));
 
   useEffect(() => {
     let live = true;
@@ -304,6 +314,8 @@ function FleetCycles({ fleet }) {
   else {
     const all = state.cycles;
     const outcomes = [...new Set(all.map(r => r.outcome))].sort();
+    // An outcome no record has is all; a cycle not shown is the newest shown.
+    const outcome = outcomes.includes(wanted) ? wanted : 'all';
     const shown = outcome === 'all' ? all : all.filter(r => r.outcome === outcome);
     const current = shown.find(r => r.cycleId === selected) || shown[0] || null;
     body = (
