@@ -25,6 +25,10 @@ import Loading from './components/Loading.jsx';
 
 const NAV_WIDTH = 200;
 
+// The one style of the header's buttons: outlined in the app bar's text color,
+// readable on the bar in both modes. theme.js keeps a disabled one readable.
+const HEADER_BUTTON = { variant: 'outlined', color: 'inherit' };
+
 // The tiles over every view, from GET /api/fleets/:id/packages.
 function SummaryTiles({ packages }) {
   const n = countPackages(packages.packages);
@@ -238,7 +242,7 @@ export default function App() {
               fleetId={fleet ? fleet.id : null}
               disabled={!fleet}
               onDone={() => setReload(n => n + 1)}
-              buttonProps={{ variant: 'contained', color: 'inherit' }}
+              buttonProps={HEADER_BUTTON}
             />
           ))}
           {closedCount > 0 && (
@@ -251,7 +255,7 @@ export default function App() {
             <CloseFleetButton
               fleet={fleet}
               onDone={() => { setFleetsReload(n => n + 1); setReload(n => n + 1); }}
-              buttonProps={{ variant: 'outlined', color: 'inherit' }}
+              buttonProps={HEADER_BUTTON}
             />
           )}
           <FormControlLabel
