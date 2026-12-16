@@ -73,6 +73,23 @@ Three specific habits:
   fallback turns a detectable failure into a plausible wrong answer.
 - **"Should now work" is not a status.** Report what you ran and what it
   printed.
+- **Wait on the command, never on a clock.** Do not `sleep <seconds>` and then
+  read a run's output: the sleep ends before the run, and you read a partial
+  result, or after it, and the session idles. Run a check in the foreground
+  when it fits the tool's timeout. When it does not, start it in the
+  background with its exit code written last, and wait on that line:
+
+  ```
+  bash scripts/test.sh > run.log 2>&1; echo "exit=$?" >> run.log   # background
+  until grep -q '^exit=' run.log; do sleep 5; done                 # repeat until it returns
+  ```
+
+  Read the result only after the `exit=` line is there.
+- **Run the full checks once, at completion.** While you work, run the test
+  files your change touches (one `vitest run <file>`, one Playwright spec, one
+  test script). The full `checks[]` commands are §6 step 2: run them when the
+  targeted tests pass, and again only after a change made because they failed.
+  Never run two of them at once.
 
 ## 5. Stopping conditions
 
