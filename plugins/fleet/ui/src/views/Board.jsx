@@ -81,22 +81,31 @@ function attemptText(dispatchState, id) {
   return `attempt ${last.n} · tier ${last.tier}`;
 }
 
-// PullRequest and Stamp are spans: they share one card line.
+const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' };
+
+function prText(pr) {
+  return pr ? `${pr.repo}#${pr.number}${pr.isDraft ? ' (draft)' : ''}` : 'no PR';
+}
+
+function stampText(stamp) {
+  return stamp ? `stamp ${stamp.suite} @ ${String(stamp.sha).slice(0, 7)} (${stamp.current ? 'current' : 'stale'})` : 'no stamp';
+}
+
+// PullRequest and Stamp are spans: they share one card line. When the line is
+// too narrow the PR is ellipsized first, so the stamp's state stays readable.
 function PullRequest({ pr }) {
   if (!pr) return <Typography variant="body2" component="span" color="text.secondary">no PR</Typography>;
-  const text = `${pr.repo}#${pr.number}${pr.isDraft ? ' (draft)' : ''}`;
   // A tracker URL is untrusted: only http(s) becomes a link.
   if (typeof pr.url === 'string' && /^https?:\/\//i.test(pr.url)) {
-    return <Link variant="body2" href={pr.url} target="_blank" rel="noreferrer">{text}</Link>;
+    return <Link variant="body2" href={pr.url} target="_blank" rel="noreferrer">{prText(pr)}</Link>;
   }
-  return <Typography variant="body2" component="span">{text}</Typography>;
+  return <Typography variant="body2" component="span">{prText(pr)}</Typography>;
 }
 
 function Stamp({ stamp }) {
-  if (!stamp) return <Typography variant="body2" component="span" color="text.secondary">no stamp</Typography>;
   return (
-    <Typography variant="body2" component="span" color={stamp.current ? 'success.main' : 'warning.main'}>
-      {`stamp ${stamp.suite} @ ${String(stamp.sha).slice(0, 7)} (${stamp.current ? 'current' : 'stale'})`}
+    <Typography variant="body2" component="span" color={!stamp ? 'text.secondary' : stamp.current ? 'success.main' : 'warning.main'}>
+      {stampText(stamp)}
     </Typography>
   );
 }
@@ -108,7 +117,7 @@ function WaitsOn({ waits }) {
   return (
     <Box>
       <Box data-line="waits" sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5 }}>
-        <Typography variant="body2" color="text.secondary" noWrap sx={{ flex: 1, minWidth: 0 }}>
+        <Typography variant="body2" color="text.secondary" noWrap sx={{ flex: 1, minWidth: 0 }} title={`waits on ${waits.join(', ')}`}>
           {`waits on ${waits.join(', ')}`}
         </Typography>
         <Button
@@ -138,6 +147,7 @@ function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet 
   const waits = waitsOn(p);
   const fault = showFault ? faultOf(p) : null;
   const run = `${p.worker ? `worker ${p.worker}` : 'no worker'} · ${attemptText(dispatchState, p.id)}`;
+  const prLine = `${prText(p.pr)} · ${stampText(p.stamp)}`;
   return (
     <Card component="article" aria-label={p.id} variant="outlined">
       <CardContent sx={{ p: 1, '&:last-child': { pb: 1 } }}>
@@ -153,15 +163,15 @@ function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet 
           data-line="title"
           variant="body2"
           title={p.title}
-          sx={{ fontWeight: 500, my: 0.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
+          sx={{ fontWeight: 500, my: 0.25, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
         >
           {p.title}
         </Typography>
         <Typography data-line="run" variant="body2" noWrap title={run}>{run}</Typography>
-        <Typography data-line="pr" variant="body2" component="div" noWrap>
-          <PullRequest pr={p.pr} />
-          {' · '}
-          <Stamp stamp={p.stamp} />
+        <Typography data-line="pr" variant="body2" component="div" title={prLine} sx={{ display: 'flex', whiteSpace: 'pre' }}>
+          <Box component="span" sx={{ ...ELLIPSIS, flexShrink: 1000 }}><PullRequest pr={p.pr} /></Box>
+          <Box component="span" sx={{ flexShrink: 0 }}>{' · '}</Box>
+          <Box component="span" sx={ELLIPSIS}><Stamp stamp={p.stamp} /></Box>
         </Typography>
         {waits.length > 0 && <WaitsOn waits={waits} />}
         <DispatchButton fleet={fleet} p={p} />
