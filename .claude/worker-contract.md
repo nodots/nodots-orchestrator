@@ -161,7 +161,10 @@ is not ready to file.
    published its standards, and the coordinator installs them
    (`references/standards.md`).
 3. Open the PR: title starting `[READY]:` and carrying the package ID, body
-   linking the package issue.
+   linking the package issue. Before the push that opens it, write
+   `HANDOFF.md` (step 5) and commit it with the change. A push after the PR is
+   open starts CI again and voids the stamp, so the handoff is not a commit of
+   its own after the PR.
 4. **Stamp the evidence** in one PR comment, first line machine-readable:
 
    ```
@@ -183,14 +186,14 @@ is not ready to file.
    A push after the stamp voids it — re-run and re-stamp. `[READY]` means a
    current stamp exists for the present head sha. Someone else's "tests pass"
    is a pointer to re-query, never a clearance.
-5. **Write `HANDOFF.md`** before you finish, in this branch's cell directory
-   (`.agentic/cells/<branch>/HANDOFF.md`, next to `SCOPE.json`), never at the repo
-   root: a root file collides with every other package's handoff when their PRs
-   merge. Put `BLOCKER.md` in the same directory. Say what is done, what is next,
-   what a cold session needs in order to resume. A `Stop` hook blocks the turn from
-   ending on a dirty branch with neither `HANDOFF.md` nor `BLOCKER.md` written.
-   Committing the changes is not the alternative; the written state is the
-   point.
+5. **Write `HANDOFF.md`** before you open the PR (step 3), in this branch's
+   cell directory (`.agentic/cells/<branch>/HANDOFF.md`, next to `SCOPE.json`),
+   never at the repo root: a root file collides with every other package's
+   handoff when their PRs merge. Put `BLOCKER.md` in the same directory. Say
+   what is done, what is next, what a cold session needs in order to resume.
+   A `Stop` hook blocks the turn from ending on a dirty branch with neither
+   `HANDOFF.md` nor `BLOCKER.md` written. Committing the changes is not the
+   alternative; the written state is the point.
 
    `HANDOFF.md` carries a required `Plan check` section. The hook blocks a
    `HANDOFF.md` that lacks it; `BLOCKER.md` is exempt.
