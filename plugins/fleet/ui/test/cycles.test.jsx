@@ -120,6 +120,17 @@ test('the chart has one point per cycle record in each of four series, each on i
   for (const f of within(chart).getAllByRole('figure')) expect(within(f).getAllByTestId('point')).toHaveLength(cycles.length);
 });
 
+test('every chart SVG is drawn at the full width of its figure and keeps its viewBox', async () => {
+  await view();
+  const chart = screen.getByRole('region', { name: 'Counts per cycle' });
+  const svgs = within(chart).getAllByRole('figure').map(f => f.querySelector('svg'));
+  expect(svgs).toHaveLength(4);
+  for (const svg of svgs) {
+    expect(svg.getAttribute('width')).toBe('100%');
+    expect(svg.getAttribute('viewBox')).toMatch(/^0 0 \d+ \d+$/);
+  }
+});
+
 test('the newest record is selected; its detail shows counts and only its non-empty sections', async () => {
   await view();
   const detail = screen.getByRole('region', { name: 'Cycle 20261128T080000Z-0005' });

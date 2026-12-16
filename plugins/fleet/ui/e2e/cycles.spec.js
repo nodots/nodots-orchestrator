@@ -115,3 +115,56 @@ test('the chart has one point per record; the outcome filter narrows the list; t
   await expect(first.getByRole('region', { name: 'Latched' })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+const SERIES_NAMES = ['Merged', 'Awaiting review', 'Active', 'Queued'];
+
+// The chart figures' boxes, in series order, once the view has its records.
+async function figureBoxes(page) {
+  await openCycles(page);
+  const chart = page.getByRole('region', { name: 'Counts per cycle' });
+  await expect(chart.getByRole('figure')).toHaveCount(SERIES_NAMES.length);
+  const boxes = [];
+  for (const name of SERIES_NAMES) {
+    const figure = chart.getByRole('figure', { name });
+    boxes.push({ figure: await figure.boundingBox(), baseline: await figure.getByTestId('baseline').boundingBox() });
+  }
+  return boxes;
+}
+
+test('at 1920 px the charts fill the content width, two to a row, above the filter, the list and the detail', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const boxes = await figureBoxes(page);
+  const mainWidth = await page.locator('main').evaluate(el => {
+    const cs = el.ownerDocument.defaultView.getComputedStyle(el);
+    return el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  });
+  for (const { figure, baseline } of boxes) {
+    expect(figure.width).toBeGreaterThanOrEqual(0.45 * mainWidth);
+    expect(figure.height).toBeGreaterThanOrEqual(200);
+    expect(baseline.width).toBeGreaterThanOrEqual(0.9 * figure.width);
+  }
+  // Two per row: the first two share a top, the next two share a lower one.
+  expect(boxes[1].figure.y).toBe(boxes[0].figure.y);
+  expect(boxes[3].figure.y).toBe(boxes[2].figure.y);
+  expect(boxes[2].figure.y).toBeGreaterThan(boxes[0].figure.y);
+  // The grid sits above the outcome filter, the list and the detail.
+  const gridBottom = Math.max(...boxes.map(b => b.figure.y + b.figure.height));
+  for (const below of [
+    page.getByLabel('Outcome'),
+    page.getByRole('list', { name: 'Cycle records' }),
+    page.getByRole('region', { name: 'Cycle 20261128T080000Z-0005' }),
+  ]) expect((await below.boundingBox()).y).toBeGreaterThan(gridBottom);
+  expect(errors).toEqual([]);
+});
+
+test('at 1000 px each chart has its own row', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 1000, height: 1080 });
+  const boxes = await figureBoxes(page);
+  for (const [i, { figure }] of boxes.entries()) {
+    expect(figure.height).toBeGreaterThanOrEqual(200);
+    if (i > 0) expect(figure.y).toBeGreaterThanOrEqual(boxes[i - 1].figure.y + boxes[i - 1].figure.height);
+  }
+  expect(errors).toEqual([]);
+});

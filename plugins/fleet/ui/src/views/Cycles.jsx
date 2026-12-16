@@ -114,9 +114,14 @@ export function countLines(c) {
   return out;
 }
 
-const W = 240;
-const H = 72;
-const PAD = { top: 8, right: 8, bottom: 18, left: 24 };
+// The chart's drawing space. The SVG is drawn at 100% of its figure's width and
+// scales this box to fit, so marks and text keep their proportions; its height
+// follows the box's aspect ratio and is never under MIN_H px.
+const W = 640;
+const H = 200;
+const MIN_H = 200;
+const FONT = 12;
+const PAD = { top: 12, right: 8, bottom: 24, left: 28 };
 
 // One series over every record, oldest left. Its y scale runs from 0 to its
 // own maximum. A record without the count is a hollow marker below the axis,
@@ -143,12 +148,12 @@ function SeriesChart({ label, field, records }) {
   return (
     <Paper component="figure" aria-label={label} variant="outlined" sx={{ m: 0, p: 1 }}>
       <Typography component="figcaption" variant="caption" color="text.secondary">{label}</Typography>
-      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ display: 'block' }}>
+      <svg width="100%" viewBox={`0 0 ${W} ${H}`} style={{ display: 'block', height: 'auto', minHeight: MIN_H }}>
         <line data-testid="baseline" x1={PAD.left} x2={W - PAD.right} y1={baseline} y2={baseline} stroke={palette.divider} strokeWidth="1" />
-        <text x={PAD.left - 4} y={PAD.top + 4} fontSize="10" textAnchor="end" fill={palette.text.secondary} data-testid="y-max">{counted.length ? max : '–'}</text>
-        <text x={PAD.left - 4} y={baseline + 3} fontSize="10" textAnchor="end" fill={palette.text.secondary}>0</text>
-        <text x={PAD.left} y={H - 2} fontSize="10" fill={palette.text.secondary}>{records.length ? String(records[0].at || '').slice(0, 10) : ''}</text>
-        <text x={W - PAD.right} y={H - 2} fontSize="10" textAnchor="end" fill={palette.text.secondary}>{records.length > 1 ? String(records[records.length - 1].at || '').slice(0, 10) : ''}</text>
+        <text x={PAD.left - 4} y={PAD.top + 4} fontSize={FONT} textAnchor="end" fill={palette.text.secondary} data-testid="y-max">{counted.length ? max : '–'}</text>
+        <text x={PAD.left - 4} y={baseline + 4} fontSize={FONT} textAnchor="end" fill={palette.text.secondary}>0</text>
+        <text x={PAD.left} y={H - 2} fontSize={FONT} fill={palette.text.secondary}>{records.length ? String(records[0].at || '').slice(0, 10) : ''}</text>
+        <text x={W - PAD.right} y={H - 2} fontSize={FONT} textAnchor="end" fill={palette.text.secondary}>{records.length > 1 ? String(records[records.length - 1].at || '').slice(0, 10) : ''}</text>
         {segments.filter(s => s.length > 1).map((s, i) => (
           <polyline key={i} points={s.join(' ')} fill="none" stroke={palette.primary.main} strokeWidth="2" strokeLinejoin="round" />
         ))}
@@ -172,9 +177,10 @@ function CountsChart({ records }) {
   return (
     <Box component="section" aria-label="Counts per cycle" sx={{ mb: 3 }}>
       <Typography variant="h6" component="h3" sx={{ mb: 1 }}>Counts per cycle</Typography>
-      <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap', rowGap: 2 }}>
+      {/* The charts fill the content width: one per row, two per row at 1200 px and over. */}
+      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'minmax(0, 1fr)', '@media (min-width: 1200px)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } }}>
         {SERIES.map(s => <SeriesChart key={s.key} label={s.label} field={s.key} records={oldestFirst} />)}
-      </Stack>
+      </Box>
     </Box>
   );
 }
