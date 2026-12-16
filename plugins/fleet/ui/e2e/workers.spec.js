@@ -18,6 +18,12 @@ const fixtureDir = join(uiDir, '..', 'tests', 'fixtures', 'ui');
 const config = JSON.parse(readFileSync(join(fixtureDir, 'fleet', 'fleet.config.json'), 'utf8'));
 const state = JSON.parse(readFileSync(join(fixtureDir, 'fleet', 'state', 'state.json'), 'utf8'));
 const logLines = readFileSync(join(fixtureDir, 'fleet', 'state', 'logs', '12-1.log'), 'utf8').split('\n').filter(Boolean);
+// Worker a's session transcript (B0.10): its events, and the Bash command it ran.
+const transcript = readFileSync(join(fixtureDir, 'claude', 'projects', '-fixture-worktrees-api-p1-2', `${state.sessions[12].sessionId}.jsonl`), 'utf8')
+  .split('\n').filter(Boolean).flatMap(l => { try { return [JSON.parse(l)]; } catch { return []; } });
+const transcriptEvents = transcript.flatMap(e => (Array.isArray(e.message && e.message.content) ? e.message.content : [])
+  .filter(c => (e.type === 'assistant' && (c.type === 'text' || c.type === 'tool_use')) || (e.type === 'user' && c.type === 'tool_result')));
+const bashCommand = transcriptEvents.find(c => c.type === 'tool_use' && c.name === 'Bash').input.command;
 
 async function freePort() {
   return new Promise((resolve, reject) => {
@@ -139,5 +145,22 @@ test('the log tail shows the fixture log\'s last lines, and the worktree its sta
   const pb = page.getByRole('region', { name: 'worker b detail' });
   await expect(pb).toContainText(/no log file at .*logs\/13-2\.log/);
   await expect(pb).toContainText(/no worktree at .*worktrees\/web-p1-3/);
+  expect(errors).toEqual([]);
+});
+
+test('the running worker\'s Activity section shows the fixture transcript\'s Bash command', async ({ page }) => {
+  const errors = watchErrors(page);
+  await openWorkers(page);
+  await page.getByRole('article', { name: 'worker a', exact: true }).getByRole('button', { name: 'Show log and worktree' }).click();
+  const panel = page.getByRole('region', { name: 'worker a detail' });
+  await expect(panel.getByRole('heading', { name: 'Activity', level: 4 })).toBeVisible();
+  const events = panel.getByTestId('activity-event');
+  await expect(events).toHaveCount(transcriptEvents.length);
+  await expect(events.filter({ hasText: 'tool_use' })).toContainText(`Bash: ${bashCommand}`);
+  await expect(events.filter({ hasText: 'tool_result' })).toContainText('tool_result (error)');
+  await expect(panel).toContainText('1 line of the transcript was not JSON');
+  // The fixture session's pid is the e2e server's, so it is alive: its running commands are listed.
+  await expect(panel).toContainText('Running commands');
+  await expect(panel).not.toContainText('the session is not alive');
   expect(errors).toEqual([]);
 });
