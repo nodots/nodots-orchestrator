@@ -1,0 +1,50 @@
+{
+  "feature": "bv0-ui-polish",
+  "project": "nodots-orchestrator",
+  "branch": "test/bv0-ui-polish",
+  "baseBranch": "development",
+  "allowedPaths": [
+    "plugins/fleet/ui/e2e/gate-b0-polish.spec.js"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/ui/src/**",
+    "plugins/fleet/ui/index.html",
+    "plugins/fleet/ui/test/**",
+    "plugins/fleet/src/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/tests/**",
+    "plugins/fleet/ui/package.json",
+    "plugins/fleet/ui/package-lock.json",
+    "plugins/fleet/ui/dist/**",
+    "plugins/fleet/ui/src/api.js",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**"
+  ],
+  "dependsOn": [
+    "feat/b0-1-backlog-column",
+    "feat/b0-2-cycles-charts-layout",
+    "feat/b0-3-compact-cards",
+    "feat/b0-4-blocked-chart",
+    "feat/b0-5-branded-title",
+    "feat/b0-6-header-buttons",
+    "feat/b0-7-sidebar-rail",
+    "feat/b0-8-url-state",
+    "feat/b0-9-url-state-views",
+    "feat/b0-10-worker-activity"
+  ],
+  "estimatedScope": "one E2E spec across the eight changes",
+  "execution": {
+    "model": "strongest",
+    "pattern": "gate-verify",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}
