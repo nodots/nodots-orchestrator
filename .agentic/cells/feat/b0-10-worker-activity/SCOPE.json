@@ -1,0 +1,49 @@
+{
+  "feature": "b0-10-worker-activity",
+  "project": "nodots-orchestrator",
+  "branch": "feat/b0-10-worker-activity",
+  "baseBranch": "development",
+  "allowedPaths": [
+    "plugins/fleet/src/ui/routes/worker-detail.js",
+    "plugins/fleet/tests/ui-worker-detail.test.sh",
+    "plugins/fleet/tests/fixtures/ui/claude/**",
+    "plugins/fleet/ui/e2e/server.js",
+    "plugins/fleet/ui/src/views/Workers.jsx",
+    "plugins/fleet/ui/test/workers.test.jsx",
+    "plugins/fleet/ui/e2e/workers.spec.js"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/launch.js",
+    "plugins/fleet/src/ui/model.js",
+    "plugins/fleet/src/ui/server.js",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/tests/fixtures/ui/fleet/**",
+    "plugins/fleet/ui/src/App.jsx",
+    "plugins/fleet/ui/src/views/Board.jsx",
+    "plugins/fleet/ui/src/views/Cycles.jsx",
+    "plugins/fleet/ui/src/views/index.js",
+    "plugins/fleet/ui/src/theme.js",
+    "plugins/fleet/ui/src/api.js",
+    "plugins/fleet/ui/package.json",
+    "plugins/fleet/ui/package-lock.json",
+    "plugins/fleet/ui/dist/**",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**"
+  ],
+  "dependsOn": [],
+  "estimatedScope": "one route extended, one panel section, fixtures, unit and E2E",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}
