@@ -144,6 +144,18 @@ test('the Board shows each fixture package in the column of its cell label, with
   expect(errors).toEqual([]);
 });
 
+test('the first Board column is Backlog, empty on the fixture fleet', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(url);
+  await expect(page.getByRole('region', { name: 'Queued' })).toBeVisible();
+  const headings = page.getByRole('heading', { level: 3 });
+  await expect(headings.first()).toHaveText('Backlog (0)');
+  await expect(headings.nth(1)).toHaveText(/^Queued \(\d+\)$/);
+  await expect(page.getByRole('region', { name: 'No column' })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Backlog' }).getByTestId('tile-value')).toHaveText('0');
+  expect(errors).toEqual([]);
+});
+
 test('the nav lists six views, and each renders without error', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(url);

@@ -9,13 +9,15 @@ import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { get, send } from '../api.js';
-import { COLUMNS, columnOf, isBlocked, placeOf } from '../columns.js';
+import { COLUMNS, columnOf, faultOf, isBlocked, placeOf } from '../columns.js';
 
 // The Board: one column per cell: label group (columns.js), one card per
 // package. A closed issue is not shown, unless it merged (Merged). A package
-// with a missing or unknown cell: label is in No column; an open issue that is
-// not a package is under Not a package, collapsed. Packages come from the shell (GET /api/fleets/:id/packages); tier
-// and attempt come from the newest dispatch in GET /api/fleets/:id/sessions.
+// with a missing or unknown cell: label is in Backlog, the first column; a
+// Backlog card that is a fault (faultOf) carries a warning chip naming why. An
+// open issue that is not a package is under Not a package, collapsed. Packages
+// come from the shell (GET /api/fleets/:id/packages); tier and attempt come
+// from the newest dispatch in GET /api/fleets/:id/sessions.
 
 // What a package waits on, from the read model's own fields.
 export function waitsOn(p) {
@@ -98,8 +100,9 @@ function Stamp({ stamp }) {
   );
 }
 
-function PackageCard({ fleet, p, dispatchState, showLabel, showFleet }) {
+function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet }) {
   const waits = waitsOn(p);
+  const fault = showFault ? faultOf(p) : null;
   return (
     <Card component="article" aria-label={p.id} variant="outlined">
       <CardContent sx={{ '&:last-child': { pb: 2 } }}>
@@ -109,6 +112,7 @@ function PackageCard({ fleet, p, dispatchState, showLabel, showFleet }) {
           {isBlocked(p.status) && <Chip size="small" color="error" label="blocked" />}
           {showLabel && <Chip size="small" variant="outlined" label={p.status || 'no cell: label'} />}
         </Stack>
+        {fault && <Chip size="small" color="warning" label={fault} sx={{ mb: 0.5, maxWidth: '100%' }} />}
         {showFleet && <Chip size="small" variant="outlined" color="primary" label={`fleet ${fleet.id}`} sx={{ mb: 0.5 }} />}
         <Typography variant="body1" sx={{ mb: 1 }}>{p.title}</Typography>
         <Typography variant="body2">{p.worker ? `worker ${p.worker}` : 'no worker'}</Typography>
@@ -124,10 +128,12 @@ function PackageCard({ fleet, p, dispatchState, showLabel, showFleet }) {
   );
 }
 
+// A card shows its cell: label when it is not its column's own. In Backlog it
+// never does: there the fault chip names an unknown label.
 const CANONICAL = { queued: 'cell:queued', active: 'cell:active', review: 'cell:awaiting-review', merged: 'cell:merged' };
 
 // items are { fleet, p }; dispatch maps a fleet id to its dispatch state.
-function Column({ label, items, dispatch, showLabel, showFleet }) {
+function Column({ label, items, dispatch, showLabel, showFault = false, showFleet }) {
   return (
     <Box component="section" aria-label={label} sx={{ flex: 1, minWidth: 240 }}>
       <Typography variant="h6" component="h3" sx={{ mb: 1 }}>{`${label} (${items.length})`}</Typography>
@@ -139,6 +145,7 @@ function Column({ label, items, dispatch, showLabel, showFleet }) {
             p={p}
             dispatchState={dispatch[fleet.id] || { status: 'loading' }}
             showLabel={showLabel(p)}
+            showFault={showFault}
             showFleet={showFleet}
           />
         ))}
@@ -179,13 +186,12 @@ export default function Board({ fleet, packages, all }) {
   const [showOther, setShowOther] = useState(false);
 
   const byColumn = Object.fromEntries(COLUMNS.map(c => [c.key, []]));
-  const unplaced = [];
   const other = [];
   for (const e of loaded) {
     for (const p of e.data.packages) {
       const place = placeOf(p);
       if (place === null) continue;
-      const list = place === 'unplaced' ? unplaced : place === 'other' ? other : byColumn[place];
+      const list = place === 'other' ? other : byColumn[place];
       list.push({ fleet: e.fleet, p });
     }
   }
@@ -211,15 +217,11 @@ export default function Board({ fleet, packages, all }) {
             items={byColumn[c.key]}
             dispatch={dispatch}
             showFleet={showFleet}
-            showLabel={p => !isBlocked(p.status) && p.status !== CANONICAL[c.key]}
+            showLabel={c.key === 'backlog' ? () => false : p => !isBlocked(p.status) && p.status !== CANONICAL[c.key]}
+            showFault={c.key === 'backlog'}
           />
         ))}
       </Stack>
-      {unplaced.length > 0 && (
-        <Box sx={{ mt: 3 }}>
-          <Column label="No column" items={unplaced} dispatch={dispatch} showFleet={showFleet} showLabel={() => true} />
-        </Box>
-      )}
       {other.length > 0 && (
         <Box sx={{ mt: 3 }}>
           <Button size="small" aria-expanded={showOther} onClick={() => setShowOther(v => !v)}>
