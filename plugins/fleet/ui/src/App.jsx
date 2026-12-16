@@ -13,6 +13,9 @@ import TextField from '@mui/material/TextField';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import FormControlLabel from '@mui/material/FormControlLabel';
+import IconButton from '@mui/material/IconButton';
+import ListItemIcon from '@mui/material/ListItemIcon';
+import Tooltip from '@mui/material/Tooltip';
 import { ThemeProvider } from '@mui/material/styles';
 import { get } from './api.js';
 import ActionButton from './components/actions/ActionButton.jsx';
@@ -22,8 +25,11 @@ import { countPackages } from './columns.js';
 import { views } from './views/index.js';
 import { initialMode, keepMode, makeTheme } from './theme.js';
 import Loading from './components/Loading.jsx';
+import ViewIcon from './components/ViewIcon.jsx';
 
 const NAV_WIDTH = 200;
+// The collapsed nav: an icon rail, one icon button per view.
+const RAIL_WIDTH = 56;
 
 // The one style of the header's buttons: outlined in the app bar's text color,
 // readable on the bar in both modes. theme.js keeps a disabled one readable.
@@ -102,6 +108,9 @@ export default function App() {
   const [fleetId, setFleetId] = useState(null);
   const [packages, setPackages] = useState({ status: 'loading', fleetId: null });
   const [viewId, setViewId] = useState(views[0].id);
+  // The nav collapsed to an icon rail. Expanded by default; kept in React
+  // state only (B0.8 moves it into the URL).
+  const [navCollapsed, setNavCollapsed] = useState(false);
   // Bumped when an action finishes, so the packages are read again.
   const [reload, setReload] = useState(0);
   const all = fleetId === ALL_FLEETS;
@@ -265,14 +274,52 @@ export default function App() {
         </Toolbar>
       </AppBar>
       <Box sx={{ display: 'flex' }}>
-        <Box component="nav" aria-label="Views" sx={{ width: NAV_WIDTH, flexShrink: 0, borderRight: 1, borderColor: 'divider', minHeight: 'calc(100vh - 64px)' }}>
-          <List>
-            {views.map(v => (
-              <ListItemButton key={v.id} selected={v.id === viewId} onClick={() => setViewId(v.id)}>
-                <ListItemText primary={v.label} />
-              </ListItemButton>
-            ))}
-          </List>
+        {/* The sidebar: the toggle, then the nav. The toggle is in neither the
+            nav, which holds only the six view buttons, nor the app bar, which
+            holds no button for a peer or All fleets. */}
+        <Box
+          sx={{
+            width: navCollapsed ? RAIL_WIDTH : NAV_WIDTH,
+            flexShrink: 0,
+            overflowX: 'hidden',
+            borderRight: 1,
+            borderColor: 'divider',
+            minHeight: 'calc(100vh - 64px)',
+            transition: t => t.transitions.create('width', { duration: t.transitions.duration.shorter }),
+          }}
+        >
+          <Box sx={{ display: 'flex', justifyContent: navCollapsed ? 'center' : 'flex-end', px: navCollapsed ? 0 : 1, pt: 1 }}>
+            <IconButton
+              aria-label={navCollapsed ? 'Expand navigation' : 'Collapse navigation'}
+              aria-expanded={!navCollapsed}
+              aria-controls="views-nav"
+              onClick={() => setNavCollapsed(c => !c)}
+            >
+              <ViewIcon name="menu" />
+            </IconButton>
+          </Box>
+          <Box component="nav" id="views-nav" aria-label="Views" data-collapsed={String(navCollapsed)}>
+            <List>
+              {views.map(v => (navCollapsed
+                ? (
+                  <Tooltip key={v.id} title={v.label} placement="right">
+                    <ListItemButton
+                      aria-label={v.label}
+                      selected={v.id === viewId}
+                      onClick={() => setViewId(v.id)}
+                      sx={{ justifyContent: 'center', px: 0 }}
+                    >
+                      <ListItemIcon sx={{ minWidth: 0 }}><ViewIcon name={v.icon} /></ListItemIcon>
+                    </ListItemButton>
+                  </Tooltip>
+                )
+                : (
+                  <ListItemButton key={v.id} selected={v.id === viewId} onClick={() => setViewId(v.id)}>
+                    <ListItemText primary={v.label} />
+                  </ListItemButton>
+                )))}
+            </List>
+          </Box>
         </Box>
         <Box component="main" sx={{ flexGrow: 1, p: 3, minWidth: 0 }}>
           {body}
