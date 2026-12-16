@@ -18,6 +18,7 @@ import ListItemIcon from '@mui/material/ListItemIcon';
 import Tooltip from '@mui/material/Tooltip';
 import { ThemeProvider } from '@mui/material/styles';
 import { get } from './api.js';
+import { keepOnHistory, useUrlParams } from './urlState.js';
 import ActionButton from './components/actions/ActionButton.jsx';
 import CloseFleetButton from './components/actions/CloseFleetButton.jsx';
 import FleetGroup, { ALL_FLEETS } from './components/FleetGroup.jsx';
@@ -94,9 +95,29 @@ function keepLast(prev, next) {
   };
 }
 
+// The nav rail and Show closed fleets are settings, not places: Back and
+// Forward leave them as they are.
+keepOnHistory('nav', 'closed');
+
+// The fleet shown: the URL's, if the list shows it, or All fleets; else the
+// first open fleet shown; else the first shown; else none.
+function pickFleet(fleets, wanted) {
+  if (fleets.status !== 'ok') return null;
+  if (wanted === ALL_FLEETS) return ALL_FLEETS;
+  if (fleets.list.some(f => f.id === wanted)) return wanted;
+  const first = fleets.list.find(f => f.closed !== true) || fleets.list[0];
+  return first ? first.id : null;
+}
+
 export default function App() {
   const [loaded, setFleets] = useState({ status: 'loading' });
-  const [showClosed, setShowClosed] = useState(false);
+  // The view, the fleet, the nav rail and Show closed fleets live in the URL
+  // fragment (urlState.js), so a refresh or a copied link opens the same place.
+  // A missing or unknown value is the default: Board, the first open fleet,
+  // the nav expanded, closed fleets hidden.
+  const [params, setParams] = useUrlParams();
+  const showClosed = params.closed === '1';
+  const setShowClosed = on => setParams({ closed: on ? '1' : null });
   // Bumped by a close or reopen: the fleets are read again, their status fresh.
   const [fleetsReload, setFleetsReload] = useState(0);
   // A closed fleet (fleet close: its epic is closed) is left out unless
@@ -105,12 +126,21 @@ export default function App() {
     ? { ...loaded, list: loaded.list.filter(f => f.closed !== true) }
     : loaded), [loaded, showClosed]);
   const closedCount = loaded.status === 'ok' ? loaded.list.filter(f => f.closed === true).length : 0;
-  const [fleetId, setFleetId] = useState(null);
+  // A picked fleet that the list does not show gives way to the first it does.
+  const fleetId = pickFleet(fleets, params.fleet);
+  // ...and leaves the URL, in place, so the switch turned back on, or a
+  // refresh, does not return to it.
+  const staleFleet = params.fleet !== undefined && fleets.status === 'ok' && fleetId !== params.fleet;
+  useEffect(() => {
+    if (staleFleet) setParams({ fleet: null });
+  }, [staleFleet, setParams]);
+  const setFleetId = id => setParams({ fleet: id }, { push: true });
   const [packages, setPackages] = useState({ status: 'loading', fleetId: null });
-  const [viewId, setViewId] = useState(views[0].id);
-  // The nav collapsed to an icon rail. Expanded by default; kept in React
-  // state only (B0.8 moves it into the URL).
-  const [navCollapsed, setNavCollapsed] = useState(false);
+  const viewId = views.some(v => v.id === params.view) ? params.view : views[0].id;
+  const setViewId = id => setParams({ view: id }, { push: true });
+  // The nav collapsed to an icon rail (nav=rail). Expanded by default.
+  const navCollapsed = params.nav === 'rail';
+  const toggleNav = () => setParams({ nav: navCollapsed ? null : 'rail' });
   // Bumped when an action finishes, so the packages are read again.
   const [reload, setReload] = useState(0);
   const all = fleetId === ALL_FLEETS;
@@ -132,20 +162,11 @@ export default function App() {
         const closed = id => (status.fleets && status.fleets[id] ? status.fleets[id].closed : null);
         r = { fleets: r.fleets.map(f => ({ ...f, closed: closed(f.id) })) };
         setFleets({ status: 'ok', list: r.fleets });
-        const first = r.fleets.find(f => f.closed !== true) || null;
-        if (first) setFleetId(id => (id === null ? first.id : id));
       },
       e => { if (live) setFleets({ status: 'error', error: e }); },
     );
     return () => { live = false; };
   }, [fleetsReload]);
-
-  // A picked fleet that the list no longer shows gives way to the first it does.
-  useEffect(() => {
-    if (fleets.status !== 'ok' || fleetId === ALL_FLEETS) return;
-    if (fleetId !== null && fleets.list.some(f => f.id === fleetId)) return;
-    setFleetId(fleets.list.length ? fleets.list[0].id : null);
-  }, [fleets, fleetId]);
 
   // One fleet: its packages. All fleets: every fleet's, each its own answer or
   // error, so a fleet that fails hides no other.
@@ -293,7 +314,7 @@ export default function App() {
               aria-label={navCollapsed ? 'Expand navigation' : 'Collapse navigation'}
               aria-expanded={!navCollapsed}
               aria-controls="views-nav"
-              onClick={() => setNavCollapsed(c => !c)}
+              onClick={toggleNav}
             >
               <ViewIcon name="menu" />
             </IconButton>

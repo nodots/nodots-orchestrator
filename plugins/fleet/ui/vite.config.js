@@ -12,5 +12,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.{js,jsx}', 'test/**/*.test.{js,jsx}'],
+    // Clears location.hash after each test: the shell's state lives there.
+    setupFiles: ['test/setup.js'],
   },
 });
