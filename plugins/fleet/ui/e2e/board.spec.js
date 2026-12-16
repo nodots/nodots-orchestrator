@@ -156,6 +156,61 @@ test('the first Board column is Backlog, empty on the fixture fleet', async ({ p
   expect(errors).toEqual([]);
 });
 
+test('at 1920x1080 with the nav expanded, no card is taller than 200 px, not counting the Dispatch button', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto(url);
+  await expect(page.getByRole('navigation', { name: 'Views' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Awaiting review' }).getByRole('article', { name: 'P1.3', exact: true }))
+    .toContainText('attempt 2 · tier strongest');
+
+  const cards = page.getByRole('region').getByRole('article');
+  await expect(cards).toHaveCount(boardPackages.length);
+  const heights = await cards.evaluateAll(articles => articles.map(a => {
+    const button = a.querySelector('button[aria-label^="Dispatch "]');
+    let dispatch = 0;
+    if (button) {
+      const box = button.parentElement;
+      dispatch = box.getBoundingClientRect().height + parseFloat(box.ownerDocument.defaultView.getComputedStyle(box).marginTop);
+    }
+    return { id: a.getAttribute('aria-label'), height: a.getBoundingClientRect().height - dispatch };
+  }));
+  expect(heights.some(h => h.height > 0)).toBe(true);
+  for (const h of heights) expect(h.height, `${h.id} is ${h.height} px tall`).toBeLessThanOrEqual(200);
+
+  // The PR and the stamp share one line; the PR gives way first, so no stamp,
+  // and so no current or stale, is cut off.
+  const stamps = await cards.evaluateAll(articles => articles.map(a => {
+    const lines = [...a.querySelectorAll('[data-line="pr"]')];
+    if (lines.length !== 1) return { id: a.getAttribute('aria-label'), lines: lines.length };
+    // The stamp's text element ends inside the line and inside its own box.
+    const box = lines[0].lastElementChild;
+    const text = box.firstElementChild || box;
+    const right = text.getBoundingClientRect().right;
+    const clipped = right > lines[0].getBoundingClientRect().right + 0.5 || right > box.getBoundingClientRect().right + 0.5;
+    return { id: a.getAttribute('aria-label'), lines: 1, clipped, height: lines[0].getBoundingClientRect().height };
+  }));
+  for (const s of stamps) {
+    expect(s.lines, `${s.id} has one PR line`).toBe(1);
+    expect(s.clipped, `${s.id} stamp is clipped`).toBe(false);
+    expect(s.height, `${s.id} PR line is one line`).toBeLessThan(30);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('a waits-on line expands to one entry per line with its details toggle', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(url);
+  const reports = page.getByRole('region', { name: 'Queued' }).getByRole('article', { name: 'P1.5', exact: true });
+  const toggle = reports.getByRole('button', { name: 'details' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(reports.getByRole('list')).toHaveCount(0);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(reports.getByRole('list').getByRole('listitem')).toHaveText(['P1.2']);
+  expect(errors).toEqual([]);
+});
+
 test('the nav lists six views, and each renders without error', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(url);

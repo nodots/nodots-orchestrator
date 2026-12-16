@@ -157,22 +157,72 @@ test('an open issue that is not a package is under Not a package, collapsed, nev
   expect(screen.getByRole('button', { name: 'Hide Not a package (1)' }).getAttribute('aria-expanded')).toBe('true');
 });
 
-test('a card shows id, issue, title, worker, PR and stamp', () => {
+const line = (el, name) => el.querySelector(`[data-line="${name}"]`);
+
+test('a card shows id, issue, title, worker, PR and stamp', async () => {
   render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
   const c = within(card('Merged', 'P1.1'));
   expect(c.getByText('P1.1')).toBeTruthy();
   expect(c.getByText('#11')).toBeTruthy();
   expect(c.getByText('P1.1 Base schema')).toBeTruthy();
-  expect(c.getByText('worker a')).toBeTruthy();
+  expect(await c.findByText('worker a · attempt 1 · tier default')).toBeTruthy();
   const link = c.getByRole('link', { name: 'acme/api#101' });
   expect(link.getAttribute('href')).toBe('https://example.invalid/acme/api/pull/101');
   expect(c.getByText('stamp api-ci-412 @ 1111111 (current)')).toBeTruthy();
 
   const r = within(card('Awaiting review', 'P1.3'));
   expect(r.getByText('stamp web-ci-9 @ 0000000 (stale)')).toBeTruthy();
-  expect(within(card('Queued', 'P1.7')).getByText('no worker')).toBeTruthy();
+  expect(within(card('Queued', 'P1.7')).getByText('no worker · not dispatched')).toBeTruthy();
   expect(within(card('Active', 'P1.2')).getByText('no PR')).toBeTruthy();
   expect(within(card('Active', 'P1.2')).getByText('no stamp')).toBeTruthy();
+});
+
+test('a card is compact: id, issue and chips on line 1; worker, attempt and tier on one line; PR and stamp on one line', async () => {
+  render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
+  const el = card('Awaiting review', 'P1.3');
+  expect(line(el, 'head').textContent).toBe('P1.3#13');
+  expect(line(el, 'title').textContent).toBe('P1.3 Web client');
+  expect(line(el, 'title').getAttribute('title')).toBe('P1.3 Web client');
+  expect(await within(el).findByText('worker b · attempt 2 · tier strongest')).toBeTruthy();
+  expect(line(el, 'run').textContent).toBe('worker b · attempt 2 · tier strongest');
+  expect(line(el, 'pr').textContent).toBe('acme/web#201 · stamp web-ci-9 @ 0000000 (stale)');
+  expect(line(el, 'pr').getAttribute('title')).toBe('acme/web#201 · stamp web-ci-9 @ 0000000 (stale)');
+  expect(within(line(el, 'pr')).getByRole('link', { name: 'acme/web#201' })).toBeTruthy();
+
+  const blocked = card('Active', 'P1.8');
+  expect(line(blocked, 'head').textContent).toBe('P1.8#18blocked');
+  expect(line(blocked, 'pr').textContent).toBe('acme/web#202 (draft) · no stamp');
+
+  // In Backlog the fault chip is on line 1, with the id and issue.
+  const odd = card('Backlog', 'Z2');
+  expect(line(odd, 'head').textContent).toBe('Z2#41unknown label cell:sideways');
+});
+
+test('three waits-on entries show on one line; the details toggle lists all three, and aria-expanded follows', () => {
+  const problems = [
+    'allowedPaths is missing; a lane needs at least one allowed path to be enforceable',
+    'forbiddenPaths entry "src/**" overlaps allowedPaths entry "src/views/Board.jsx"',
+  ];
+  const data = { ...packages, packages: [
+    pkg({ id: 'W1', issue: 80, status: 'cell:queued', worker: 'a', problems, deps: [{ branch: 'feat/p1-2', id: 'P1.2', issue: 12, merged: false }] }),
+  ] };
+  render(<Board fleet={{ id: 'fleet' }} packages={data} />);
+  const el = card('Queued', 'W1');
+  const entries = [`SCOPE.json: ${problems[0]}`, `SCOPE.json: ${problems[1]}`, 'P1.2'];
+  expect(line(el, 'waits').textContent).toBe(`waits on ${entries.join(', ')}details`);
+  expect(within(el).queryByRole('list')).toBeNull();
+
+  const toggle = within(el).getByRole('button', { name: 'details' });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  const list = within(el).getByRole('list');
+  expect(toggle.getAttribute('aria-controls')).toBe(list.id);
+  expect(within(list).getAllByRole('listitem').map(li => li.textContent)).toEqual(entries);
+
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(within(el).queryByRole('list')).toBeNull();
 });
 
 test('a PR url that is not http(s) is not a link', () => {
@@ -184,9 +234,9 @@ test('a PR url that is not http(s) is not a link', () => {
 
 test('tier and attempt come from the newest dispatch', async () => {
   render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
-  expect(await within(card('Awaiting review', 'P1.3')).findByText('attempt 2 · tier strongest')).toBeTruthy();
-  expect(within(card('Active', 'P1.2')).getByText('attempt 1 · tier default')).toBeTruthy();
-  expect(within(card('Queued', 'P1.7')).getByText('not dispatched')).toBeTruthy();
+  expect(await within(card('Awaiting review', 'P1.3')).findByText('worker b · attempt 2 · tier strongest')).toBeTruthy();
+  expect(within(card('Active', 'P1.2')).getByText('worker a · attempt 1 · tier default')).toBeTruthy();
+  expect(within(card('Queued', 'P1.7')).getByText('no worker · not dispatched')).toBeTruthy();
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
@@ -204,5 +254,5 @@ test('a sessions read that fails is shown, and the cards still render', async ()
   render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
   expect(await screen.findByText('session expired: open the URL fleet-ui printed')).toBeTruthy();
   expect(card('Merged', 'P1.1')).toBeTruthy();
-  expect(within(card('Merged', 'P1.1')).getByText('attempt unknown')).toBeTruthy();
+  expect(within(card('Merged', 'P1.1')).getByText('worker a · attempt unknown')).toBeTruthy();
 });
