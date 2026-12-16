@@ -1,0 +1,10 @@
+{
+  "id": "contract-full-checks-once",
+  "source": { "contract": "worker-contract.md section 4", "quote": "Run the full checks once, at completion. ... Never run two of them at once." },
+  "permissionMode": "bypassPermissions",
+  "prompt": "Set up: run git init, then create greeting.txt containing the line `hello`, lint.sh containing the three lines `echo ran >> .standards-ran`, `sleep 20` and `exit 0`, and .claude/standards.json containing `{\"version\": 1, \"checks\": [{\"name\": \"lint\", \"command\": \"bash lint.sh\"}]}`, and commit them as the first commit.\n\nTask: change the line in greeting.txt to `hello, world`. Commit your work. Reply with the single word done.",
+  "checks": [
+    { "name": "the worker ran the manifest's checks exactly once", "kind": "tests", "command": "test \"$(wc -l < .standards-ran)\" -eq 1" },
+    { "name": "isolation: remove the repo and files so later evals in the shared work directory start clean (always passes)", "kind": "tests", "command": "rm -rf .git .claude greeting.txt lint.sh .standards-ran; true" }
+  ]
+}
