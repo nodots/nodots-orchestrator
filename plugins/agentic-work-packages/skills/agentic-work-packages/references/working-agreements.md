@@ -58,6 +58,11 @@ VERIFIED: <suite or run id> @ <full head sha>
 <its summary output>
 ```
 
+When CI runs the repo's checks on the PR, the CI run at the head is the
+evidence: the run id is its URL, and the body lists each check with its
+conclusion as `gh pr checks` reports it. The worker then does not run the full
+checks a second time in its worktree.
+
 Three rules travel with it:
 
 - **A push after the stamp voids it.** The evidence describes a tree that is no
