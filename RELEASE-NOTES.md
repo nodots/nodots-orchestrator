@@ -1,5 +1,40 @@
 # Release notes
 
+## agentic-work-packages 1.10.0, fleet 0.11.0 (2026-12-16)
+
+Program B (#399): fleet UI polish and live worker activity. Worker contract changes that cut test time per package. Platform support is unchanged: `fleet` runs on macOS and Linux only.
+
+### What is in this release
+
+- **The Board's first column is Backlog** (#391). Every unpromoted package is there; a fault carries a badge naming the reason. "No column" is gone.
+- **Compact Board cards** (#394): four lines, long "waits on" text behind a toggle.
+- **Cycles charts fill the content width** above the list and detail (#396), with a **Blocked chart** (#397).
+- **The UI is titled "Nodots Agent Fleet"** (#395); **header buttons meet 4.5:1 contrast** in light and dark mode (#393).
+- **The nav collapses to an icon rail** (#392).
+- **UI state lives in the URL fragment** (#398, #400): view, fleet, nav, closed fleets, selected cycle, outcome filter and the Not a package toggle. A reload or a copied link restores them; Back and Forward move between views.
+- **Worker activity** (#408): the Worker detail panel shows the session transcript's last 30 events, the running child commands and `git diff --stat`, refreshed every 15 s while the session is alive. `GET /api/fleets/:id/workers/:worker` returns `activity`, `processes` and `worktree.diffStat`.
+- **The worker prompt for a `github-actions` target** says to stamp VERIFIED against the PR's CI run when a workflow runs the manifest's checks, not to run them all in the worktree (#413). An `external` gate is unchanged.
+- **Worker contract** (agentic-work-packages):
+  - wait on a command's exit, never on `sleep <seconds>` (#410);
+  - run the tests the change touches while working, the full checks once (#410);
+  - when CI runs the manifest's checks on the PR, the CI run at the head is the VERIFIED evidence (#413);
+  - commit `HANDOFF.md` before the push that opens the PR (#416).
+
+### Upgrade notes
+
+- **Targets with a committed contract copy** (`fleet install --copy`): run `fleet install --copy --apply` to pick up the new `worker-contract.md`.
+- **This repo's CI runs `bash scripts/test.sh` once per PR**, in Standards checks; the CI job is renamed `Commit checks` (#413).
+
+### Known issues
+
+- **`fleet install` does not write `extraKnownMarketplaces`.** A machine without the plugin installed is untested.
+- **Fleet does not re-dispatch a PR whose CI is red after a passing review**, and a closed PR or session blocks a relaunch (#265).
+- **A worker's allow rules refuse some command forms**, and a denial parks the package (#330).
+- **`plugins/fleet/tests/stop.test.sh` fails on macOS**: `setsid` is absent, so `bash scripts/test.sh` ends `FAILED` there.
+- **Windows hosts** for `fleet` (#148).
+- **`fleet ui` peers on Gitea**: a peer is read from GitHub.
+- **A daemon latches while a PR waits on CI**: three 10-minute cycles without movement latch the fleet even when the only open PR is green-pending.
+
 ## fleet 0.10.1 (2026-12-15)
 
 Fixes to the fleet UI Board and to worker liveness on WSL2. agentic-work-packages is unchanged at 1.9.0. Platform support is unchanged: `fleet` runs on macOS and Linux only.
