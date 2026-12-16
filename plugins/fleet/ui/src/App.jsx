@@ -211,7 +211,7 @@ export default function App() {
       <CssBaseline />
       <AppBar position="static">
         <Toolbar sx={{ gap: 2 }}>
-          <Typography variant="h6" component="h1" sx={{ flexGrow: 1 }}>Fleet</Typography>
+          <Typography variant="h6" component="h1" sx={{ flexGrow: 1 }}>Nodots Agent Fleet</Typography>
           {fleets.status === 'ok' && fleets.list.length > 0 && (
             <TextField
               select

@@ -6,6 +6,7 @@ test('the placeholder renders', async ({ page }) => {
 
   await page.goto('/');
 
-  await expect(page.getByRole('heading', { name: 'Fleet' })).toBeVisible();
+  await expect(page).toHaveTitle('Nodots Agent Fleet');
+  await expect(page.getByRole('heading', { name: 'Nodots Agent Fleet', exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
