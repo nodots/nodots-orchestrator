@@ -107,11 +107,17 @@ test('Back after Board to Cycles returns to the Board; Forward returns to Cycles
   await nav(page).getByRole('button', { name: 'Cycles' }).click();
   await expect(page.getByRole('heading', { name: 'Cycles', level: 2 })).toBeVisible();
 
+  // A toggle is a setting, not a place: Back and Forward leave the rail.
+  await page.getByRole('button', { name: 'Collapse navigation' }).click();
+
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Board', level: 2 })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Queued' })).toBeVisible();
+  await expect(nav(page)).toHaveAttribute('data-collapsed', 'true');
   await page.goForward();
   await expect(page.getByRole('heading', { name: 'Cycles', level: 2 })).toBeVisible();
+  await expect(nav(page)).toHaveAttribute('data-collapsed', 'true');
+  expect(await hashParams(page)).toEqual({ view: 'cycles', nav: 'rail' });
   expect(errors).toEqual([]);
 });
 

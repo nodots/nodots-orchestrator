@@ -1,6 +1,6 @@
 /* global window, PopStateEvent, HashChangeEvent, URLSearchParams */
 import { afterEach, expect, test, vi } from 'vitest';
-import { readParams, subscribe, writeParams } from '../src/urlState.js';
+import { keepOnHistory, readParams, subscribe, writeParams } from '../src/urlState.js';
 
 // B0.8: the shell's state lives in the URL fragment. urlState reads and writes
 // named parameters there, never reads the session token, and drops it from
@@ -76,4 +76,24 @@ test('subscribers hear a write, popstate and hashchange; unsubscribed, they hear
   writeParams({ view: 'board' }, { push: true });
   window.dispatchEvent(new PopStateEvent('popstate'));
   expect(seen).toHaveBeenCalledTimes(3);
+});
+
+test('Back and Forward leave a kept parameter as it is, and move the others', async () => {
+  keepOnHistory('kept');
+  setHash('#view=a');
+  const seen = vi.fn();
+  const off = subscribe(seen);
+  writeParams({ view: 'b' }, { push: true });
+  writeParams({ kept: '1' });
+  const popped = () => new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }));
+  let p = popped();
+  window.history.back();
+  await p;
+  expect(window.location.hash).toBe('#view=a&kept=1');
+  writeParams({ kept: null });
+  p = popped();
+  window.history.forward();
+  await p;
+  expect(window.location.hash).toBe('#view=b');
+  off();
 });

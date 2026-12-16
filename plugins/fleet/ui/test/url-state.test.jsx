@@ -105,6 +105,50 @@ test('Back after Board to Cycles shows the Board; Forward shows Cycles', async (
   expect(await screen.findByRole('heading', { name: 'Cycles', level: 2 })).toBeTruthy();
 });
 
+test('Back and Forward keep the nav rail and Show closed fleets as they are', async () => {
+  render(<App />);
+  await screen.findByRole('region', { name: 'Queued' });
+  fireEvent.click(within(nav()).getByRole('button', { name: 'Cycles' }));
+  await screen.findByRole('heading', { name: 'Cycles', level: 2 });
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Show closed fleets (1)' }));
+  const popped = () => new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }));
+  let p = popped();
+  await act(async () => { window.history.back(); await p; });
+  expect(await screen.findByRole('heading', { name: 'Board', level: 2 })).toBeTruthy();
+  expect(nav().getAttribute('data-collapsed')).toBe('true');
+  expect(screen.getByRole('checkbox', { name: 'Show closed fleets (1)' }).checked).toBe(true);
+  expect(params()).toEqual({ nav: 'rail', closed: '1' });
+  fireEvent.click(screen.getByRole('button', { name: 'Expand navigation' }));
+  p = popped();
+  await act(async () => { window.history.forward(); await p; });
+  expect(await screen.findByRole('heading', { name: 'Cycles', level: 2 })).toBeTruthy();
+  expect(nav().getAttribute('data-collapsed')).toBe('false');
+  expect(params()).toEqual({ view: 'cycles', closed: '1' });
+});
+
+test('a picked fleet hidden by the switch leaves the URL; the switch back on does not return to it', async () => {
+  render(<App />);
+  const picker = await screen.findByRole('combobox', { name: 'Fleet' });
+  const toggle = screen.getByRole('checkbox', { name: 'Show closed fleets (1)' });
+  fireEvent.click(toggle);
+  fireEvent.change(picker, { target: { value: 'done' } });
+  expect(params().fleet).toBe('done');
+  fireEvent.click(toggle);
+  expect(picker.value).toBe('live');
+  expect(params().fleet).toBeUndefined();
+  fireEvent.click(toggle);
+  expect(picker.value).toBe('live');
+});
+
+test('a fleet parameter not in the list is dropped from the URL', async () => {
+  window.history.replaceState(null, '', '#fleet=gone&view=cycles');
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Cycles', level: 2 });
+  expect(screen.getByRole('combobox', { name: 'Fleet' }).value).toBe('live');
+  expect(params()).toEqual({ view: 'cycles' });
+});
+
 test('a hashchange (a same-document goto) is read; token is ignored, then dropped on the next write', async () => {
   render(<App />);
   await screen.findByRole('group', { name: 'Packages' });

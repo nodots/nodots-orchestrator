@@ -18,7 +18,7 @@ import ListItemIcon from '@mui/material/ListItemIcon';
 import Tooltip from '@mui/material/Tooltip';
 import { ThemeProvider } from '@mui/material/styles';
 import { get } from './api.js';
-import { useUrlParams } from './urlState.js';
+import { keepOnHistory, useUrlParams } from './urlState.js';
 import ActionButton from './components/actions/ActionButton.jsx';
 import CloseFleetButton from './components/actions/CloseFleetButton.jsx';
 import FleetGroup, { ALL_FLEETS } from './components/FleetGroup.jsx';
@@ -95,6 +95,10 @@ function keepLast(prev, next) {
   };
 }
 
+// The nav rail and Show closed fleets are settings, not places: Back and
+// Forward leave them as they are.
+keepOnHistory('nav', 'closed');
+
 // The fleet shown: the URL's, if the list shows it, or All fleets; else the
 // first open fleet shown; else the first shown; else none.
 function pickFleet(fleets, wanted) {
@@ -122,8 +126,14 @@ export default function App() {
     ? { ...loaded, list: loaded.list.filter(f => f.closed !== true) }
     : loaded), [loaded, showClosed]);
   const closedCount = loaded.status === 'ok' ? loaded.list.filter(f => f.closed === true).length : 0;
-  // A picked fleet that the list no longer shows gives way to the first it does.
+  // A picked fleet that the list does not show gives way to the first it does.
   const fleetId = pickFleet(fleets, params.fleet);
+  // ...and leaves the URL, in place, so the switch turned back on, or a
+  // refresh, does not return to it.
+  const staleFleet = params.fleet !== undefined && fleets.status === 'ok' && fleetId !== params.fleet;
+  useEffect(() => {
+    if (staleFleet) setParams({ fleet: null });
+  }, [staleFleet, setParams]);
   const setFleetId = id => setParams({ fleet: id }, { push: true });
   const [packages, setPackages] = useState({ status: 'loading', fleetId: null });
   const viewId = views.some(v => v.id === params.view) ? params.view : views[0].id;
