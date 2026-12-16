@@ -2,6 +2,7 @@
 // summary tiles, so the two never count differently.
 
 export const COLUMNS = [
+  { key: 'backlog', label: 'Backlog' },
   { key: 'queued', label: 'Queued' },
   { key: 'active', label: 'Active' },
   { key: 'review', label: 'Awaiting review' },
@@ -25,22 +26,32 @@ export function columnOf(status) {
 
 export const isBlocked = status => status === 'cell:blocked';
 
-// Where the Board puts a row: a column key; 'unplaced' for a package whose
-// cell: label is missing or unknown (a problem to show); 'other' for an open
-// issue that is not a package (no cell: label, no SCOPE.json); or null for a
-// closed issue, which is not shown. A closed package that merged is history:
-// it counts in Merged, whatever its label says.
+// Where the Board puts a row: a column key; 'backlog' for a package whose
+// cell: label is missing or unknown (not yet promoted, or a fault: faultOf);
+// 'other' for an open issue that is not a package (no cell: label, no
+// SCOPE.json); or null for a closed issue, which is not shown. A closed package
+// that merged is history: it counts in Merged, whatever its label says.
 export function placeOf(p) {
   if (p.state === 'CLOSED') return p.merged ? 'merged' : null;
   const col = columnOf(p.status);
   if (col) return col;
-  return p.package === false ? 'other' : 'unplaced';
+  return p.package === false ? 'other' : 'backlog';
 }
 
-// { total, queued, active, blocked, review, merged, launchable, unplaced }:
-// the packages the Board shows in its columns and in No column.
+// Why a package is a fault rather than ordinary backlog, or null: its
+// SCOPE.json has problems, its cell: label is one no column holds, or it has a
+// PR the sync has not labeled.
+export function faultOf(p) {
+  if (Array.isArray(p.problems) && p.problems.length > 0) return `SCOPE.json: ${p.problems[0]}`;
+  if (p.status && columnOf(p.status) === null) return `unknown label ${p.status}`;
+  if (!p.status && p.pr) return `PR #${p.pr.number} has no cell: label`;
+  return null;
+}
+
+// { total, backlog, queued, active, blocked, review, merged, launchable }:
+// the packages the Board shows in its columns.
 export function countPackages(packages) {
-  const n = { total: 0, queued: 0, active: 0, blocked: 0, review: 0, merged: 0, launchable: 0, unplaced: 0 };
+  const n = { total: 0, backlog: 0, queued: 0, active: 0, blocked: 0, review: 0, merged: 0, launchable: 0 };
   for (const p of packages) {
     const place = placeOf(p);
     if (place === null || place === 'other') continue;

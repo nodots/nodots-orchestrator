@@ -75,10 +75,12 @@ afterEach(() => {
 const column = name => screen.getByRole('region', { name });
 const card = (col, id) => within(column(col)).getByRole('article', { name: id });
 
-test('the four columns, in order', () => {
+test('the five columns, in order, Backlog first; no No column region', () => {
   render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
   const names = screen.getAllByRole('region').map(r => r.getAttribute('aria-label'));
-  expect(names.slice(0, 4)).toEqual(['Queued', 'Active', 'Awaiting review', 'Merged']);
+  expect(names).toEqual(['Backlog', 'Queued', 'Active', 'Awaiting review', 'Merged']);
+  expect(screen.queryByRole('region', { name: 'No column' })).toBeNull();
+  expect(screen.getAllByRole('heading', { level: 3 })[0].textContent).toBe('Backlog (2)');
 });
 
 test('each package sits in the column of its cell label; blocked sits in active, marked', () => {
@@ -92,11 +94,39 @@ test('each package sits in the column of its cell label; blocked sits in active,
   expect(within(card('Active', 'P1.2')).queryByText('blocked')).toBeNull();
 });
 
-test('a package with no column label is listed, never dropped', () => {
+test('a package with no column label is in Backlog, never dropped', () => {
   render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
-  const other = column('No column');
-  expect(within(other).getByRole('article', { name: 'Z1' }).textContent).toContain('no cell: label');
-  expect(within(other).getByRole('article', { name: 'Z2' }).textContent).toContain('cell:sideways');
+  const ids = within(column('Backlog')).queryAllByRole('article').map(a => a.getAttribute('aria-label'));
+  expect(ids).toEqual(['Z1', 'Z2']);
+  expect(within(card('Backlog', 'Z2')).getByText('unknown label cell:sideways')).toBeTruthy();
+});
+
+const PR = { repo: 'acme/web', number: 301, head: '3'.repeat(40), state: 'OPEN', isDraft: false, url: 'https://example.invalid/acme/web/pull/301' };
+const chips = el => [...el.querySelectorAll('.MuiChip-root')];
+const faultChips = el => [...el.querySelectorAll('.MuiChip-colorWarning')].map(c => c.textContent);
+
+test('ordinary backlog carries no fault chip; each fault carries one chip naming its reason', () => {
+  const data = { ...packages, packages: [
+    pkg({ id: 'B1', issue: 70, status: null, package: true, depsMerged: false, deps: [{ branch: 'feat/p1-2', id: 'P1.2', issue: 12, merged: false }] }),
+    pkg({ id: 'B2', issue: 71, status: null, package: true, problems: ['SCOPE.json block is not JSON'] }),
+    pkg({ id: 'B3', issue: 72, status: 'cell:sideways', package: true }),
+    pkg({ id: 'B4', issue: 73, status: null, package: true, pr: PR }),
+  ] };
+  render(<Board fleet={{ id: 'fleet' }} packages={data} />);
+  const ids = within(column('Backlog')).queryAllByRole('article').map(a => a.getAttribute('aria-label'));
+  expect(ids).toEqual(['B1', 'B2', 'B3', 'B4']);
+  expect(chips(card('Backlog', 'B1'))).toEqual([]);
+  expect(within(card('Backlog', 'B1')).getByText('waits on P1.2')).toBeTruthy();
+  expect(faultChips(card('Backlog', 'B2'))).toEqual(['SCOPE.json: SCOPE.json block is not JSON']);
+  expect(faultChips(card('Backlog', 'B3'))).toEqual(['unknown label cell:sideways']);
+  expect(chips(card('Backlog', 'B3'))).toHaveLength(1);
+  expect(faultChips(card('Backlog', 'B4'))).toEqual(['PR #301 has no cell: label']);
+});
+
+test('a queued package with SCOPE.json problems keeps its waits-on text and gets no fault chip', () => {
+  render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
+  expect(faultChips(card('Queued', 'P1.9'))).toEqual([]);
+  expect(within(card('Queued', 'P1.9')).getByText('waits on SCOPE.json: SCOPE.json block is not JSON')).toBeTruthy();
 });
 
 test('a closed issue that did not merge is not listed; a closed merged package counts in Merged', () => {
@@ -109,7 +139,7 @@ test('a closed issue that did not merge is not listed; a closed merged package c
   expect(screen.queryByRole('article', { name: 'C1' })).toBeNull();
   expect(screen.queryByRole('article', { name: 'C2' })).toBeNull();
   expect(card('Merged', 'C3')).toBeTruthy();
-  expect(screen.queryByRole('region', { name: 'No column' })).toBeNull();
+  expect(within(column('Backlog')).queryAllByRole('article')).toEqual([]);
 });
 
 test('an open issue that is not a package is under Not a package, collapsed, never dropped', () => {
@@ -118,7 +148,7 @@ test('an open issue that is not a package is under Not a package, collapsed, nev
     pkg({ id: 'Z1', issue: 40, status: null, package: true }),
   ] };
   render(<Board fleet={{ id: 'fleet' }} packages={data} />);
-  expect(within(column('No column')).queryAllByRole('article').map(a => a.getAttribute('aria-label'))).toEqual(['Z1']);
+  expect(within(column('Backlog')).queryAllByRole('article').map(a => a.getAttribute('aria-label'))).toEqual(['Z1']);
   const toggle = screen.getByRole('button', { name: 'Show Not a package (1)' });
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(screen.queryByRole('region', { name: 'Not a package' })).toBeNull();

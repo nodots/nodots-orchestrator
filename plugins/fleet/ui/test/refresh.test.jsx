@@ -110,5 +110,17 @@ test('the tiles count no closed issue and no issue that is not a package; a clos
   expect(value('Packages')).toBe('3');
   expect(value('Queued')).toBe('1');
   expect(value('Merged')).toBe('1');
-  expect(value('No column')).toBe('1');
+  expect(value('Backlog')).toBe('1');
+  const backlog = screen.getByRole('region', { name: 'Backlog' });
+  expect(within(backlog).getAllByRole('article').map(a => a.getAttribute('aria-label'))).toEqual(['U1']);
+  expect(screen.queryByRole('group', { name: 'No column' })).toBeNull();
+});
+
+test('the Backlog tile is always shown, after Packages, and equals the Backlog column', async () => {
+  render(<App />);
+  await screen.findByRole('article', { name: 'P1' });
+  const tiles = screen.getAllByTestId('tile-value').map(v => v.parentElement.getAttribute('aria-label'));
+  expect(tiles.slice(0, 2)).toEqual(['Packages', 'Backlog']);
+  expect(value('Backlog')).toBe('0');
+  expect(within(screen.getByRole('region', { name: 'Backlog' })).queryAllByRole('article')).toEqual([]);
 });

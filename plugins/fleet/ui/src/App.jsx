@@ -30,6 +30,7 @@ function SummaryTiles({ packages }) {
   const n = countPackages(packages.packages);
   const tiles = [
     ['Packages', n.total],
+    ['Backlog', n.backlog],
     ['Queued', n.queued],
     ['Active', n.active],
     ['Blocked', n.blocked],
@@ -37,7 +38,6 @@ function SummaryTiles({ packages }) {
     ['Merged', n.merged],
     ['Launchable', n.launchable],
   ];
-  if (n.unplaced) tiles.push(['No column', n.unplaced]);
   return (
     <Stack direction="row" spacing={2} sx={{ mb: 3, flexWrap: 'wrap', rowGap: 2 }}>
       {tiles.map(([label, value]) => (
