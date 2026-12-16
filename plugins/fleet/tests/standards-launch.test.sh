@@ -167,7 +167,9 @@ assert_eq "10" "$(launched "$OUT")" "G: the applied cycle launches"
 assert_eq '{"checks":["test","lint"],"rules":3,"applicable":2}' "$(standards "$OUT")" "G: the applied row carries the standards record"
 wait_for_file "$TMP/claude-log/T1.1.*.argv"
 ARGV=$(cat "$TMP"/claude-log/T1.1.*.argv 2>/dev/null)
-assert_contains "$ARGV" "Standards for acme/api are in .claude/standards.json in this worktree. Before you claim [READY]: T1.1, run every check in order and quote each command with its summary in the VERIFIED stamp:" "G: the prompt points at the manifest"
+assert_contains "$ARGV" "Standards for acme/api are in .claude/standards.json in this worktree. Checks: test: npm test;" "G: the prompt points at the manifest"
+assert_contains "$ARGV" "Before you claim [READY]: T1.1: if a workflow in .github/workflows runs these checks on pull requests, CI is the evidence. Do not run them all here:" "G: a github-actions target stamps against CI"
+assert_contains "$ARGV" "If no workflow runs them, run every check in order" "G: and runs them in the worktree when no workflow does"
 assert_contains "$ARGV" "test: npm test" "G: the prompt names the test command"
 assert_contains "$ARGV" "lint: npm run lint -- --max-warnings 0" "G: the prompt names the lint command"
 assert_contains "$ARGV" "Rules for your lane; read each doc before changing code under its paths:" "G: the prompt lists the lane's rules"
@@ -193,6 +195,18 @@ JS
 assert_contains "$NOPE" "No rule in .claude/standards.json names paths in your lane; the checks still apply." "H: a lane no rule overlaps is told so"
 assert_contains "$NOPE" "test: npm test" "H: and still gets the checks"
 assert_not_contains "$NOPE" "standards expect" "H: no plugins line when plugins is empty"
+EXT=$(node - "$LAUNCH" <<'JS'
+const { buildPrompt } = require(process.argv[2]);
+console.log(buildPrompt({ repo: 'acme/host', contractPath: '/c.md' }, {
+  issue: { number: 10 }, id: 'T1.1', sc: { branch: 'feat/x', allowedPaths: ['tools/**'], execution: { pattern: 'solo' } },
+  workerId: 'a', target: { repo: 'acme/api', defaultBranch: 'main', ci: { gate: 'external', verifiedBy: 'the lab' }, standards: { manifest: '.claude/standards.json' } },
+  attempt: 1, worktree: null,
+  standards: { manifest: { checks: [{ name: 'test', command: 'npm test' }], rules: [], plugins: [] } },
+}));
+JS
+)
+assert_contains "$EXT" "Before you claim [READY]: T1.1, run every check in order and quote each command with its summary in the VERIFIED stamp: test: npm test" "H: an external-gate target runs the checks in the worktree"
+assert_not_contains "$EXT" "CI is the evidence" "H: and is not told to stamp against CI"
 OFFP=$(node - "$LAUNCH" <<'JS'
 const { buildPrompt } = require(process.argv[2]);
 console.log(buildPrompt({ repo: 'acme/host', contractPath: '/c.md' }, {

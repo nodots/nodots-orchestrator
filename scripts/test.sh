@@ -172,9 +172,9 @@ else
   }
   # npm ci failing leaves no node_modules; the later steps would only repeat the failure.
   if ui_step ci ci; then
-    # The e2e step needs Chromium. Install it here, not only in ci.yml: the standards
-    # workflow runs this script too, with no install step of its own. It does nothing
-    # when the browser is already cached.
+    # The e2e step needs Chromium. Install it here: the standards workflow runs this
+    # script with no install step of its own. It does nothing when the browser is
+    # already cached.
     ui_step browsers exec -- playwright install chromium
     ui_step lint run lint
     ui_step test test

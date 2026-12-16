@@ -87,9 +87,10 @@ Three specific habits:
   Read the result only after the `exit=` line is there.
 - **Run the full checks once, at completion.** While you work, run the test
   files your change touches (one `vitest run <file>`, one Playwright spec, one
-  test script). The full `checks[]` commands are §6 step 2: run them when the
-  targeted tests pass, and again only after a change made because they failed.
-  Never run two of them at once.
+  test script). The full `checks[]` commands are §6 step 2: when CI runs them
+  on the PR, CI is the one full run and you do not run them in the worktree;
+  otherwise run them when the targeted tests pass, and again only after a
+  change made because they failed. Never run two of them at once.
 
 ## 5. Stopping conditions
 
@@ -141,9 +142,20 @@ is not ready to file.
 ## 6. Completion protocol
 
 1. The acceptance criteria are met, each one observable.
-2. Run every `checks[]` command in `.claude/standards.json`, in order, in the
-   worktree. Run them; do not infer them. A check that fails is a red, and you
-   classify it under §5 before you do anything else. If `.claude/standards.json`
+2. The `checks[]` commands in `.claude/standards.json` are the evidence. Run
+   them; do not infer them. They run in one of two places:
+   - **In CI**, when a workflow in `.github/workflows/` runs the manifest's
+     checks on pull requests (for example one that calls `run-checks.js`). Do
+     not run the full set in the worktree. Open the PR (step 3), then wait for
+     every check on its head to finish with `gh pr checks <pr> --watch`, and
+     run it again when the tool times out. The stamp check itself fails until
+     step 4; every other check must pass. Read a failed one with
+     `gh run view <run id> --log-failed`, fix it, push, and wait again.
+   - **In the worktree**, when no workflow runs them: every `checks[]` command,
+     in order.
+
+   A check that fails is a red, and you classify it under §5 before you do
+   anything else. If `.claude/standards.json`
    is absent, stop and write `BLOCKER.md` with bucket `on a missing capability`
    and kind `human-decision`, the coordinator as owner: the repo has not
    published its standards, and the coordinator installs them
@@ -163,8 +175,10 @@ is not ready to file.
    ```
 
    The body lists each `checks[]` entry by name, with the command run and its
-   summary output. The first line keeps the `VERIFIED: <suite or run id> @ <sha>`
-   shape, because the coordinator's sync step parses it.
+   summary output. When CI ran them, the run id is the CI run's URL, and the
+   body lists each check on the head by name with its conclusion. The first
+   line keeps the `VERIFIED: <suite or run id> @ <sha>` shape, because the
+   coordinator's sync step parses it.
 
    A push after the stamp voids it — re-run and re-stamp. `[READY]` means a
    current stamp exists for the present head sha. Someone else's "tests pass"

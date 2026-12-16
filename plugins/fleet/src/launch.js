@@ -268,7 +268,12 @@ function standardsRecord(manifest, sc) {
 
 function standardsLines(target, title, sc, manifest) {
   const rel = target.standards.manifest;
-  const lines = [`Standards for ${target.repo} are in ${rel} in this worktree. Before you claim ${title}, run every check in order and quote each command with its summary in the VERIFIED stamp: ${manifest.checks.map(c => `${c.name}: ${c.command}`).join('; ')}`];
+  const checks = manifest.checks.map(c => `${c.name}: ${c.command}`).join('; ');
+  // A GitHub Actions target may run the checks on the PR; the CI run is then
+  // the evidence, and the worker does not run the full set a second time.
+  const lines = [(target.ci && target.ci.gate) === 'external'
+    ? `Standards for ${target.repo} are in ${rel} in this worktree. Before you claim ${title}, run every check in order and quote each command with its summary in the VERIFIED stamp: ${checks}`
+    : `Standards for ${target.repo} are in ${rel} in this worktree. Checks: ${checks}. Before you claim ${title}: if a workflow in .github/workflows runs these checks on pull requests, CI is the evidence. Do not run them all here: run the tests your change touches, open the PR, wait for its checks at the head, and stamp VERIFIED against the CI run (worker contract §6 step 2). If no workflow runs them, run every check in order and quote each command with its summary in the VERIFIED stamp.`];
   const rules = applicableRules(manifest, sc.allowedPaths);
   lines.push(rules.length
     ? `Rules for your lane; read each doc before changing code under its paths: ${rules.map(r => `${r.doc} (${r.paths ? r.paths.join(', ') : 'all paths'})`).join('; ')}`
