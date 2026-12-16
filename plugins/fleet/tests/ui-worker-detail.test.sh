@@ -2,6 +2,8 @@
 # Fixture test for GET /api/fleets/:id/workers/:worker (U1.3): src/ui/routes/worker-detail.js
 # on the fixture fleet of fixtures/ui/. A worker's session, its log tail and its
 # worktree's state, every path taken from state.json, never from the request.
+# B0.10: its activity (the session transcript's last events, under a fixture
+# CLAUDE_CONFIG_DIR), its running processes and its worktree's diff stat.
 set -uo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh
@@ -27,6 +29,10 @@ CFG="$ROOT/fleet.config.json"
 export GH_BIN="$FX/bin/gh" GH_STUB_ROOT="$FX/gh-root"
 WT="$ROOT/worktrees/api-p1-2"
 LOG="$ROOT/state/logs/12-1.log"
+# The transcripts (B0.10): a copy of fixtures/ui/claude, so a test may change it.
+export CLAUDE_CONFIG_DIR="$TMP/claude"
+cp -R "$FIX/claude" "$CLAUDE_CONFIG_DIR"
+TRANSCRIPT=$(ls "$CLAUDE_CONFIG_DIR"/projects/*/00000000-0000-4000-8000-000000000012.jsonl)
 
 FLEET_UI_DIST="$TMP/no-dist" node "$BIN" --config "$CFG" --port 0 > "$TMP/ui.out" 2> "$TMP/ui.err" &
 PIDS+=("$!")
@@ -100,6 +106,47 @@ assert_eq "404" "$(code "$W/a/logs")" "an extra segment: 404"
 assert_eq "$LOG" "$(get "$W/a?logPath=/etc/passwd&worktree=/" | js 'b.log.path')" "a path in the query is ignored: the log is the state's"
 assert_eq "$WT" "$(get "$W/a?logPath=/etc/passwd&worktree=/" | js 'b.worktree.path')" "a path in the query is ignored: the worktree is the state's"
 
+# --- activity: the session transcript's last events (B0.10) ------------------------------------
+A=$(get "$W/a")
+assert_eq "$TRANSCRIPT true false 1" "$(printf '%s' "$A" | js '[b.activity.path, b.activity.exists, b.activity.truncated, b.activity.skipped].join(" ")')" \
+  "worker a: the transcript is found by the session id, read whole, and its non-JSON line is counted in skipped"
+assert_eq '[{"at":"2026-11-27T21:00:10.000Z","kind":"assistant","text":"Writing the failing test for the API layer."},{"at":"2026-11-27T21:00:20.000Z","kind":"tool_use","text":"Bash: bash scripts/test.sh"},{"at":"2026-11-27T21:01:00.000Z","kind":"tool_result","text":"FAIL  tests/api.test.sh  --- 3 checks, 1 failed","isError":true}]' \
+  "$(printf '%s' "$A" | js 'b.activity.events')" "the assistant, tool_use and tool_result entries in order; the prompt, the thinking and the snapshot entry are not events"
+assert_not_contains "$A" 'file-history-snapshot' "the skipped entry type is absent"
+# A transcript over 1 MiB is read from its end, and holds at most 30 events.
+node -e "const p = 'z'.repeat(1000); for (let i = 1; i <= 2000; i++) console.log(JSON.stringify({ type: 'assistant', timestamp: '2026-11-27T22:00:00.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'event ' + i + ' ' + p }] } }))" > "$TRANSCRIPT"
+A=$(get "$W/a")
+assert_eq "30 event 1971 event 2000 true 0" "$(printf '%s' "$A" | js '[b.activity.events.length, b.activity.events[0].text.split(" ").slice(0, 2).join(" "), b.activity.events[29].text.split(" ").slice(0, 2).join(" "), b.activity.truncated, b.activity.skipped].join(" ")')" \
+  "a transcript of 2 MB: the last 30 events, read from its end, no partial line counted as skipped"
+assert_eq "400" "$(printf '%s' "$A" | js 'b.activity.events[29].text.length')" "an assistant text is cut at 400 characters"
+SIZE=$(printf '%s' "$A" | wc -c | tr -d ' ')
+assert_eq "true" "$([ "$SIZE" -lt 100000 ] && echo true || echo "false ($SIZE bytes)")" "the response stays small"
+# No transcript file for the session id.
+rm "$TRANSCRIPT"
+assert_eq "false null" "$(get "$W/a" | js '[b.activity.exists, JSON.stringify(b.activity.events)].join(" ")')" "no transcript file: activity exists false"
+assert_contains "$(get "$W/a" | js 'b.activity.path')" "00000000-0000-4000-8000-000000000012.jsonl" "and its path names the session id"
+# An external worker: no activity, processes or diff stat.
+assert_eq "null null null" "$(get "$W/jack" | js '[JSON.stringify(b.activity), JSON.stringify(b.processes), JSON.stringify(b.worktree && b.worktree.diffStat)].join(" ")')" \
+  "external worker jack: activity, processes and diffStat null"
+
+# --- processes: the descendants of the session's pid ---------------------------------------------
+# Worker a's pid is this script's ($$, given to setup.sh): a child started here is a descendant.
+sleep 307 &
+SLEEPER=$!
+PIDS+=("$SLEEPER")
+A=$(get "$W/a")
+assert_eq "$SLEEPER $$ sleep 307" "$(printf '%s' "$A" | js '(r => r ? [r.pid, r.ppid, r.args].join(" ") : "no row: " + JSON.stringify(b.processes))((b.processes || []).find(p => p.args === "sleep 307"))')" \
+  "a live session lists a child started by the test, with its parent and args"
+assert_eq "true" "$(printf '%s' "$A" | js 'b.processes.every(p => typeof p.elapsed === "string" && p.elapsed.length > 0 && p.args.length <= 200) && b.processes.length <= 50')" \
+  "each row has an elapsed time; args are at most 200 characters; at most 50 rows"
+assert_eq "false" "$(printf '%s' "$A" | js 'b.processes.some(p => p.pid === '"$$"')')" "the session's own process is not in the list, only its descendants"
+assert_eq "null" "$(get "$W/b" | js 'JSON.stringify(b.processes)')" "worker b's closed session: processes null"
+
+# --- diffStat: git diff --stat HEAD in the worktree ---------------------------------------------
+printf 'one\ntwo\n' > "$WT/tracked.txt"
+git -C "$WT" add tracked.txt
+assert_eq " tracked.txt | 2 ++| 1 file changed, 2 insertions(+)" "$(get "$W/a" | js 'b.worktree.diffStat.join("|")')" "the worktree's diff stat against HEAD, one entry per line"
+
 # --- the route needs the token -----------------------------------------------------------------
 assert_eq "401" "$(curl -s -o /dev/null -w '%{http_code}' "$BASE$W/a")" "without the token: 401"
 
@@ -109,5 +156,11 @@ BEFORE=$(cat "$ROOT/state/state.json")
 get "$W/a" > /dev/null; get "$W/b" > /dev/null; get "$W/jack" > /dev/null
 assert_empty "$(cat "$GH_STUB_ROOT/calls.log")" "no tracker call"
 assert_eq "$BEFORE" "$(cat "$ROOT/state/state.json")" "state.json is unchanged"
+
+# --- a running session whose pid is not alive: processes null ------------------------------------
+sh -c 'exit 0' & DEAD=$!; wait "$DEAD"
+node -e "const fs = require('fs'); const f = process.argv[1]; const s = JSON.parse(fs.readFileSync(f, 'utf8')); s.sessions[12].pid = Number(process.argv[2]); fs.writeFileSync(f, JSON.stringify(s))" "$ROOT/state/state.json" "$DEAD"
+assert_eq "false null" "$(get "$W/a" | js '[b.session.alive, JSON.stringify(b.processes)].join(" ")')" "a running session whose pid is gone: not alive, processes null"
+printf '%s' "$BEFORE" > "$ROOT/state/state.json"
 
 finish
