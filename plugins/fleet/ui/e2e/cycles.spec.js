@@ -97,8 +97,13 @@ test('the chart has one point per record; the outcome filter narrows the list; t
   const errors = watchErrors(page);
   const list = await openCycles(page);
   const chart = page.getByRole('region', { name: 'Counts per cycle' });
-  for (const name of ['Merged', 'Awaiting review', 'Active', 'Queued']) {
+  for (const name of ['Merged', 'Awaiting review', 'Active', 'Blocked', 'Queued']) {
     await expect(chart.getByRole('figure', { name }).getByTestId('point')).toHaveCount(fixtureCycles.length);
+  }
+  // Blocked: every fixture record carries counts.blocked 1, titled by its cycle id, oldest first.
+  const blockedPoints = chart.getByRole('figure', { name: 'Blocked' }).getByTestId('point');
+  for (const [i, c] of [...fixtureCycles].reverse().entries()) {
+    await expect(blockedPoints.nth(i).locator('title')).toHaveText(`${c.cycleId}: 1`);
   }
 
   // The newest record is selected: latched, with its alarms.
@@ -116,7 +121,7 @@ test('the chart has one point per record; the outcome filter narrows the list; t
   expect(errors).toEqual([]);
 });
 
-const SERIES_NAMES = ['Merged', 'Awaiting review', 'Active', 'Queued'];
+const SERIES_NAMES = ['Merged', 'Awaiting review', 'Active', 'Blocked', 'Queued'];
 
 // The chart figures' boxes, in series order, once the view has its records.
 async function figureBoxes(page) {

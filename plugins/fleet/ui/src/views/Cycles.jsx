@@ -25,6 +25,7 @@ const SERIES = [
   { key: 'merged', label: 'Merged' },
   { key: 'awaitingReview', label: 'Awaiting review' },
   { key: 'active', label: 'Active' },
+  { key: 'blocked', label: 'Blocked' },
   { key: 'queued', label: 'Queued' },
 ];
 
