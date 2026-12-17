@@ -33,6 +33,12 @@ runs `bash scripts/test.sh`, which runs the UI e2e suite
 implementation file changed, so "failing test first" applies as: the spec
 asserts L0.3 and L0.4 behavior already merged.
 
+First CI run (standards, run 50010055678, head acb4067): 4 of 5 drop tests
+passed; "no action button in any view" failed on the stub-call log, which held
+`doctor --config <local fleet config>`. That call comes from the local fleet's
+Config view in test 1, not from the drop fleet: a spec bug. The assertion now
+requires every recorded call to name the local fleet's config.
+
 ## Next
 
 - Wait for the PR's checks. A red in `drop.spec.js` is a diagnosis: a selector

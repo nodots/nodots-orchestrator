@@ -49,6 +49,7 @@ let server = null;
 let url = null;
 let stubCalls = null;
 let snapshot = null;
+let localConfig = null;
 
 const lines = f => readFileSync(f, 'utf8').split('\n').filter(Boolean);
 
@@ -88,7 +89,8 @@ test.beforeAll(async () => {
   delete env.GITHUB_TOKEN;
   delete env.FLEET_DROP_STALE_MINUTES;
   const port = await freePort();
-  server = spawn(process.execPath, [join(fleetDir, 'bin', 'fleet-ui.js'), '--config', join(fx, 'fleet', 'fleet.config.json'), '--drop', `${dropDir}#lab`, '--port', String(port)], {
+  localConfig = join(fx, 'fleet', 'fleet.config.json');
+  server = spawn(process.execPath, [join(fleetDir, 'bin', 'fleet-ui.js'), '--config', localConfig, '--drop', `${dropDir}#lab`, '--port', String(port)], {
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -198,7 +200,9 @@ test('drop-lab: no action button in any view', async ({ page }) => {
     await expect(page.getByRole('banner').getByRole('button')).toHaveCount(0);
     await expect(page.getByRole('button', { name: ACTION }), view).toHaveCount(0);
   }
-  expect(lines(stubCalls)).toEqual([]);
+  // The local fleet's Config view runs `fleet doctor` on its config (test 1):
+  // every call the stub recorded names that config, none the drop fleet.
+  expect(lines(stubCalls).filter(l => !l.includes(JSON.stringify(localConfig)))).toEqual([]);
   expect(errors).toEqual([]);
 });
 
