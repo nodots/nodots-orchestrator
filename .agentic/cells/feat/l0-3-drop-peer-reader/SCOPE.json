@@ -1,0 +1,52 @@
+{
+  "feature": "l0-3-drop-peer-reader",
+  "project": "nodots-orchestrator",
+  "branch": "feat/l0-3-drop-peer-reader",
+  "baseBranch": "development",
+  "allowedPaths": [
+    "plugins/fleet/src/ui/peers.js",
+    "plugins/fleet/src/ui/model.js",
+    "plugins/fleet/src/ui/routes/programs.js",
+    "plugins/fleet/bin/fleet-ui.js",
+    "plugins/fleet/tests/ui-drop.test.sh",
+    "plugins/fleet/tests/fixtures/ui-drop/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/snapshot.js",
+    "plugins/fleet/src/ui/server.js",
+    "plugins/fleet/src/ui/actions.js",
+    "plugins/fleet/src/ui/routes/actions.js",
+    "plugins/fleet/src/ui/routes/launch.js",
+    "plugins/fleet/src/ui/routes/stop.js",
+    "plugins/fleet/src/ui/routes/config-save.js",
+    "plugins/fleet/bin/fleet.js",
+    "plugins/fleet/bin/fleet-ship-snapshot",
+    "plugins/fleet/drop/**",
+    "plugins/fleet/DROP.md",
+    "plugins/fleet/README.md",
+    "plugins/fleet/ui/**",
+    "plugins/fleet/skills/**",
+    "plugins/fleet/tests/fixtures/ui/**",
+    "plugins/fleet/ui/package.json",
+    "plugins/fleet/ui/package-lock.json",
+    "plugins/fleet/ui/dist/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**"
+  ],
+  "dependsOn": [
+    "feat/l0-1-fleet-export"
+  ],
+  "estimatedScope": "drop fleet parse and read, four read answers, one flag, fixture test",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}
