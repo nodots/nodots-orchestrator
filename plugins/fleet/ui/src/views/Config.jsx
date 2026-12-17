@@ -267,8 +267,16 @@ const parseJson = t => {
 
 // A peer's config is on its own machine: what is known here is what --peer
 // named (U3.2), shown read-only.
+// A drop fleet's config is on the machine that uploads its snapshot: what is
+// known here is what --drop named, and the snapshot's host and time.
 function PeerConfig({ fleet }) {
-  const rows = [
+  const rows = fleet.drop ? [
+    ['Repo', fleet.repo],
+    ['Epic', `#${fleet.epic}`],
+    ['Host', fleet.host],
+    ['Snapshot at', fleet.at],
+    ['--drop', fleet.dir],
+  ] : [
     ['Repo', fleet.repo],
     ['Epic', `#${fleet.epic}`],
     ['Account', fleet.account || '(gh\'s own login)'],
@@ -277,7 +285,9 @@ function PeerConfig({ fleet }) {
   ];
   return (
     <Box component="section" aria-label={`config ${fleet.id}`}>
-      <PeerNote>{`${fleet.id} is a peer, read-only from GitHub: its config is on its own machine, and is not edited here.`}</PeerNote>
+      {fleet.drop
+        ? <PeerNote drop />
+        : <PeerNote>{`${fleet.id} is a peer, read-only from GitHub: its config is on its own machine, and is not edited here.`}</PeerNote>}
       <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', columnGap: 2, rowGap: 0.5, m: 0 }}>
         {rows.map(([k, v]) => [
           <Typography key={`${k}-k`} component="dt" variant="body2" color="text.secondary">{k}</Typography>,

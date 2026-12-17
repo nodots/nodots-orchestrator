@@ -269,9 +269,11 @@ function PeerCycles({ packages }) {
 }
 
 // One fleet's cycles, or with all (the shell's "All fleets" entries) every
-// fleet's, grouped by fleet.
+// fleet's, grouped by fleet. A drop fleet's are its snapshot's records, read-only.
 export default function Cycles({ fleet, packages, all }) {
-  const one = (f, data) => (f.peer ? <PeerCycles packages={data} /> : <FleetCycles fleet={f} inUrl={!all} />);
+  const one = (f, data) => (f.peer && !f.drop
+    ? <PeerCycles packages={data} />
+    : <FleetCycles fleet={f} inUrl={!all} readOnly={Boolean(f.drop)} />);
   return (
     <Box>
       <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Cycles</Typography>
@@ -286,8 +288,9 @@ Cycles.allFleets = true;
 // inUrl: the outcome filter and the selected record live in the URL fragment
 // (urlState.js) as outcome and cycle, written in place, so a reload keeps
 // them. All fleets shows one of these per fleet: there they are each group's
-// own, and the URL's are neither read nor written.
-function FleetCycles({ fleet, inUrl }) {
+// own, and the URL's are neither read nor written. readOnly: a drop fleet's,
+// headed by the drop note; the view has no action to remove.
+function FleetCycles({ fleet, inUrl, readOnly = false }) {
   const [state, setState] = useState({ status: 'loading' });
   const [params, setParams] = useUrlParams();
   const [ownOutcome, setOwnOutcome] = useState('all');
@@ -355,5 +358,11 @@ function FleetCycles({ fleet, inUrl }) {
     );
   }
 
-  return body;
+  if (!readOnly) return body;
+  return (
+    <>
+      <PeerNote drop />
+      {body}
+    </>
+  );
 }
