@@ -110,7 +110,8 @@ package or open PR needs Force and a reason. Reopen fleet asks for a reason.
 `fleet ui` serves the fleet UI on `127.0.0.1` for the person at this machine.
 It passes its arguments to `bin/fleet-ui.js` unchanged; `fleet ui --help` lists
 them: `--config <file>` (repeatable), `--peer <owner/repo>#<epic>[@<account>[:<login>,...]]`
-(repeatable, read-only), and `--port <n>` (default `0`, a free port).
+(repeatable, read-only), `--drop <dir>[#<label>]` (repeatable, read-only from
+`<dir>/snapshot.json`, no network call), and `--port <n>` (default `0`, a free port).
 
 ```bash
 node "$FLEET" ui --config fleet.config.json --port 8080

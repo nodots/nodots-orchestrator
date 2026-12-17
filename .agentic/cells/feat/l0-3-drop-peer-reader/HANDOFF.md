@@ -26,11 +26,17 @@ This session could not run single test scripts. Only `bash scripts/*` is permitt
 CI run 49968749463 had two failures:
 
 - `ui-drop.test.sh`: a bug in the test itself, where `join` turned `null` into "". Fixed.
-- `ui-alias.test.sh`: `--drop` is not documented in README.md or SKILL.md, and both are forbidden in this lane. See `BLOCKER.md`.
+- `ui-alias.test.sh`: `--drop` was not documented in README.md or SKILL.md. The BLOCKER was resolved by L-D9 on #418, which widened the lane to both files.
+
+Attempt 2, the REWORK at b187f99:
+
+- `plugins/fleet/README.md`, "The fleet UI": there is a `--drop` example. The Start bullet says "unless a `--peer` or `--drop` is given". The Drop fleets bullet documents `--drop <dir>[#<label>]`, the drop id, the 403 on actions, and `FLEET_DROP_STALE_MINUTES`.
+- `plugins/fleet/skills/fleet/SKILL.md:112`: `--drop <dir>[#<label>]` is listed beside `--peer`.
+- `tests/ui-alias.test.sh` section D greps each `fleet ui --help` flag in both files. Both now contain `--drop`.
 
 ## Next
 
-- Resolve `BLOCKER.md`. Once the docs mention `--drop`, re-run CI on PR #427 and stamp VERIFIED.
+- Wait for the PR #427 checks at the new head, then stamp VERIFIED against that CI run.
 
 - A refresh on sessions, cycles or alarms needs `?refresh=1` passed by those route files, which are outside this lane. `refresh=1` on packages rereads the file, and the shared cache then serves the new snapshot to the other three reads.
 - L0.4 and LV0 use `tests/fixtures/ui-drop/valid/`.
