@@ -1,0 +1,41 @@
+{
+  "feature": "l0-1-fleet-export",
+  "project": "nodots-orchestrator",
+  "branch": "feat/l0-1-fleet-export",
+  "baseBranch": "development",
+  "allowedPaths": [
+    "plugins/fleet/src/snapshot.js",
+    "plugins/fleet/bin/fleet.js",
+    "plugins/fleet/tests/export.test.sh"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/ui/**",
+    "plugins/fleet/bin/fleet-ui.js",
+    "plugins/fleet/bin/fleet-ship-snapshot",
+    "plugins/fleet/drop/**",
+    "plugins/fleet/DROP.md",
+    "plugins/fleet/README.md",
+    "plugins/fleet/ui/**",
+    "plugins/fleet/skills/**",
+    "plugins/fleet/tests/fixtures/ui/**",
+    "plugins/fleet/ui/package.json",
+    "plugins/fleet/ui/package-lock.json",
+    "plugins/fleet/ui/dist/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**"
+  ],
+  "dependsOn": [],
+  "estimatedScope": "one module, one subcommand, one fixture test",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}
