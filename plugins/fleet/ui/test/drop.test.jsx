@@ -68,6 +68,8 @@ function routes(path) {
 }
 
 beforeEach(() => {
+  // Now is the default view; these tests read the Board and the views after it.
+  window.history.replaceState(null, '', '#view=board');
   sessionStorage.setItem('fleet-ui.token', TOKEN);
   fleetList = [drop];
   snap = {};

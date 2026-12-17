@@ -82,6 +82,24 @@ function attemptText(dispatchState, id) {
   return `attempt ${last.n} · tier ${last.tier}`;
 }
 
+// The PR head's check rollup: failing when any check fails, running while any
+// is pending, passing when all pass. Nothing when the forge reports none.
+const CI_LOOK = {
+  fail: { word: 'failing', color: 'error' },
+  pending: { word: 'running', color: 'warning' },
+  pass: { word: 'passing', color: 'success' },
+};
+export function ciSummary(ci) {
+  if (!ci) return null;
+  const total = ci.pass + ci.fail + ci.pending;
+  const key = ci.fail > 0 || ci.state === 'FAILURE' || ci.state === 'ERROR' ? 'fail'
+    : ci.pending > 0 || ci.state === 'PENDING' || ci.state === 'EXPECTED' ? 'pending' : 'pass';
+  const parts = [`${ci.pass} pass`];
+  if (ci.fail) parts.push(`${ci.fail} fail`);
+  if (ci.pending) parts.push(`${ci.pending} pending`);
+  return { ...CI_LOOK[key], key, label: `CI ${CI_LOOK[key].word}`, detail: `${parts.join(', ')} of ${total}` };
+}
+
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' };
 
 function prText(pr) {
@@ -101,6 +119,18 @@ function PullRequest({ pr }) {
     return <Link variant="body2" href={pr.url} target="_blank" rel="noreferrer">{prText(pr)}</Link>;
   }
   return <Typography variant="body2" component="span">{prText(pr)}</Typography>;
+}
+
+// The open PR's CI rollup, on its own line under the PR and the stamp.
+function CiLine({ pr }) {
+  const ci = pr && pr.state === 'OPEN' ? ciSummary(pr.ci) : null;
+  if (!ci) return null;
+  return (
+    <Stack data-line="ci" direction="row" spacing={1} alignItems="center">
+      <Chip size="small" variant="outlined" color={ci.color} label={ci.label} title={ci.detail} aria-label={`${ci.label}: ${ci.detail}`} />
+      <Typography variant="caption" color="text.secondary" noWrap>{ci.detail}</Typography>
+    </Stack>
+  );
 }
 
 function Stamp({ stamp }) {
@@ -174,6 +204,7 @@ function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet 
           <Box component="span" sx={{ flexShrink: 0 }}>{' · '}</Box>
           <Box component="span" sx={ELLIPSIS}><Stamp stamp={p.stamp} /></Box>
         </Typography>
+        <CiLine pr={p.pr} />
         {waits.length > 0 && <WaitsOn waits={waits} />}
         <DispatchButton fleet={fleet} p={p} />
       </CardContent>

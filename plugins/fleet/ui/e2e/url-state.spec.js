@@ -84,7 +84,7 @@ test('on Cycles, the nav collapsed and closed fleets shown, a reload shows the s
   const toggle = page.getByRole('checkbox', { name: /^Show closed fleets/ });
   await expect(page.getByText(/^Every fleet here is closed/)).toBeVisible();
   await toggle.check();
-  await expect(page.getByRole('region', { name: 'Queued' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Now', level: 2 })).toBeVisible();
   await nav(page).getByRole('button', { name: 'Cycles' }).click();
   await expect(page.getByRole('heading', { name: 'Cycles', level: 2 })).toBeVisible();
   await page.getByRole('button', { name: 'Collapse navigation' }).click();
@@ -103,6 +103,8 @@ test('on Cycles, the nav collapsed and closed fleets shown, a reload shows the s
 test('Back after Board to Cycles returns to the Board; Forward returns to Cycles', async ({ page }) => {
   const { errors } = watch(page);
   await page.goto(url);
+  // Now is the default view; open the Board.
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
   await expect(page.getByRole('region', { name: 'Queued' })).toBeVisible();
   await nav(page).getByRole('button', { name: 'Cycles' }).click();
   await expect(page.getByRole('heading', { name: 'Cycles', level: 2 })).toBeVisible();

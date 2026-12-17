@@ -40,9 +40,9 @@ afterEach(() => {
 
 const tile = name => screen.getByRole('group', { name });
 
-test('the registry holds six views, Board first', () => {
-  expect(views.map(v => v.label)).toEqual(['Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config']);
-  expect(new Set(views.map(v => v.id)).size).toBe(6);
+test('the registry holds seven views, Now first', () => {
+  expect(views.map(v => v.label)).toEqual(['Now', 'Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config']);
+  expect(new Set(views.map(v => v.id)).size).toBe(7);
 });
 
 test('the app bar has the title, a fleet picker, and Dry run and Run cycle enabled once a fleet is loaded', async () => {
@@ -66,13 +66,13 @@ test('summary tiles count the packages', async () => {
   expect(value('Launchable')).toBe('1');
 });
 
-test('the nav lists six views and each one renders', async () => {
+test('the nav lists seven views and each one renders', async () => {
   const errors = vi.spyOn(console, 'error');
   render(<App />);
   const nav = screen.getByRole('navigation', { name: 'Views' });
   const items = within(nav).getAllByRole('button');
   expect(items.map(i => i.textContent)).toEqual(views.map(v => v.label));
-  await screen.findByRole('region', { name: 'Queued' });
+  await screen.findByRole('heading', { name: /^Needs attention/ });
   for (const v of views) {
     fireEvent.click(within(nav).getByRole('button', { name: v.label }));
     expect(await screen.findByRole('heading', { name: v.label, level: 2 })).toBeTruthy();
@@ -85,6 +85,7 @@ test('switching fleets never shows the old fleet\'s packages under the new fleet
   let release;
   render(<App />);
   await screen.findByRole('group', { name: 'Packages' });
+  fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Board' }));
   fetchMock.mockImplementation(async (path) => {
     if (path === '/api/fleets/two/packages') await new Promise(r => { release = r; });
     return routes(path);
@@ -100,7 +101,7 @@ test('switching fleets never shows the old fleet\'s packages under the new fleet
 
 // B0.8: the fleet and the view come from the URL fragment.
 test('a fleet parameter naming the second fleet opens it', async () => {
-  window.history.replaceState(null, '', '#fleet=two');
+  window.history.replaceState(null, '', '#view=board&fleet=two');
   render(<App />);
   await screen.findByRole('region', { name: 'Merged' });
   expect(screen.getByRole('combobox', { name: 'Fleet' }).value).toBe('two');
@@ -108,15 +109,15 @@ test('a fleet parameter naming the second fleet opens it', async () => {
   expect(fetchMock.mock.calls.map(([p]) => p)).not.toContain('/api/fleets/one/packages');
 });
 
-test('an unknown view and a fleet not in the list fall back to the Board of the first fleet, with no error shown', async () => {
+test('an unknown view and a fleet not in the list fall back to Now on the first fleet, with no error shown', async () => {
   window.history.replaceState(null, '', '#view=nope&fleet=gone');
   const errors = vi.spyOn(console, 'error');
   render(<App />);
-  await screen.findByRole('region', { name: 'Queued' });
-  expect(screen.getByRole('heading', { name: 'Board', level: 2 })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Now', level: 2 })).toBeTruthy();
   expect(screen.getByRole('combobox', { name: 'Fleet' }).value).toBe('one');
   expect(within(tile('Packages')).getByTestId('tile-value').textContent).toBe('6');
-  expect(screen.queryByRole('alert')).toBeNull();
+  // Now lists items needing a person as warning alerts; no error alert is shown.
+  expect(screen.queryAllByRole('alert').filter(el => el.className.includes('MuiAlert-colorError'))).toEqual([]);
   expect(errors).not.toHaveBeenCalled();
   errors.mockRestore();
 });

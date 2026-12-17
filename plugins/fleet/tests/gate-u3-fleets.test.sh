@@ -118,10 +118,10 @@ WRITES0=$(lines "$FX/other/gh/writes.log")
 # Every route the server loads that is not a read, under /api/fleets/:id/: its method, its path for the peer, a body it would take.
 mapfile -t ROUTES < <(node -e "
   const routes = require('$FLEET/src/ui/server').loadRoutes().filter(r => r.path.startsWith('/api/fleets/:id/') && !['GET', 'HEAD'].includes(r.method));
-  const body = { resume: { reason: 'UV3 gate' }, reopen: { reason: 'UV3 gate' }, launch: { issue: 72 }, stop: { issue: 72, reason: 'UV3 gate' }, config: JSON.parse(require('fs').readFileSync('$FX/other/fleet.config.json', 'utf8')) };
+  const body = { resume: { reason: 'UV3 gate' }, reopen: { reason: 'UV3 gate' }, launch: { issue: 72 }, merge: { issue: 72 }, 'rerun-checks': { issue: 72 }, relaunch: { issue: 72, reason: 'UV3 gate' }, 'fix-scope': { issue: 72 }, lane: { issue: 72, allow: ['x'] }, coordinate: { issue: 72, reason: 'UV3 gate' }, allow: { repo: 'x/y', rules: ['Read'] }, stop: { issue: 72, reason: 'UV3 gate' }, config: JSON.parse(require('fs').readFileSync('$FX/other/fleet.config.json', 'utf8')) };
   for (const r of routes) console.log([r.method, r.path.replace(':id', '$PEER'), JSON.stringify(body[r.path.split('/').pop()] || {})].join(' '));
 ")
-assert_eq "9" "${#ROUTES[@]}" "the server has nine action routes: dry-run, cycle, resume, close-check, close, reopen, launch, stop, config save"
+assert_eq "16" "${#ROUTES[@]}" "the server has sixteen action routes: dry-run, cycle, resume, close-check, close, reopen, launch, merge, rerun-checks, fix-scope, lane, coordinate, allow, relaunch, stop, config save"
 for route in "${ROUTES[@]}"; do
   read -r method path body <<< "$route"
   OUT=$(send "$method" "$path" "$body")

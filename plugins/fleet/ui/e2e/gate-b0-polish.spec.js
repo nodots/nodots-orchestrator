@@ -165,12 +165,14 @@ for (const mode of ['light', 'dark']) {
     test('Board: the rail survives a reload, Backlog is first, and Queued cards are compact with the nav expanded', async ({ page }) => {
       const { errors } = watch(page);
       await page.goto(url);
+      // Now is the default view; open the Board.
+      await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
       await expect(queued(page)).toBeVisible();
       await inMode(page, mode);
       await noOrphans(page);
 
       await collapse(page);
-      expect(await hashParams(page)).toEqual({ nav: 'rail' });
+      expect(await hashParams(page)).toEqual({ view: 'board', nav: 'rail' });
       await page.reload();
       await expect(queued(page)).toBeVisible();
       await expectRail(page);
@@ -195,6 +197,8 @@ for (const mode of ['light', 'dark']) {
     test('Cycles: by the rail icon, five charts above the list; outcome alarm and the second record survive a reload with the rail', async ({ page }) => {
       const { errors } = watch(page);
       await page.goto(url);
+      // Now is the default view; open the Board.
+      await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
       await expect(queued(page)).toBeVisible();
       await collapse(page);
 
@@ -235,6 +239,8 @@ for (const mode of ['light', 'dark']) {
     test('history: Back from Cycles returns to the Board with the rail still collapsed', async ({ page }) => {
       const { errors } = watch(page);
       await page.goto(url);
+      // Now is the default view; open the Board.
+      await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
       await expect(queued(page)).toBeVisible();
       await collapse(page);
       await nav(page).getByRole('button', { name: 'Cycles' }).click();
@@ -260,6 +266,8 @@ for (const mode of ['light', 'dark']) {
         expect(hash).not.toContain(token);
       };
       await page.goto(url);
+      // Now is the default view; open the Board.
+      await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
       await expect(queued(page)).toBeVisible();
       await noToken();
       await noOrphans(page);
@@ -283,7 +291,7 @@ for (const mode of ['light', 'dark']) {
       expect(errors).toEqual([]);
     });
 
-    test('negative: an unknown view, fleet and cycle open the first fleet\'s Board with no error', async ({ page, request }) => {
+    test('negative: an unknown view, fleet and cycle open the first fleet\'s Now view with no error', async ({ page, request }) => {
       const { errors, api } = watch(page);
       const token = url.split('#token=')[1];
       const origin = new URL(url).origin;
@@ -293,7 +301,8 @@ for (const mode of ['light', 'dark']) {
       expect(first, 'the fixture has a fleet').toBeTruthy();
 
       await page.goto(`${url}&view=no-such-view&fleet=no-such-fleet&cycle=no-such-cycle`);
-      await expect(page.getByRole('heading', { name: 'Board', level: 2 })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Now', level: 2 })).toBeVisible();
+      await nav(page).getByRole('button', { name: 'Board' }).click();
       await expect(queued(page)).toBeVisible();
       await expect(queued(page).getByRole('article').first()).toBeVisible();
       await inMode(page, mode);
@@ -308,6 +317,8 @@ for (const mode of ['light', 'dark']) {
     test('Workers: under the rail, the running worker\'s detail shows Activity with its Bash command', async ({ page }) => {
       const { errors } = watch(page);
       await page.goto(url);
+      // Now is the default view; open the Board.
+      await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
       await expect(queued(page)).toBeVisible();
       await collapse(page);
       await nav(page).getByRole('button', { name: 'Workers' }).click();
@@ -327,6 +338,8 @@ for (const mode of ['light', 'dark']) {
     test('the heading reads Nodots Agent Fleet and the three header buttons are at least 4.5:1', async ({ page }) => {
       const { errors } = watch(page);
       await page.goto(url);
+      // Now is the default view; open the Board.
+      await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
       await expect(queued(page)).toBeVisible();
       await inMode(page, mode);
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Nodots Agent Fleet');

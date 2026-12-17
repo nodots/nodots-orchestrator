@@ -109,17 +109,19 @@ test('on the Board with Not a package shown, a reload keeps it shown', async ({ 
     await route.fulfill({ response, json: body });
   });
   await page.goto(url);
+  // Now is the default view; open the Board.
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
   await expect(page.getByRole('region', { name: 'Queued' })).toBeVisible();
   const show = page.getByRole('button', { name: /^Show Not a package \(\d+\)$/ });
   await show.click();
   const region = page.getByRole('region', { name: 'Not a package' });
   await expect(region.getByRole('article', { name: '#9901' })).toBeVisible();
-  expect(await hashParams(page)).toEqual({ other: '1' });
+  expect(await hashParams(page)).toEqual({ view: 'board', other: '1' });
 
   await page.reload();
   await expect(page.getByRole('region', { name: 'Queued' })).toBeVisible();
   await expect(region.getByRole('article', { name: '#9901' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Hide Not a package \(\d+\)$/ })).toHaveAttribute('aria-expanded', 'true');
-  expect(await hashParams(page)).toEqual({ other: '1' });
+  expect(await hashParams(page)).toEqual({ view: 'board', other: '1' });
   expect(errors).toEqual([]);
 });
