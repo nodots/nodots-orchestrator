@@ -207,24 +207,26 @@ function Column({ label, items, dispatch, showLabel, showFault = false, showFlee
   );
 }
 
-// Each fleet's dispatch history, keyed by fleet id. A peer's sessions are on
-// its own machine: there is no dispatch history to read here.
+// Each fleet's dispatch history, keyed by fleet id. A GitHub peer's sessions
+// are on its own machine: there is no dispatch history to read here. A drop
+// fleet's snapshot carries its sessions, read as a local fleet's are.
+const githubPeer = f => f.peer && !f.drop;
 function useDispatches(fleets) {
   const [dispatch, setDispatch] = useState({});
-  const key = fleets.map(f => `${f.id}:${f.peer ? 1 : 0}`).join(',');
+  const key = fleets.map(f => `${f.id}:${githubPeer(f) ? 1 : 0}`).join(',');
   useEffect(() => {
     let live = true;
     const set = (id, state) => { if (live) setDispatch(d => ({ ...d, [id]: state })); };
-    setDispatch(Object.fromEntries(fleets.map(f => [f.id, { status: f.peer ? 'peer' : 'loading' }])));
+    setDispatch(Object.fromEntries(fleets.map(f => [f.id, { status: githubPeer(f) ? 'peer' : 'loading' }])));
     for (const f of fleets) {
-      if (f.peer) continue;
+      if (githubPeer(f)) continue;
       get(`/api/fleets/${encodeURIComponent(f.id)}/sessions`).then(
         s => set(f.id, { status: 'ok', dispatches: (s && s.dispatches) || {} }),
         e => set(f.id, { status: 'error', error: e }),
       );
     }
     return () => { live = false; };
-    // key names every fleet and whether it is a peer: the reads depend on nothing else.
+    // key names every fleet and whether it is a GitHub peer: the reads depend on nothing else.
   }, [key]);
   return dispatch;
 }

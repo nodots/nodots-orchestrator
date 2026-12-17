@@ -207,10 +207,12 @@ function PeerAlarms({ packages }) {
 }
 
 // One fleet's alarms, or with all (the shell's "All fleets" entries) every
-// fleet's, grouped by fleet. A peer's have no Resume.
+// fleet's, grouped by fleet. A peer's have no Resume: a GitHub peer's are its
+// newest cycle summary's, a drop fleet's its snapshot's, read-only.
+const githubPeer = f => f.peer && !f.drop;
 export default function Alarms({ fleet, packages, all }) {
-  if (!all && !fleet.peer) return <FleetAlarms fleet={fleet} packages={packages} heading />;
-  const one = (f, data) => (f.peer ? <PeerAlarms packages={data} /> : <FleetAlarms fleet={f} packages={data} />);
+  if (!all && !githubPeer(fleet)) return <FleetAlarms fleet={fleet} packages={packages} heading readOnly={Boolean(fleet.drop)} />;
+  const one = (f, data) => (githubPeer(f) ? <PeerAlarms packages={data} /> : <FleetAlarms fleet={f} packages={data} readOnly={Boolean(f.drop)} />);
   return (
     <Box>
       <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Alarms</Typography>
@@ -222,7 +224,8 @@ export default function Alarms({ fleet, packages, all }) {
 }
 Alarms.allFleets = true;
 
-function FleetAlarms({ fleet, packages, heading = false }) {
+// readOnly: a drop fleet's. No Resume: nothing runs on it from here.
+function FleetAlarms({ fleet, packages, heading = false, readOnly = false }) {
   const [state, setState] = useState({ status: 'loading' });
   const [tab, setTab] = useState('open');
   const [kind, setKind] = useState('all');
@@ -298,8 +301,9 @@ function FleetAlarms({ fleet, packages, heading = false }) {
         {heading
           ? <Typography variant="h5" component="h2" sx={{ flexGrow: 1 }}>Alarms</Typography>
           : <Box sx={{ flexGrow: 1 }} />}
-        <ActionButton fleetId={fleet.id} action="resume" onDone={() => setReload(n => n + 1)} buttonProps={{ variant: 'outlined' }} />
+        {!readOnly && <ActionButton fleetId={fleet.id} action="resume" onDone={() => setReload(n => n + 1)} buttonProps={{ variant: 'outlined' }} />}
       </Stack>
+      {readOnly && <PeerNote drop />}
       {body}
     </Box>
   );

@@ -21,7 +21,7 @@ import { get } from './api.js';
 import { keepOnHistory, useUrlParams } from './urlState.js';
 import ActionButton from './components/actions/ActionButton.jsx';
 import CloseFleetButton from './components/actions/CloseFleetButton.jsx';
-import FleetGroup, { ALL_FLEETS } from './components/FleetGroup.jsx';
+import FleetGroup, { ALL_FLEETS, DropBadge } from './components/FleetGroup.jsx';
 import { countPackages } from './columns.js';
 import { views } from './views/index.js';
 import { initialMode, keepMode, makeTheme } from './theme.js';
@@ -263,6 +263,8 @@ export default function App() {
               <option value={ALL_FLEETS}>All fleets</option>
             </TextField>
           )}
+          {/* A drop fleet's snapshot age and staleness, beside the fleet it names. */}
+          {!all && fleet && fleet.drop && current.status === 'ok' && <DropBadge snapshot={current.data.snapshot} />}
           {/* U2.1's actions, enabled once a fleet is loaded. A peer's run on
               its own machine, and All fleets is no one fleet: neither has them. */}
           {!all && !(fleet && fleet.peer) && ['dry-run', 'cycle'].map(action => (
