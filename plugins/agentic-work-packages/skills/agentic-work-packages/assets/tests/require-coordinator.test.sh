@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fixture test for require-coordinator.js (X0.2).
+# Fixture test for require-coordinator.cjs (X0.2).
 #
 # In a session with FLEET_WORKER_ID set, the PreToolUse Bash hook refuses a
 # command that files an issue, writes a coordinator label (agent-ready, cell:*,
@@ -9,7 +9,7 @@ set -uo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh
 
-HOOK_SRC="$(cd ../hooks && pwd -P)/require-coordinator.js"
+HOOK_SRC="$(cd ../hooks && pwd -P)/require-coordinator.cjs"
 assert_file "$HOOK_SRC" "the hook under test exists"
 
 TMPROOT=$(mktemp -d)
@@ -202,27 +202,27 @@ if node -e '
   const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
   const pre = (s.hooks && s.hooks.PreToolUse) || [];
   const ok = pre.some(e => e.matcher === "Bash" &&
-    (e.hooks || []).some(h => (h.command || "").includes("require-coordinator.js")));
+    (e.hooks || []).some(h => (h.command || "").includes("require-coordinator.cjs")));
   process.exit(ok ? 0 : 1);
 ' ../../../../hooks/hooks.json; then
-  _pass "hooks.json wires PreToolUse Bash to require-coordinator.js"
+  _pass "hooks.json wires PreToolUse Bash to require-coordinator.cjs"
 else
-  _fail "hooks.json wires PreToolUse Bash to require-coordinator.js" "no such matcher"
+  _fail "hooks.json wires PreToolUse Bash to require-coordinator.cjs" "no such matcher"
 fi
 
 if node -e '
   const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
   const pre = (s.hooks && s.hooks.PreToolUse) || [];
   const ok = pre.some(e => e.matcher === "Bash" &&
-    (e.hooks || []).some(h => (h.command || "").includes("require-coordinator.js")));
+    (e.hooks || []).some(h => (h.command || "").includes("require-coordinator.cjs")));
   process.exit(ok ? 0 : 1);
 ' ../settings-snippet.json; then
-  _pass "settings-snippet.json wires PreToolUse Bash to require-coordinator.js"
+  _pass "settings-snippet.json wires PreToolUse Bash to require-coordinator.cjs"
 else
-  _fail "settings-snippet.json wires PreToolUse Bash to require-coordinator.js" "no such matcher"
+  _fail "settings-snippet.json wires PreToolUse Bash to require-coordinator.cjs" "no such matcher"
 fi
 
-if diff -q "$HOOK_SRC" ../../../../hooks/require-coordinator.js >/dev/null 2>&1; then
+if diff -q "$HOOK_SRC" ../../../../hooks/require-coordinator.cjs >/dev/null 2>&1; then
   _pass "the plugin and asset copies of the hook are byte-identical"
 else
   _fail "the plugin and asset copies of the hook are byte-identical" "they differ"

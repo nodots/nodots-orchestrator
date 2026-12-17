@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fixture test for enforce-scope.js (N-1, N-12, N-15).
+# Fixture test for enforce-scope.cjs (N-1, N-12, N-15).
 #
 # Proves the hook enforces the lane from BOTH install locations. The defect it
 # pins: the hook used to derive the repo root from its own file location, which
@@ -13,7 +13,7 @@ set -uo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh
 
-HOOK_SRC="$(cd ../hooks && pwd -P)/enforce-scope.js"
+HOOK_SRC="$(cd ../hooks && pwd -P)/enforce-scope.cjs"
 assert_file "$HOOK_SRC" "the hook under test exists"
 
 TMPROOT=$(mktemp -d)
@@ -58,15 +58,15 @@ git -C "$NOSCOPE" commit -qm "fixture"
 # --- the two install shapes ---------------------------------------------------
 # manual: the hook sits at <repo>/.claude/hooks/, so <here>/../.. IS the repo.
 mkdir -p "$REPO/.claude/hooks" "$NOSCOPE/.claude/hooks"
-cp "$HOOK_SRC" "$REPO/.claude/hooks/enforce-scope.js"
-cp "$HOOK_SRC" "$NOSCOPE/.claude/hooks/enforce-scope.js"
-MANUAL="$REPO/.claude/hooks/enforce-scope.js"
-MANUAL_NOSCOPE="$NOSCOPE/.claude/hooks/enforce-scope.js"
+cp "$HOOK_SRC" "$REPO/.claude/hooks/enforce-scope.cjs"
+cp "$HOOK_SRC" "$NOSCOPE/.claude/hooks/enforce-scope.cjs"
+MANUAL="$REPO/.claude/hooks/enforce-scope.cjs"
+MANUAL_NOSCOPE="$NOSCOPE/.claude/hooks/enforce-scope.cjs"
 
 # plugin: the hook sits outside the repo, so <here>/../.. is NOT the repo.
 mkdir -p "$TMPROOT/fake-plugin/hooks"
-cp "$HOOK_SRC" "$TMPROOT/fake-plugin/hooks/enforce-scope.js"
-PLUGIN="$TMPROOT/fake-plugin/hooks/enforce-scope.js"
+cp "$HOOK_SRC" "$TMPROOT/fake-plugin/hooks/enforce-scope.cjs"
+PLUGIN="$TMPROOT/fake-plugin/hooks/enforce-scope.cjs"
 
 # run_hook <hook> <abs file path> [cwd]   ("-" for a cwd-less event)
 # Sets EXIT, OUT, ERR. Always invoked from outside the fixture repo.
@@ -304,28 +304,28 @@ if node -e '
   const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
   const post = (s.hooks && s.hooks.PostToolUse) || [];
   const ok = post.some(e => e.matcher === "Bash" &&
-    (e.hooks || []).some(h => (h.command || "").includes("enforce-scope.js")));
+    (e.hooks || []).some(h => (h.command || "").includes("enforce-scope.cjs")));
   process.exit(ok ? 0 : 1);
 ' ../../../../hooks/hooks.json; then
-  _pass "hooks.json wires PostToolUse Bash to enforce-scope.js"
+  _pass "hooks.json wires PostToolUse Bash to enforce-scope.cjs"
 else
-  _fail "hooks.json wires PostToolUse Bash to enforce-scope.js" "no such matcher"
+  _fail "hooks.json wires PostToolUse Bash to enforce-scope.cjs" "no such matcher"
 fi
 
 # --- the lane matcher is copied, not shared: the two copies must not drift ----
 lane_region() { sed -n '/^\/\/ --- lane matcher: begin/,/^\/\/ --- lane matcher: end/p' "$1"; }
 ES_REGION=$(lane_region "$HOOK_SRC")
-RH_REGION=$(lane_region "$(dirname "$HOOK_SRC")/require-handoff.js")
-assert_nonempty "$ES_REGION" "enforce-scope.js carries the lane matcher region"
-assert_nonempty "$RH_REGION" "require-handoff.js carries the lane matcher region"
+RH_REGION=$(lane_region "$(dirname "$HOOK_SRC")/require-handoff.cjs")
+assert_nonempty "$ES_REGION" "enforce-scope.cjs carries the lane matcher region"
+assert_nonempty "$RH_REGION" "require-handoff.cjs carries the lane matcher region"
 if [ -n "$ES_REGION" ] && [ "$ES_REGION" = "$RH_REGION" ]; then
-  _pass "the lane matcher is identical in enforce-scope.js and require-handoff.js"
+  _pass "the lane matcher is identical in enforce-scope.cjs and require-handoff.cjs"
 else
-  _fail "the lane matcher is identical in enforce-scope.js and require-handoff.js" "the regions differ"
+  _fail "the lane matcher is identical in enforce-scope.cjs and require-handoff.cjs" "the regions differ"
 fi
 
 # --- the two shipped copies must not drift -----------------------------------
-if diff -q "$HOOK_SRC" ../../../../hooks/enforce-scope.js >/dev/null 2>&1; then
+if diff -q "$HOOK_SRC" ../../../../hooks/enforce-scope.cjs >/dev/null 2>&1; then
   _pass "the plugin and asset copies of the hook are byte-identical"
 else
   _fail "the plugin and asset copies of the hook are byte-identical" "they differ"

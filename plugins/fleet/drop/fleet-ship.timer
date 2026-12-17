@@ -1,0 +1,18 @@
+# systemd user timer on the remote machine: runs fleet-ship.service every 5
+# minutes. See plugins/fleet/DROP.md.
+#
+# Install as ~/.config/systemd/user/fleet-ship.timer, then:
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now fleet-ship.timer
+#   loginctl enable-linger "$USER"     # keep user units running without a login
+
+[Unit]
+Description=Ship this fleet's snapshot to the fleet UI host every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Unit=fleet-ship.service
+
+[Install]
+WantedBy=timers.target

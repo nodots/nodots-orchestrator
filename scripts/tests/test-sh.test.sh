@@ -24,11 +24,11 @@ ASSETS=$AWP/skills/agentic-work-packages/assets
 fixture() {
   local d="$TMP/$1" h
   mkdir -p "$d/$HOOKS" "$d/$ASSETS/hooks" "$d/$ASSETS/tests" "$d/plugins/fleet/tests" "$d/scripts/tests" "$d/evals/tests" "$d/evals/gates" "$d/.claude/hooks"
-  echo 'module.exports = 1;' > "$d/$HOOKS/a.js"
-  echo 'module.exports = "scope";' > "$d/$HOOKS/enforce-scope.js"
-  echo 'module.exports = "handoff";' > "$d/$HOOKS/require-handoff.js"
-  for h in a.js enforce-scope.js require-handoff.js; do cp "$d/$HOOKS/$h" "$d/$ASSETS/hooks/$h"; done
-  for h in enforce-scope.js require-handoff.js; do cp "$d/$HOOKS/$h" "$d/.claude/hooks/$h"; done
+  echo 'module.exports = 1;' > "$d/$HOOKS/a.cjs"
+  echo 'module.exports = "scope";' > "$d/$HOOKS/enforce-scope.cjs"
+  echo 'module.exports = "handoff";' > "$d/$HOOKS/require-handoff.cjs"
+  for h in a.cjs enforce-scope.cjs require-handoff.cjs; do cp "$d/$HOOKS/$h" "$d/$ASSETS/hooks/$h"; done
+  for h in enforce-scope.cjs require-handoff.cjs; do cp "$d/$HOOKS/$h" "$d/.claude/hooks/$h"; done
   echo '# Worker contract' > "$d/$ASSETS/worker-contract.md"
   cp "$d/$ASSETS/worker-contract.md" "$d/.claude/worker-contract.md"
   printf '#!/usr/bin/env bash\necho "  --- 3 checks, 0 failed"\nexit 0\n' > "$d/plugins/fleet/tests/ok.test.sh"
@@ -96,17 +96,17 @@ assert_ne "0" "$RC" "an empty evals/gates glob exits non-zero"
 assert_contains "$OUT" "No eval tests found in evals/gates" "an empty evals/gates glob is reported"
 
 T=$(fixture hook-differs)
-echo 'module.exports = 2;' > "$T/$ASSETS/hooks/a.js"
+echo 'module.exports = 2;' > "$T/$ASSETS/hooks/a.cjs"
 run_in "$T"
 assert_ne "0" "$RC" "a differing hook copy exits non-zero"
 
 T=$(fixture hook-missing)
-rm "$T/$ASSETS/hooks/a.js"
+rm "$T/$ASSETS/hooks/a.cjs"
 run_in "$T"
 assert_ne "0" "$RC" "a missing hook copy exits non-zero"
 
 T=$(fixture no-hooks)
-rm "$T/$HOOKS"/*.js
+rm "$T/$HOOKS"/*.cjs
 run_in "$T"
 assert_ne "0" "$RC" "no hooks exits non-zero"
 assert_contains "$OUT" "No plugin hooks found" "no hooks is reported as an empty glob"
@@ -114,27 +114,27 @@ assert_contains "$OUT" "No plugin hooks found" "no hooks is reported as an empty
 T=$(fixture installed-healthy)
 run_in "$T"
 assert_eq "0" "$RC" "installed hooks and contract that match exit 0"
-assert_contains "$OUT" "PASS  .claude/hooks/enforce-scope.js" "a matching installed hook gets a PASS line"
-assert_contains "$OUT" "PASS  .claude/hooks/require-handoff.js" "each installed hook gets its own PASS line"
+assert_contains "$OUT" "PASS  .claude/hooks/enforce-scope.cjs" "a matching installed hook gets a PASS line"
+assert_contains "$OUT" "PASS  .claude/hooks/require-handoff.cjs" "each installed hook gets its own PASS line"
 assert_contains "$OUT" "PASS  .claude/worker-contract.md" "a matching installed contract gets a PASS line"
 
 T=$(fixture installed-hook-differs)
-echo 'module.exports = "edited";' > "$T/.claude/hooks/enforce-scope.js"
+echo 'module.exports = "edited";' > "$T/.claude/hooks/enforce-scope.cjs"
 run_in "$T"
 assert_ne "0" "$RC" "an installed hook that differs exits non-zero"
-assert_contains "$OUT" "FAIL  .claude/hooks/enforce-scope.js differs" "an installed hook that differs is named"
+assert_contains "$OUT" "FAIL  .claude/hooks/enforce-scope.cjs differs" "an installed hook that differs is named"
 
 T=$(fixture installed-hook-missing)
-rm "$T/.claude/hooks/require-handoff.js"
+rm "$T/.claude/hooks/require-handoff.cjs"
 run_in "$T"
 assert_ne "0" "$RC" "a missing installed hook exits non-zero"
-assert_contains "$OUT" "FAIL  Missing installed hook: .claude/hooks/require-handoff.js" "a missing installed hook is named"
+assert_contains "$OUT" "FAIL  Missing installed hook: .claude/hooks/require-handoff.cjs" "a missing installed hook is named"
 
 T=$(fixture installed-other-hook-differs)
-echo 'module.exports = 3;' > "$T/.claude/hooks/a.js"
+echo 'module.exports = 3;' > "$T/.claude/hooks/a.cjs"
 run_in "$T"
 assert_ne "0" "$RC" "any other installed plugin hook that differs exits non-zero"
-assert_contains "$OUT" "FAIL  .claude/hooks/a.js differs" "the other differing installed hook is named"
+assert_contains "$OUT" "FAIL  .claude/hooks/a.cjs differs" "the other differing installed hook is named"
 
 T=$(fixture contract-differs)
 echo '# Edited contract' > "$T/.claude/worker-contract.md"

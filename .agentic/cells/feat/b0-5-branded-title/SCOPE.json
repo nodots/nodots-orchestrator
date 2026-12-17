@@ -1,0 +1,45 @@
+{
+  "feature": "b0-5-branded-title",
+  "project": "nodots-orchestrator",
+  "branch": "feat/b0-5-branded-title",
+  "baseBranch": "development",
+  "allowedPaths": [
+    "plugins/fleet/ui/index.html",
+    "plugins/fleet/ui/src/App.jsx",
+    "plugins/fleet/ui/src/App.test.jsx",
+    "plugins/fleet/ui/src/main.test.jsx",
+    "plugins/fleet/ui/e2e/smoke.spec.js"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/ui/src/views/**",
+    "plugins/fleet/ui/src/theme.js",
+    "plugins/fleet/src/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/tests/**",
+    "plugins/fleet/ui/package.json",
+    "plugins/fleet/ui/package-lock.json",
+    "plugins/fleet/ui/dist/**",
+    "plugins/fleet/ui/src/api.js",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**"
+  ],
+  "dependsOn": [
+    "feat/b0-1-backlog-column"
+  ],
+  "estimatedScope": "two strings and three test updates",
+  "execution": {
+    "model": "cheapest",
+    "pattern": "solo",
+    "window": "default; autocompact on",
+    "agents": [],
+    "verifiedBy": "bash scripts/test.sh (src/App.test.jsx, src/main.test.jsx, e2e/smoke.spec.js)"
+  }
+}

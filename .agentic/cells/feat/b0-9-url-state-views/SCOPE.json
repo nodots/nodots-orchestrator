@@ -1,0 +1,49 @@
+{
+  "feature": "b0-9-url-state-views",
+  "project": "nodots-orchestrator",
+  "branch": "feat/b0-9-url-state-views",
+  "baseBranch": "development",
+  "allowedPaths": [
+    "plugins/fleet/ui/src/views/Cycles.jsx",
+    "plugins/fleet/ui/src/views/Board.jsx",
+    "plugins/fleet/ui/test/cycles.test.jsx",
+    "plugins/fleet/ui/src/views/Board.test.jsx",
+    "plugins/fleet/ui/test/url-state-views.test.jsx",
+    "plugins/fleet/ui/e2e/url-state-views.spec.js"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/ui/src/App.jsx",
+    "plugins/fleet/ui/src/urlState.js",
+    "plugins/fleet/ui/src/views/index.js",
+    "plugins/fleet/ui/src/theme.js",
+    "plugins/fleet/src/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/tests/**",
+    "plugins/fleet/ui/package.json",
+    "plugins/fleet/ui/package-lock.json",
+    "plugins/fleet/ui/dist/**",
+    "plugins/fleet/ui/src/api.js",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**"
+  ],
+  "dependsOn": [
+    "feat/b0-3-compact-cards",
+    "feat/b0-4-blocked-chart",
+    "feat/b0-8-url-state"
+  ],
+  "estimatedScope": "three parameters wired in two views",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}

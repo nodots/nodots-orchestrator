@@ -101,6 +101,22 @@ assert_eq "Phase 2 · Features" "$(row P1.5 'p.phase')" "P1.5: the phase line"
 assert_eq "false null" "$(row P1.7 '[p.launchable, JSON.stringify(p.worker)].join(" ")')" "P1.7: no worker label, not launchable"
 assert_eq "false false" "$(row P1.5 '[p.depsMerged, p.launchable].join(" ")')" "P1.5: queued for owned worker a, but its dependency is not merged"
 assert_eq "true false jack" "$(row P1.6 '[p.depsMerged, p.launchable, p.worker].join(" ")')" "P1.6: queued, deps merged, but worker jack is external"
+assert_eq "true" "$(printf '%s' "$PK" | js 'b.packages.every(p => p.package === true)')" "packages: every fixture row is a package (a SCOPE.json block or a cell: label)"
+ROWS=$(FLEET="$FLEET" node <<'JS'
+const { rowsOf } = require(process.env.FLEET + '/src/ui/model');
+const issue = (number, labels, body) => ({ number, title: `X${number} t`, state: 'OPEN', labels, body });
+const fence = '`'.repeat(3);
+const data = { pulls: [], comments: {}, issues: [
+  issue(1, ['admin'], 'a gate, no scope'),
+  issue(2, ['cell:queued'], 'labelled, no scope'),
+  issue(3, [], '## SCOPE.json\nnone here'),
+  issue(4, [], `${fence}json\n{"branch":"feat/x"}\n${fence}`),
+] };
+const { rows } = rowsOf(data, { stampMod: { STAMP: /x^/ }, ownedIds: [], sessions: {} });
+console.log(rows.map(r => r.package).join(' '));
+JS
+)
+assert_eq "false true true true" "$ROWS" "rowsOf: an issue with no cell: label and no SCOPE.json is not a package; a label, a SCOPE.json heading or a block makes one"
 assert_eq "false" "$(row P1.2 'p.launchable')" "P1.2: has a session, not launchable"
 assert_eq "false false true" "$(row P1.9 '[p.depsMerged, p.launchable, p.problems.length > 0].join(" ")')" "P1.9: queued for owned worker a, but a SCOPE.json that does not parse: depsMerged and launchable false, the problem named"
 # One package per launch-predicate clause, each failing only that clause.

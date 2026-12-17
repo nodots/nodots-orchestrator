@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/standards-preamble.js\""
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/standards-preamble.cjs\""
           }
         ]
       }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/enforce-scope.js\""
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/enforce-scope.cjs\""
           }
         ]
       },
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/require-coordinator.js\""
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/require-coordinator.cjs\""
           }
         ]
       }
@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/enforce-scope.js\""
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/enforce-scope.cjs\""
           }
         ]
       }
@@ -47,7 +47,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/require-handoff.js\""
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/require-handoff.cjs\""
           }
         ]
       }

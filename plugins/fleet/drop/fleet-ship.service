@@ -1,0 +1,25 @@
+# systemd user unit on the remote machine: export this fleet's snapshot, then
+# ship it to the UI host's drop directory. fleet-ship.timer runs it every 5
+# minutes. See plugins/fleet/DROP.md.
+#
+# Install as ~/.config/systemd/user/fleet-ship.service and edit the four
+# Environment lines:
+#   PLUGIN   the installed fleet plugin directory
+#   CONFIG   this fleet's fleet.config.json
+#   DEST     the drop account on the UI host
+#   HOSTNAME_LABEL  the host label the UI shows for this snapshot
+
+[Unit]
+Description=Export this fleet's snapshot and ship it to the fleet UI host
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PLUGIN=%h/.claude/plugins/fleet
+Environment=CONFIG=%h/fleet/fleet.config.json
+Environment=DEST=fleet-drop@ui-host.example
+Environment=HOSTNAME_LABEL=%H
+ExecStartPre=/bin/mkdir -p -m 0700 %h/.cache/fleet-ship
+ExecStart=/usr/bin/env node ${PLUGIN}/bin/fleet.js export --config ${CONFIG} --host ${HOSTNAME_LABEL} --out %h/.cache/fleet-ship/snapshot.json
+ExecStart=/bin/sh ${PLUGIN}/bin/fleet-ship-snapshot --file %h/.cache/fleet-ship/snapshot.json --dest ${DEST} --identity %h/.ssh/fleet_drop

@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Fixture test for enforce-scope-staged.js.
+# Fixture test for enforce-scope-staged.cjs.
 #
 # Real git repos. What is under test: no SCOPE.json is unrestricted, an
 # out-of-lane staged file is refused and named, coordination files and cell
-# directories resolve as enforce-scope.js resolves them, and a broken
+# directories resolve as enforce-scope.cjs resolves them, and a broken
 # SCOPE.json fails open and says so.
 set -uo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh
 
-HOOK="$(cd ../hooks && pwd -P)/enforce-scope-staged.js"
+HOOK="$(cd ../hooks && pwd -P)/enforce-scope-staged.cjs"
 assert_file "$HOOK" "the hook under test exists"
 
 TMPROOT=$(mktemp -d)

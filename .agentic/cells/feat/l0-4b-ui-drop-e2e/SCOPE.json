@@ -1,0 +1,45 @@
+{
+  "feature": "l0-4b-ui-drop-e2e",
+  "project": "nodots-orchestrator",
+  "branch": "feat/l0-4b-ui-drop-e2e",
+  "baseBranch": "development",
+  "allowedPaths": [
+    "plugins/fleet/ui/e2e/drop.spec.js"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/ui/e2e/server.js",
+    "plugins/fleet/ui/playwright.config.js",
+    "plugins/fleet/ui/vite.config.js",
+    "plugins/fleet/ui/src/**",
+    "plugins/fleet/ui/test/**",
+    "plugins/fleet/src/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/tests/**",
+    "plugins/fleet/drop/**",
+    "plugins/fleet/DROP.md",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/fleet/ui/package.json",
+    "plugins/fleet/ui/package-lock.json",
+    "plugins/fleet/ui/dist/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**"
+  ],
+  "dependsOn": [
+    "feat/l0-3-drop-peer-reader",
+    "feat/l0-4-ui-drop-fleet"
+  ],
+  "estimatedScope": "one Playwright spec with its own server",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}

@@ -2,15 +2,15 @@
 # The SessionStart standards-preamble hook prints the repo's standards from
 # .claude/standards.json, and nothing in a repo without one.
 #
-# Runs against both shipped copies of standards-preamble.js, so a gap in either
+# Runs against both shipped copies of standards-preamble.cjs, so a gap in either
 # copy fails the test. Every case checks the exit status, because stdout reaches
 # the model only on exit 0 and the hook must never exit non-zero.
 set -uo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh
 
-ASSET_HOOK="$(cd ../hooks && pwd -P)/standards-preamble.js"
-PLUGIN_HOOK="$(cd ../../../../hooks && pwd -P)/standards-preamble.js"
+ASSET_HOOK="$(cd ../hooks && pwd -P)/standards-preamble.cjs"
+PLUGIN_HOOK="$(cd ../../../../hooks && pwd -P)/standards-preamble.cjs"
 assert_file "$ASSET_HOOK" "the asset copy of the hook exists"
 assert_file "$PLUGIN_HOOK" "the plugin copy of the hook exists"
 

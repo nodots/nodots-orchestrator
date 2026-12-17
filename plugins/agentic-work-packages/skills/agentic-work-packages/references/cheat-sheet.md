@@ -28,7 +28,7 @@ before a push, or keeping AI tooling files out of git.
 | "Create an implementation plan from the docs in `docs/`. Use the agentic packages skill." | Explores the code, then writes the epic and its packages and gates (`references/epic.md`, `cell.md`, `gate.md`). |
 | "Create an epic with a plan for closing these gaps." | Same, starting from a review or a list in the conversation. |
 | "File the packages as issues under the epic." | Creates the package and gate issues with parent links, `SCOPE.json` blocks and dependencies. |
-| "Install the hooks and worker contract in the repo." | Installs `enforce-scope.js`, `require-handoff.js` and `.claude/worker-contract.md` in each target repo. |
+| "Install the hooks and worker contract in the repo." | Installs `enforce-scope.cjs`, `require-handoff.cjs` and `.claude/worker-contract.md` in each target repo. |
 | "Next steps before we begin work?" | Runs the pre-dispatch checklist (`agentic-work-packages` SKILL.md) and reports what is missing. |
 
 ## 2. Approve

@@ -47,7 +47,7 @@ test('the registry holds seven views, Now first', () => {
 
 test('the app bar has the title, a fleet picker, and Dry run and Run cycle enabled once a fleet is loaded', async () => {
   render(<App />);
-  expect(screen.getByRole('heading', { name: 'Fleet', level: 1 })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Nodots Agent Fleet', level: 1 })).toBeTruthy();
   expect(await screen.findByRole('combobox', { name: 'Fleet' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Dry run' }).disabled).toBe(false);
   expect(screen.getByRole('button', { name: 'Run cycle' }).disabled).toBe(false);
@@ -97,6 +97,29 @@ test('switching fleets never shows the old fleet\'s packages under the new fleet
   await screen.findByRole('region', { name: 'Merged' });
   // The Board mounts once for fleet two, on fleet two's packages: one sessions read.
   expect(fetchMock.mock.calls.filter(([p]) => p === '/api/fleets/two/sessions')).toHaveLength(1);
+});
+
+// B0.8: the fleet and the view come from the URL fragment.
+test('a fleet parameter naming the second fleet opens it', async () => {
+  window.history.replaceState(null, '', '#view=board&fleet=two');
+  render(<App />);
+  await screen.findByRole('region', { name: 'Merged' });
+  expect(screen.getByRole('combobox', { name: 'Fleet' }).value).toBe('two');
+  expect(within(tile('Packages')).getByTestId('tile-value').textContent).toBe('1');
+  expect(fetchMock.mock.calls.map(([p]) => p)).not.toContain('/api/fleets/one/packages');
+});
+
+test('an unknown view and a fleet not in the list fall back to Now on the first fleet, with no error shown', async () => {
+  window.history.replaceState(null, '', '#view=nope&fleet=gone');
+  const errors = vi.spyOn(console, 'error');
+  render(<App />);
+  expect(await screen.findByRole('heading', { name: 'Now', level: 2 })).toBeTruthy();
+  expect(screen.getByRole('combobox', { name: 'Fleet' }).value).toBe('one');
+  expect(within(tile('Packages')).getByTestId('tile-value').textContent).toBe('6');
+  // Now lists items needing a person as warning alerts; no error alert is shown.
+  expect(screen.queryAllByRole('alert').filter(el => el.className.includes('MuiAlert-colorError'))).toEqual([]);
+  expect(errors).not.toHaveBeenCalled();
+  errors.mockRestore();
 });
 
 test('a 401 shows the expired-session message', async () => {

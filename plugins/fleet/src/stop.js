@@ -27,7 +27,7 @@
  * saved · 79 another cycle holds the lock.
  */
 
-const { isAlive, processStart } = require('./exec');
+const { isAlive, sameProcess } = require('./exec');
 const { groupAlive } = require('./reap');
 const { EXIT } = require('./cycle');
 
@@ -57,7 +57,7 @@ function waitGone(pid, ms) {
 
 function isLive(s) {
   return Boolean(s && ['launching', 'running'].includes(s.status) && s.pid && isAlive(s.pid)
-    && (!s.procStart || processStart(s.pid) === s.procStart));
+    && sameProcess(s.pid, s.procStart));
 }
 
 // stop(cfg, { issue, apply, reason }, { store, tracker, now }) -> { exit, summary, report }

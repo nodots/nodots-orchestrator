@@ -173,6 +173,31 @@ assert_eq "no" "$([ -e "$LOG/T1.3.1.term" ] && echo yes || echo no)" "a dry run 
 assert_eq "undefined" "$(session 's.stopRequested')" "a dry run records nothing"
 assert_eq "$W0" "$(writes)" "a dry run writes nothing to the tracker"
 
+# --- B''. process identity: a reused pid is not running; a drifted legacy record is --
+# set_proc_start <js expr over lstart, shift> -- rewrite the session's procStart.
+set_proc_start() {
+  node - "$TMP/state/state.json" "$1" <<'JS'
+const fs = require('fs'); const [file, expr] = process.argv.slice(2);
+const st = JSON.parse(fs.readFileSync(file, 'utf8')); const s = st.sessions[12];
+const lstart = require('child_process').execFileSync('ps', ['-o', 'lstart=', '-p', String(s.pid)], { encoding: 'utf8' }).trim();
+const D = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']; const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const p2 = n => String(n).padStart(2, '0');
+const shift = ms => { const d = new Date(Date.parse(lstart) + ms); return `${D[d.getDay()]} ${M[d.getMonth()]} ${String(d.getDate()).padStart(2, ' ')} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())} ${d.getFullYear()}`; };
+s.procStart = eval(expr);
+fs.writeFileSync(file, JSON.stringify(st, null, 2));
+JS
+}
+REAL_START=$(session 's.procStart')
+set_proc_start "'jiffies:1'"
+OUT=$(fleet stop 12 --reason 'reused pid' 2>&1)
+assert_contains "$OUT" "not running" "a session whose recorded jiffies start differs (a reused pid) is not running"
+sleep 0.5
+assert_eq "no" "$([ -e "$LOG/T1.3.1.term" ] && echo yes || echo no)" "and it is not signalled"
+# A record an earlier release wrote: ps lstart, drifted 5 s as btime moves on
+# WSL2. Section C stops the worker through it.
+set_proc_start "shift(5000)"
+assert_ne "$REAL_START" "$(session 's.procStart')" "the session now carries a drifted legacy lstart record"
+
 # --- C. stop --apply: SIGTERM, then SIGKILL after the grace -------------------------
 T0=$(date +%s)
 OUT=$(fleet stop 12 --apply --reason 'wrong approach' 2> "$TMP/stop.err"); EXIT=$?

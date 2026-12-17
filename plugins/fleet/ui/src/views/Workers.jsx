@@ -25,6 +25,10 @@ import FleetGroup, { PeerNote } from '../components/FleetGroup.jsx';
 // worker's branch and PR from the shell's packages, since fleet cannot see its
 // session. Budget spend is shown only when the session record carries costUsd.
 //
+// The detail panel shows a worker's activity (its transcript's last events and
+// its running commands), its log tail and its worktree, and refetches the
+// detail every 15 s while the selected worker's session is alive.
+//
 // A live session has a Stop button: it asks for a reason, then runs
 // POST /api/fleets/:id/actions/stop (routes/stop.js, `fleet stop --apply`) and
 // reloads the workers.
@@ -32,6 +36,7 @@ import FleetGroup, { PeerNote } from '../components/FleetGroup.jsx';
 const LIVE = ['launching', 'running'];
 const STATE_COLOR = { running: 'success', stopped: 'error', parked: 'warning', assigned: 'info', idle: 'default' };
 const TICK_MS = 30 * 1000;
+const POLL_MS = 15 * 1000;
 const MAX_REASON = 500;
 
 // The open, unmerged packages labeled for a worker.
@@ -63,6 +68,8 @@ export function elapsedText(session, timeoutMinutes, now) {
   if (!Number.isFinite(start)) return 'start time unknown';
   if (LIVE.includes(session.status)) {
     const ms = now - start;
+    // A drop fleet's sessions come without its timeout: the elapsed time alone.
+    if (typeof timeoutMinutes !== 'number') return `elapsed ${hm(ms)}`;
     return `elapsed ${hm(ms)} of ${timeoutMinutes}m${ms > timeoutMinutes * 60000 ? ' (over)' : ''}`;
   }
   const end = Date.parse(session.endedAt);
@@ -185,7 +192,7 @@ function StopDialog({ target, busy, onCancel, onStop }) {
   );
 }
 
-function WorkerCard({ id, mode, detailState, dispatchState, packages, now, onShow, onStop, note }) {
+function WorkerCard({ id, mode, detailState, dispatchState, packages, now, onShow, onStop, note, readOnly = false }) {
   const ok = detailState && detailState.status === 'ok';
   const detail = ok ? detailState.data : null;
   const session = detail ? detail.session : null;
@@ -204,12 +211,14 @@ function WorkerCard({ id, mode, detailState, dispatchState, packages, now, onSho
     body = (
       <>
         <SessionBlock detail={detail} dispatchState={dispatchState} packages={packages} now={now} />
-        <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-          <Button size="small" onClick={onShow}>Show log and worktree</Button>
-          {LIVE.includes(session.status) && session.alive && (
-            <Button size="small" color="error" onClick={onStop}>Stop</Button>
-          )}
-        </Stack>
+        {!readOnly && (
+          <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+            <Button size="small" onClick={onShow}>Show log and worktree</Button>
+            {LIVE.includes(session.status) && session.alive && (
+              <Button size="small" color="error" onClick={onStop}>Stop</Button>
+            )}
+          </Stack>
+        )}
       </>
     );
   } else {
@@ -236,7 +245,72 @@ function WorkerCard({ id, mode, detailState, dispatchState, packages, now, onSho
   );
 }
 
-function DetailPanel({ detail }) {
+// An event's time, as HH:MM:SS UTC; the raw value when it is not a date.
+function eventTime(at) {
+  const ms = Date.parse(at);
+  return Number.isFinite(ms) ? new Date(ms).toISOString().slice(11, 19) : String(at ?? 'time unknown');
+}
+
+const MONO = { fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-word' };
+
+// What a live worker is doing now: the session transcript's last events, newest
+// last, and the commands running under its session. Every string is rendered as
+// a React text node, never as HTML.
+function ActivityBody({ activity, processes }) {
+  let events;
+  if (!activity) events = <Typography variant="body2" color="text.secondary">no session id in the session record</Typography>;
+  else if (!activity.exists) events = <Typography variant="body2">{`no transcript at ${activity.path}`}</Typography>;
+  else {
+    events = (
+      <>
+        <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>{activity.path}</Typography>
+        {activity.skipped > 0 && (
+          <Typography variant="caption" color="text.secondary" component="p">
+            {`${activity.skipped} line${activity.skipped === 1 ? '' : 's'} of the transcript ${activity.skipped === 1 ? 'was' : 'were'} not JSON`}
+          </Typography>
+        )}
+        {activity.events.length === 0
+          ? <Typography variant="body2">no event in the transcript yet</Typography>
+          : (
+            <Box sx={{ p: 1, bgcolor: 'action.hover', overflow: 'auto', maxHeight: 400 }}>
+              {activity.events.map((e, i) => (
+                <Box key={i} data-testid="activity-event" sx={{ ...MONO, py: 0.25 }}>
+                  <Box component="span" sx={{ color: 'text.secondary' }}>{eventTime(e.at)}</Box>
+                  {' '}
+                  <Box component="span" sx={{ fontWeight: 600, color: e.isError ? 'error.main' : 'inherit' }}>
+                    {e.kind === 'tool_result' && e.isError ? 'tool_result (error)' : e.kind}
+                  </Box>
+                  {' '}
+                  <Box component="span">{e.text}</Box>
+                </Box>
+              ))}
+            </Box>
+          )}
+      </>
+    );
+  }
+  let procs;
+  if (!Array.isArray(processes)) procs = <Typography variant="body2" color="text.secondary">the session is not alive</Typography>;
+  else if (processes.length === 0) procs = <Typography variant="body2">no running command</Typography>;
+  else {
+    procs = (
+      <Box sx={{ p: 1, bgcolor: 'action.hover', overflow: 'auto' }}>
+        {processes.map(p => (
+          <Box key={p.pid} data-testid="process" sx={MONO}>{`${p.pid} ${p.elapsed} ${p.args}`}</Box>
+        ))}
+      </Box>
+    );
+  }
+  return (
+    <>
+      {events}
+      <Typography variant="body2" sx={{ mt: 1 }}>Running commands (pid, elapsed, command)</Typography>
+      {procs}
+    </>
+  );
+}
+
+function DetailPanel({ detail, refreshError }) {
   const { log, worktree } = detail;
   let logBody;
   if (!log) logBody = <Typography variant="body2" color="text.secondary">no log path in the session record</Typography>;
@@ -271,6 +345,11 @@ function DetailPanel({ detail }) {
               {worktree.status.join('\n')}
             </Box>
           ))}
+        {Array.isArray(worktree.diffStat) && worktree.diffStat.length > 0 && (
+          <Box component="pre" data-testid="worktree-diffstat" sx={{ m: 0, mt: 1, p: 1, bgcolor: 'action.hover', overflow: 'auto', fontSize: 12 }}>
+            {worktree.diffStat.join('\n')}
+          </Box>
+        )}
         {(worktree.errors || []).map(e => <Alert key={e} severity="error" sx={{ mt: 1 }}>{e}</Alert>)}
       </>
     );
@@ -278,7 +357,10 @@ function DetailPanel({ detail }) {
   return (
     <Paper component="section" aria-label={`worker ${detail.worker} detail`} variant="outlined" sx={{ mt: 3, p: 2 }}>
       <Typography variant="h6" component="h3" sx={{ mb: 1 }}>{`Worker ${detail.worker}: log and worktree`}</Typography>
-      <Typography variant="subtitle2" component="h4">Log tail</Typography>
+      {refreshError && <Alert severity="error" sx={{ mb: 1 }}>{`refresh failed, showing the last read: ${refreshError.message}`}</Alert>}
+      <Typography variant="subtitle2" component="h4">Activity</Typography>
+      <ActivityBody activity={detail.activity} processes={detail.processes} />
+      <Typography variant="subtitle2" component="h4" sx={{ mt: 2 }}>Log tail</Typography>
       {logBody}
       <Typography variant="subtitle2" component="h4" sx={{ mt: 2 }}>Worktree</Typography>
       {wtBody}
@@ -329,9 +411,12 @@ function PeerWorkers({ packages }) {
 }
 
 // One fleet's workers, or with all (the shell's "All fleets" entries) every
-// fleet's, grouped by fleet. A peer's have no button.
+// fleet's, grouped by fleet. A peer's have no button: a GitHub peer's are the
+// worker labels on its packages, a drop fleet's its snapshot's workers and sessions.
 export default function Workers({ fleet, packages, all }) {
-  const one = (f, data) => (f.peer ? <PeerWorkers packages={data} /> : <FleetWorkers fleet={f} packages={data} />);
+  const one = (f, data) => (f.peer && !f.drop
+    ? <PeerWorkers packages={data} />
+    : <FleetWorkers fleet={f} packages={data} readOnly={Boolean(f.drop)} />);
   return (
     <Box>
       <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Workers</Typography>
@@ -343,7 +428,20 @@ export default function Workers({ fleet, packages, all }) {
 }
 Workers.allFleets = true;
 
-function FleetWorkers({ fleet, packages }) {
+// A worker's session among the fleet's (GET /sessions): one launching, running
+// or parked first, else the newest started; null when it has none. The rule of
+// GET /workers/:worker (src/ui/routes/worker-detail.js sessionOf).
+const HELD = ['launching', 'running', 'parked'];
+export function sessionOfWorker(sessions, worker) {
+  const mine = sessions.filter(s => s.worker === worker);
+  const held = mine.filter(s => HELD.includes(s.status));
+  const pool = held.length ? held : mine;
+  return pool.reduce((best, s) => (!best || String(s.startedAt) > String(best.startedAt) ? s : best), null);
+}
+
+// readOnly: a drop fleet's. Its workers have no detail route (a 404), so each
+// card is built from GET /sessions, and it has no Stop and no log or worktree.
+function FleetWorkers({ fleet, packages, readOnly = false }) {
   const workers = Object.entries(fleet.workers || {});
   const [dispatchState, setDispatchState] = useState({ status: 'loading' });
   const [details, setDetails] = useState({});
@@ -377,12 +475,29 @@ function FleetWorkers({ fleet, packages }) {
     let live = true;
     const base = `/api/fleets/${encodeURIComponent(fleet.id)}`;
     setDispatchState({ status: 'loading' });
-    get(`${base}/sessions`).then(
-      s => { if (live) setDispatchState({ status: 'ok', dispatches: (s && s.dispatches) || {} }); },
-      e => { if (live) setDispatchState({ status: 'error', error: e }); },
-    );
     const list = ids ? ids.split('\n') : [];
     setDetails(Object.fromEntries(list.map(id => [id, { status: 'loading' }])));
+    get(`${base}/sessions`).then(
+      s => {
+        if (!live) return;
+        setDispatchState({ status: 'ok', dispatches: (s && s.dispatches) || {} });
+        // A drop fleet's card: its worker's session from the snapshot. No
+        // timeout or budget is in it, so none is shown.
+        if (readOnly) {
+          const all = s && Array.isArray(s.sessions) ? s.sessions : [];
+          setDetails(Object.fromEntries(list.map(id => [id, {
+            status: 'ok',
+            data: { worker: id, session: sessionOfWorker(all, id), sessionTimeoutMinutes: null, maxBudgetUsd: null },
+          }])));
+        }
+      },
+      e => {
+        if (!live) return;
+        setDispatchState({ status: 'error', error: e });
+        if (readOnly) setDetails(Object.fromEntries(list.map(id => [id, { status: 'error', error: e }])));
+      },
+    );
+    if (readOnly) return () => { live = false; };
     for (const id of list) {
       get(`${base}/workers/${encodeURIComponent(id)}`).then(
         data => { if (live) setDetails(d => ({ ...d, [id]: { status: 'ok', data } })); },
@@ -390,13 +505,32 @@ function FleetWorkers({ fleet, packages }) {
       );
     }
     return () => { live = false; };
-  }, [fleet.id, ids, reload]);
+  }, [fleet.id, ids, reload, readOnly]);
 
   const rows = packages.packages;
   const shown = selected && details[selected] && details[selected].status === 'ok' ? details[selected].data : null;
 
+  // While the selected worker's session is alive, its detail is fetched again
+  // every POLL_MS; it stops when the session is not alive, another worker is
+  // selected, or the view unmounts. A failed refetch is shown on the panel,
+  // over the detail it last read, and the next one tries again.
+  const selectedAlive = !!(shown && shown.session && LIVE.includes(shown.session.status) && shown.session.alive);
+  useEffect(() => {
+    if (!selectedAlive) return undefined;
+    let live = true;
+    const path = `/api/fleets/${encodeURIComponent(fleet.id)}/workers/${encodeURIComponent(selected)}`;
+    const t = setInterval(() => {
+      get(path).then(
+        data => { if (live) setDetails(d => ({ ...d, [selected]: { status: 'ok', data } })); },
+        e => { if (live) setDetails(d => ({ ...d, [selected]: { ...d[selected], refreshError: e } })); },
+      );
+    }, POLL_MS);
+    return () => { live = false; clearInterval(t); };
+  }, [fleet.id, selected, selectedAlive]);
+
   return (
     <Box>
+      {readOnly && <PeerNote drop />}
       {dispatchState.status === 'error' && <Alert severity="error" sx={{ mb: 2 }}>{dispatchState.error.message}</Alert>}
       {workers.length === 0 && <Typography color="text.secondary">this fleet configures no worker</Typography>}
       <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap', rowGap: 2, alignItems: 'flex-start' }}>
@@ -412,10 +546,11 @@ function FleetWorkers({ fleet, packages }) {
             onShow={() => setSelected(id)}
             onStop={() => setStopping({ worker: id, session: details[id].data.session })}
             note={notes[id]}
+            readOnly={readOnly}
           />
         ))}
       </Stack>
-      {shown && <DetailPanel detail={shown} />}
+      {shown && <DetailPanel detail={shown} refreshError={details[selected].refreshError} />}
       <StopDialog target={stopping} busy={busy} onCancel={() => setStopping(null)} onStop={runStop} />
     </Box>
   );

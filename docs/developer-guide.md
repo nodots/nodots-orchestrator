@@ -69,7 +69,7 @@ bash scripts/test.sh
 One command, the same one CI runs. Workers run it before they stamp a PR. In
 order:
 
-1. Each `plugins/agentic-work-packages/hooks/*.js` is byte-identical to its copy
+1. Each `plugins/agentic-work-packages/hooks/*.cjs` is byte-identical to its copy
    in `skills/agentic-work-packages/assets/hooks/`.
 2. Every `.js` and `.sh` under `plugins/` parses (`scripts/check-syntax.sh`;
    a parse check, not a linter).
@@ -109,19 +109,19 @@ line when they cannot evaluate.
 
 | Hook | Event | Blocks |
 |---|---|---|
-| `enforce-scope.js` | `PreToolUse` on `Edit\|Write` | a write outside the branch's `SCOPE.json` lane (deny, never ask). No `SCOPE.json` means no restriction. Does not see shell writes, MCP or `NotebookEdit`. |
-| `require-handoff.js` | `Stop` | ending a turn on a dirty non-default branch with neither `HANDOFF.md` nor `BLOCKER.md`, or with a `HANDOFF.md` lacking the `Plan check` section. |
+| `enforce-scope.cjs` | `PreToolUse` on `Edit\|Write` | a write outside the branch's `SCOPE.json` lane (deny, never ask). No `SCOPE.json` means no restriction. Does not see shell writes, MCP or `NotebookEdit`. |
+| `require-handoff.cjs` | `Stop` | in a fleet worker (`FLEET_WORKER_ID` set) or on a branch a `SCOPE.json` governs: ending a turn on a dirty non-default branch with neither `HANDOFF.md` nor `BLOCKER.md`, or with a `HANDOFF.md` lacking the `Plan check` section. |
 
-Opt-in, not registered by the plugin: `require-handoff.js` as `TaskCompleted`,
+Opt-in, not registered by the plugin: `require-handoff.cjs` as `TaskCompleted`,
 `session-start-install-deps.sh` (`SessionStart`, remote sessions),
-`enforce-scope-staged.js` (git pre-commit). Wiring is in
+`enforce-scope-staged.cjs` (git pre-commit). Wiring is in
 `assets/settings-snippet-optional.json`.
 
 **Editing a hook:** the session changes `plugins/agentic-work-packages/hooks/<name>.js`,
 copies it byte-for-byte to `skills/agentic-work-packages/assets/hooks/<name>.js`,
 and, for the two installed in this repo, to `.claude/hooks/<name>.js`. `test.sh`
 checks the first pair; `ci.yml` checks the `.claude/` copies. The `.claude/`
-copy is live in the session making the edit, so a broken `enforce-scope.js` can
+copy is live in the session making the edit, so a broken `enforce-scope.cjs` can
 deny that session's next write.
 
 ### Coordinator scripts
@@ -343,7 +343,7 @@ Exit codes: `0` all passed, `1` an eval failed or did not run, `2` bad input.
 
 | Workflow | Trigger | Runs |
 |---|---|---|
-| `ci.yml` | push to `development`, every PR | `bash scripts/test.sh`; then the `.claude/hooks/*.js` and `.claude/worker-contract.md` match the plugin copies |
+| `ci.yml` | push to `development`, every PR | `bash scripts/test.sh`; then the `.claude/hooks/*.cjs` and `.claude/worker-contract.md` match the plugin copies |
 | `stamp-check.yml` | PR opened/synchronized/edited, PR comment created/edited/deleted | `scripts/check-stamp.js` on the PR |
 | `evals.yml` | manual (`workflow_dispatch`) only | the evals, gated on `evals/baseline.json` and the monthly ceiling; needs `ANTHROPIC_API_KEY` |
 

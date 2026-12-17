@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import Workers, { elapsedText, workerState } from '../src/views/Workers.jsx';
 
 const TOKEN = 'w'.repeat(64);
@@ -42,7 +42,23 @@ const details = {
     fleet: 'fleet', worker: 'a', mode: 'local', sessionTimeoutMinutes: 120, maxBudgetUsd: 25,
     session: session(),
     log: { path: '/state/logs/12-1.log', exists: true, truncated: false, lines: ['{"type":"system"}', 'Writing the failing test for the API layer.'] },
-    worktree: { path: '/wt/api-p1-2', exists: true, branch: 'feat/p1-2', status: ['?? new.txt'], lastCommit: { sha: 'abcdef0123456789abcdef0123456789abcdef01', subject: 'fixture: acme/api', date: '2026-11-27T20:00:00Z' } },
+    worktree: {
+      path: '/wt/api-p1-2', exists: true, branch: 'feat/p1-2', status: ['?? new.txt'],
+      diffStat: [' src/api.js | 12 ++++++------', ' 1 file changed, 6 insertions(+), 6 deletions(-)'],
+      lastCommit: { sha: 'abcdef0123456789abcdef0123456789abcdef01', subject: 'fixture: acme/api', date: '2026-11-27T20:00:00Z' },
+    },
+    activity: {
+      path: '/claude/projects/x/00000000-0000-4000-8000-000000000012.jsonl', exists: true, truncated: false, skipped: 1,
+      events: [
+        { at: '2026-11-27T21:00:10.000Z', kind: 'assistant', text: 'Writing the failing test for the API layer.' },
+        { at: '2026-11-27T21:00:20.000Z', kind: 'tool_use', text: 'Bash: bash scripts/test.sh' },
+        { at: '2026-11-27T21:01:00.000Z', kind: 'tool_result', text: 'FAIL  tests/api.test.sh', isError: true },
+        { at: '2026-11-27T21:02:00.000Z', kind: 'assistant', text: '<b>not bold</b>' },
+      ],
+    },
+    processes: [
+      { pid: 4242, ppid: 4200, elapsed: '09:50', args: 'sleep 590' },
+    ],
   },
   b: {
     fleet: 'fleet', worker: 'b', mode: 'local', sessionTimeoutMinutes: 120, maxBudgetUsd: 25,
@@ -148,6 +164,86 @@ test('the detail panel shows the log tail and the worktree state', async () => {
   expect(panel.getByText('/wt/api-p1-2 on feat/p1-2')).toBeTruthy();
   expect(panel.getByText('last commit abcdef0 fixture: acme/api')).toBeTruthy();
   expect(panel.getByTestId('worktree-status').textContent).toBe('?? new.txt');
+});
+
+test('the Activity section shows each event\'s time, kind and text, above the log', async () => {
+  render(<Workers fleet={fleet} packages={packages} />);
+  fireEvent.click(await within(card('a')).findByRole('button', { name: 'Show log and worktree' }));
+  const region = screen.getByRole('region', { name: 'worker a detail' });
+  const panel = within(region);
+  const headings = panel.getAllByRole('heading', { level: 4 }).map(h => h.textContent);
+  expect(headings.indexOf('Activity')).toBeGreaterThanOrEqual(0);
+  expect(headings.indexOf('Activity')).toBeLessThan(headings.indexOf('Log tail'));
+  expect(panel.getAllByTestId('activity-event').map(e => e.textContent)).toEqual([
+    '21:00:10 assistant Writing the failing test for the API layer.',
+    '21:00:20 tool_use Bash: bash scripts/test.sh',
+    '21:01:00 tool_result (error) FAIL  tests/api.test.sh',
+    '21:02:00 assistant <b>not bold</b>',
+  ]);
+  // Text is rendered as text, never as HTML.
+  expect(panel.getByText('<b>not bold</b>')).toBeTruthy();
+  expect(region.querySelector('b')).toBeNull();
+  expect(panel.getByText('1 line of the transcript was not JSON')).toBeTruthy();
+  // The running commands, with their elapsed time.
+  expect(panel.getAllByTestId('process').map(e => e.textContent)).toEqual(['4242 09:50 sleep 590']);
+  // The diff stat under the worktree status.
+  expect(panel.getByTestId('worktree-diffstat').textContent).toBe(' src/api.js | 12 ++++++------\n 1 file changed, 6 insertions(+), 6 deletions(-)');
+});
+
+test('no transcript, no process: the Activity section says so', async () => {
+  const ok = fetchMock.getMockImplementation();
+  fetchMock.mockImplementation(async (path) => {
+    if (path === '/api/fleets/fleet/workers/a') {
+      return new Response(JSON.stringify({ ...details.a, activity: { path: '/claude/projects/*/x.jsonl', exists: false, truncated: false, skipped: 0, events: null }, processes: [] }), { status: 200 });
+    }
+    return ok(path);
+  });
+  render(<Workers fleet={fleet} packages={packages} />);
+  fireEvent.click(await within(card('a')).findByRole('button', { name: 'Show log and worktree' }));
+  const panel = within(screen.getByRole('region', { name: 'worker a detail' }));
+  expect(panel.getByText('no transcript at /claude/projects/*/x.jsonl')).toBeTruthy();
+  expect(panel.getByText('no running command')).toBeTruthy();
+  expect(panel.queryByTestId('activity-event')).toBeNull();
+});
+
+test('the selected live worker\'s detail is fetched again every 15 s; a worker not alive is not', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  vi.setSystemTime(NOW);
+  const calls = id => fetchMock.mock.calls.filter(([p]) => p === `/api/fleets/fleet/workers/${id}`).length;
+  const ok = fetchMock.getMockImplementation();
+  let polled = false;
+  fetchMock.mockImplementation(async (path) => {
+    if (path === '/api/fleets/fleet/workers/a' && calls('a') > 1) {
+      polled = true;
+      const later = { ...details.a.activity, events: [...details.a.activity.events, { at: '2026-11-27T21:03:00.000Z', kind: 'tool_use', text: 'Bash: sleep 590' }] };
+      return new Response(JSON.stringify({ ...details.a, activity: later }), { status: 200 });
+    }
+    return ok(path);
+  });
+  const { unmount } = render(<Workers fleet={fleet} packages={packages} />);
+  fireEvent.click(await within(card('a')).findByRole('button', { name: 'Show log and worktree' }));
+  expect(calls('a')).toBe(1);
+  await act(async () => { vi.advanceTimersByTime(14_999); });
+  expect(calls('a')).toBe(1);
+  await act(async () => { vi.advanceTimersByTime(1); });
+  expect(calls('a')).toBe(2);
+  expect(polled).toBe(true);
+  expect(within(screen.getByRole('region', { name: 'worker a detail' })).getByText('Bash: sleep 590')).toBeTruthy();
+  await act(async () => { vi.advanceTimersByTime(15_000); });
+  expect(calls('a')).toBe(3);
+
+  // Worker b's session is not alive: selecting it stops the refetch.
+  fireEvent.click(within(card('b')).getByRole('button', { name: 'Show log and worktree' }));
+  const before = { a: calls('a'), b: calls('b') };
+  await act(async () => { vi.advanceTimersByTime(60_000); });
+  expect({ a: calls('a'), b: calls('b') }).toEqual(before);
+
+  // Unmounted, the live worker is not fetched again.
+  fireEvent.click(within(card('a')).getByRole('button', { name: 'Show log and worktree' }));
+  unmount();
+  const gone = calls('a');
+  await act(async () => { vi.advanceTimersByTime(60_000); });
+  expect(calls('a')).toBe(gone);
 });
 
 test('an absent log or worktree is said to be absent', async () => {

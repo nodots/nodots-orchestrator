@@ -183,7 +183,6 @@ function pluginEnabled(settings, key) {
 }
 
 function hookWiredByPath(settings, name) {
-  // .js, or .cjs in a target whose package.json sets "type": "module" (install.js).
   const file = new RegExp(`(^|[\\\\/"'\\s])${name}\\.c?js(["'\\s]|$)`);
   const events = settings && settings.hooks && typeof settings.hooks === 'object' ? Object.values(settings.hooks) : [];
   return events.some(groups => Array.isArray(groups) && groups.some(g => g && Array.isArray(g.hooks)
@@ -202,7 +201,7 @@ function checkIsolation(cfg, target, manifest) {
   const absent = viaPlugin ? [] : WORKER_HOOKS.filter(h => !hookWiredByPath(settings, h));
   if (absent.length) {
     const where = settings ? `${PROJECT_SETTINGS} on ${ref} does not provide` : `there is no ${PROJECT_SETTINGS} on ${ref} to provide`;
-    return { ok: false, stage: 'hooks-missing', error: `${target.repo}: ${where} ${absent.join(' or ')}, and an isolated worker (--setting-sources project,local) loads no plugin enabled only in user settings, so ${absent.length > 1 ? 'those hooks' : 'that hook'} would not run. Fix it in that file either way: wire each hook by path in a hooks command (node "$CLAUDE_PROJECT_DIR/.claude/hooks/<hook>.js"), or set enabledPlugins["${HOOKS_PLUGIN}@<marketplace>"] to true. Or set isolateWorkers to false in fleet.config.json` };
+    return { ok: false, stage: 'hooks-missing', error: `${target.repo}: ${where} ${absent.join(' or ')}, and an isolated worker (--setting-sources project,local) loads no plugin enabled only in user settings, so ${absent.length > 1 ? 'those hooks' : 'that hook'} would not run. Fix it in that file either way: wire each hook by path in a hooks command (node "$CLAUDE_PROJECT_DIR/.claude/hooks/<hook>.cjs"), or set enabledPlugins["${HOOKS_PLUGIN}@<marketplace>"] to true. Or set isolateWorkers to false in fleet.config.json` };
   }
   const missing = manifest ? manifest.plugins.map(p => `${p.name}@${p.marketplace}`).filter(k => !pluginEnabled(settings, k)) : [];
   if (missing.length) {
@@ -269,7 +268,12 @@ function standardsRecord(manifest, sc) {
 
 function standardsLines(target, title, sc, manifest) {
   const rel = target.standards.manifest;
-  const lines = [`Standards for ${target.repo} are in ${rel} in this worktree. Before you claim ${title}, run every check in order and quote each command with its summary in the VERIFIED stamp: ${manifest.checks.map(c => `${c.name}: ${c.command}`).join('; ')}`];
+  const checks = manifest.checks.map(c => `${c.name}: ${c.command}`).join('; ');
+  // A GitHub Actions target may run the checks on the PR; the CI run is then
+  // the evidence, and the worker does not run the full set a second time.
+  const lines = [(target.ci && target.ci.gate) === 'external'
+    ? `Standards for ${target.repo} are in ${rel} in this worktree. Before you claim ${title}, run every check in order and quote each command with its summary in the VERIFIED stamp: ${checks}`
+    : `Standards for ${target.repo} are in ${rel} in this worktree. Checks: ${checks}. Before you claim ${title}: if a workflow in .github/workflows runs these checks on pull requests, CI is the evidence. Do not run them all here: run the tests your change touches, open the PR, wait for its checks at the head, and stamp VERIFIED against the CI run (worker contract §6 step 2). If no workflow runs them, run every check in order and quote each command with its summary in the VERIFIED stamp.`];
   const rules = applicableRules(manifest, sc.allowedPaths);
   lines.push(rules.length
     ? `Rules for your lane; read each doc before changing code under its paths: ${rules.map(r => `${r.doc} (${r.paths ? r.paths.join(', ') : 'all paths'})`).join('; ')}`
@@ -586,4 +590,4 @@ function localWorktreeOnBranch(cfg, target, id, branch) {
   return r.status === 0 && r.stdout.trim() === branch ? wt : null;
 }
 
-module.exports = { localWorktreeOnBranch, launch, preflight, hookWiredByPath, baseRef, baseBranch, laneScope, baseRefExists, createIntegrationCommand, prepareWorktree, checkoutWorktree, readIdentity, buildPrompt, buildArgs, workerEnv, declaredRepo, targetFor, tierUp, TIERS, pathsOverlap, applicableRules, instructionFilesFrom };
+module.exports = { localWorktreeOnBranch, launch, preflight, baseRef, baseBranch, laneScope, baseRefExists, createIntegrationCommand, prepareWorktree, checkoutWorktree, readIdentity, buildPrompt, buildArgs, workerEnv, declaredRepo, targetFor, tierUp, TIERS, pathsOverlap, applicableRules, instructionFilesFrom, HOOKS_PLUGIN };
