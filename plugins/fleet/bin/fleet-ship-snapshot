@@ -1,0 +1,107 @@
+#!/bin/sh
+# fleet-ship-snapshot: upload one fleet snapshot to a drop directory by sftp.
+#
+#   fleet-ship-snapshot --file <snapshot> --dest <user@host> [--dir <remote dir>]
+#                       [--identity <key>] [--port <n>]
+#
+# Runs `sftp -b - -o BatchMode=yes` with the batch
+#
+#   cd <remote dir>                      (only with --dir)
+#   put <snapshot> snapshot.json.tmp
+#   rename snapshot.json.tmp snapshot.json
+#
+# so a reader of snapshot.json never sees a partial file (L-D6): OpenSSH's sftp
+# renames with the posix-rename extension, which replaces the target. In batch
+# mode sftp stops at the first failing command, so a failed put never reaches
+# the rename and snapshot.json stays as it was.
+#
+# It does not run `fleet export`; the fleet-ship.service unit (drop/) runs both.
+# See DROP.md.
+#
+# Exit codes:
+#   0   uploaded and renamed
+#   1   sftp failed; its stderr is printed
+#   64  refused before sftp ran: a missing --file or --dest, a file that is not
+#       JSON, an unknown option, a --port that is not a number, a --dest that
+#       starts with -, or a --file or --dir path the sftp batch cannot carry
+#       (whitespace, quotes, backslashes, glob characters)
+#
+# SFTP_BIN overrides the sftp binary (the tests point it at a stub).
+
+usage() {
+  echo "usage: fleet-ship-snapshot --file <snapshot> --dest <user@host> [--dir <remote dir>] [--identity <key>] [--port <n>]"
+}
+
+refuse() {
+  echo "fleet-ship-snapshot: $1" >&2
+  usage >&2
+  exit 64
+}
+
+file=
+dest=
+dir=
+identity=
+port=
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --help|-h) usage; exit 0 ;;
+    --file|--dest|--dir|--identity|--port)
+      [ $# -ge 2 ] || refuse "$1 needs a value"
+      case "$1" in
+        --file) file=$2 ;;
+        --dest) dest=$2 ;;
+        --dir) dir=$2 ;;
+        --identity) identity=$2 ;;
+        --port) port=$2 ;;
+      esac
+      shift 2 ;;
+    *) refuse "unknown argument: $1" ;;
+  esac
+done
+
+[ -n "$file" ] || refuse "--file is required"
+[ -n "$dest" ] || refuse "--dest is required"
+case "$dest" in -*) refuse "--dest must not start with -: $dest" ;; esac
+if [ -n "$port" ]; then
+  case "$port" in *[!0-9]*) refuse "--port must be a number: $port" ;; esac
+fi
+
+# An sftp batch line splits on whitespace, reads quotes and backslashes, and
+# globs the put source. A path carrying any of those would upload something
+# other than what was named, so it is refused rather than escaped.
+batch_safe() {
+  case "$2" in
+    *[[:space:]\"\'\\*?[]*) refuse "$1 path holds a character the sftp batch cannot carry: $2" ;;
+  esac
+}
+batch_safe --file "$file"
+[ -n "$dir" ] && batch_safe --dir "$dir"
+
+[ -f "$file" ] || refuse "--file is not a file: $file"
+if ! err=$(node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$file" 2>&1); then
+  refuse "--file is not JSON: $file ($(printf '%s\n' "$err" | grep -m 1 'Error' || echo 'parse failed'))"
+fi
+
+set -- -b - -o BatchMode=yes
+[ -n "$identity" ] && set -- "$@" -i "$identity"
+[ -n "$port" ] && set -- "$@" -P "$port"
+set -- "$@" -- "$dest"
+
+errfile=$(mktemp) || { echo "fleet-ship-snapshot: mktemp failed" >&2; exit 1; }
+trap 'rm -f "$errfile"' EXIT
+
+{
+  [ -n "$dir" ] && printf 'cd %s\n' "$dir"
+  printf 'put %s snapshot.json.tmp\n' "$file"
+  printf 'rename snapshot.json.tmp snapshot.json\n'
+} | "${SFTP_BIN:-sftp}" "$@" > /dev/null 2> "$errfile"
+rc=$?
+
+if [ $rc -ne 0 ]; then
+  cat "$errfile" >&2
+  echo "fleet-ship-snapshot: sftp to $dest exited $rc; snapshot.json was not replaced" >&2
+  exit 1
+fi
+exit 0

@@ -209,6 +209,8 @@ node "$PLUGIN/bin/fleet.js" ui --peer owner/other-fleet#270@their-login
 - **Peers.** `--peer <owner/repo>#<epic>[@<account>[:<login>,...]]` adds
   another machine's fleet, read-only, from GitHub under `<account>`. Its
   actions are refused with a 403 and nothing runs.
+- **Drop fleets.** A fleet on a machine that takes no inbound connection
+  pushes a snapshot by sftp; [DROP.md](DROP.md) sets it up.
 - **What it never does.**
   - It does not host. `--host` is refused with exit 64; the server binds
     `127.0.0.1` only.
