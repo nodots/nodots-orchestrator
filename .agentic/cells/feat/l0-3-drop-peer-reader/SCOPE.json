@@ -9,7 +9,9 @@
     "plugins/fleet/src/ui/routes/programs.js",
     "plugins/fleet/bin/fleet-ui.js",
     "plugins/fleet/tests/ui-drop.test.sh",
-    "plugins/fleet/tests/fixtures/ui-drop/**"
+    "plugins/fleet/tests/fixtures/ui-drop/**",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/fleet/SKILL.md"
   ],
   "forbiddenPaths": [
     "plugins/fleet/src/snapshot.js",
@@ -23,9 +25,7 @@
     "plugins/fleet/bin/fleet-ship-snapshot",
     "plugins/fleet/drop/**",
     "plugins/fleet/DROP.md",
-    "plugins/fleet/README.md",
     "plugins/fleet/ui/**",
-    "plugins/fleet/skills/**",
     "plugins/fleet/tests/fixtures/ui/**",
     "plugins/fleet/ui/package.json",
     "plugins/fleet/ui/package-lock.json",
