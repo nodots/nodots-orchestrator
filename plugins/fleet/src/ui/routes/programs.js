@@ -25,6 +25,7 @@
  * never counts of zero; the other fleets still answer. The epic body is read
  * as the fleet's packages are: a local fleet's through Tracker, a peer's under
  * its account (peers.js). Cached per fleet as they are; refresh=1 reads again.
+ * A drop fleet's epic is its snapshot's title and closed mark, with no body.
  */
 
 const { Tracker } = require('../../tracker');
@@ -118,8 +119,14 @@ function createPrograms({ now = () => Date.now() } = {}) {
   const local = makeCached(now, TTL_MS);
   const peer = makeCached(now, peers.TTL_MS);
 
-  // A fleet's epic, cached as its packages are; read in a worker thread.
+  // A fleet's epic, cached as its packages are; read in a worker thread. A
+  // drop fleet's is its snapshot's (L0.3), which carries no body: no gh call,
+  // and so no Depends on programs line.
   async function epicOf(fleet, refresh) {
+    if (peers.isDrop(fleet)) {
+      const s = model.dropSnapshot(fleet, { refresh });
+      return { title: s.epic.title, body: '', closed: s.epic.closed };
+    }
     const cached = peers.isPeer(fleet) ? peer : local;
     const arg = peers.isPeer(fleet) ? { file: fleet.file, peer: fleet.peer } : { file: fleet.file, config: fleet.config };
     const { at, ...epic } = await cached(cache, fleet.file, refresh, () => offload('epic', arg));
@@ -136,7 +143,9 @@ function createPrograms({ now = () => Date.now() } = {}) {
     const byId = new Map();
     for (const f of list) {
       const { repo } = f;
-      const id = keyOf(repo, f.epic);
+      // A drop fleet whose snapshot cannot be read names no epic: its own
+      // program, keyed by its file, carrying the read's error.
+      const id = repo === null ? f.file : keyOf(repo, f.epic);
       const seen = byId.get(id);
       if (seen) { seen.fleets.push(f.id); continue; }
       const node = { id, repo, epic: f.epic, title: null, fleet: f.id, fleets: [f.id], peer: f.peer, watched: true, merged: null, total: null, dependsOn: [], problems: [], error: null };

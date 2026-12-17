@@ -114,6 +114,7 @@ assert_eq "false" "$(get /api/fleets/drop-ten/packages | js 'b.snapshot.stale')"
 assert_eq "true 3600" "$(get /api/fleets/drop-old/packages | js 'b.snapshot.stale + " " + (b.snapshot.ageSeconds >= 3600 && b.snapshot.ageSeconds < 3660 ? 3600 : b.snapshot.ageSeconds)')" "default 30 min: a snapshot an hour old is stale, ageSeconds about 3600"
 
 # --- refresh=1 reads the file again; otherwise it is cached ----------------------------------------
+get '/api/fleets/drop-fresh/packages?refresh=1' > /dev/null
 node -e "const fs = require('fs'); const f = '$TMP/fresh/snapshot.json'; const s = JSON.parse(fs.readFileSync(f, 'utf8')); s.host = 'lab-box-2'; fs.writeFileSync(f, JSON.stringify(s));"
 assert_eq "lab-box" "$(get /api/fleets/drop-fresh/packages | js 'b.snapshot.host')" "a second read inside the TTL is served from the cache"
 assert_eq "lab-box-2" "$(get '/api/fleets/drop-fresh/packages?refresh=1' | js 'b.snapshot.host')" "refresh=1 reads the file again"

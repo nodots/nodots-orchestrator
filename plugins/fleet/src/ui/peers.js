@@ -26,13 +26,26 @@
  * Cached per peer for 60 s; refresh drops the cache first. A read that fails
  * is a 502 naming what failed, never an empty peer. A token is never put in
  * an error.
+ *
+ * A drop fleet (L0.3, L-D5) is a peer read from a directory on this machine,
+ * not from GitHub:
+ *
+ *   --drop <dir>[#<label>]
+ *
+ * Its reads (readDrop()) are <dir>/snapshot.json only, a fleet-snapshot/1
+ * (src/snapshot.js) that `fleet export` wrote on the fleet's own machine; no
+ * gh call. A file that is missing, does not parse or does not validate is a
+ * 502 naming the file and the fault, never an empty fleet. It answers the
+ * packages, sessions, cycles and alarms reads, and no action.
  */
 
+const fs = require('fs');
 const path = require('path');
 const { run, runJson } = require('../exec');
 const { pullsByHead } = require('../tracker');
 const scope = require('../scope');
 const { defaultPluginRoot } = require('../config');
+const snapshot = require('../snapshot');
 
 const TTL_MS = 60 * 1000;
 const PAGE_LIMIT = Number(process.env.FLEET_PAGE_LIMIT || 1000);
@@ -83,6 +96,57 @@ function peerFleet(spec) {
 }
 
 const isPeer = fleet => Boolean(fleet && fleet.peer);
+const isDrop = fleet => Boolean(fleet && fleet.peer && fleet.peer.drop);
+
+// --- drop fleets (L0.3) ----------------------------------------------------------------------
+
+const DROP_USAGE = '--drop <dir>[#<label>]';
+const DROP_LABEL = /^[A-Za-z0-9._-]+$/;
+const DROP_FILE = 'snapshot.json';
+const DROP_STALE_DEFAULT = 30;
+
+// dropFleet(spec) -> { file: 'drop:<abs dir>', peer: { drop: true, dir, label } }:
+// the fleet entry a drop is in the server's fleets. The label follows the last
+// "#"; dir is resolved against the working directory and must be a directory.
+// Throws a message naming the flag when spec is not one.
+function dropFleet(spec) {
+  const text = String(spec);
+  const bad = why => new Error(`${DROP_USAGE}: ${JSON.stringify(text)} ${why}`);
+  const i = text.lastIndexOf('#');
+  const dirText = i < 0 ? text : text.slice(0, i);
+  const label = i < 0 ? null : text.slice(i + 1);
+  if (label !== null && !DROP_LABEL.test(label)) throw bad(`names no label of [A-Za-z0-9._-]: ${JSON.stringify(label)}`);
+  if (!dirText) throw bad('names no directory');
+  const dir = path.resolve(dirText);
+  let st;
+  try { st = fs.statSync(dir); } catch (e) { throw bad(`names no directory: ${dir}: ${e.code === 'ENOENT' ? 'no such file or directory' : e.message}`); }
+  if (!st.isDirectory()) throw bad(`names no directory: ${dir} is not a directory`);
+  return { file: `drop:${dir}`, peer: { drop: true, dir, label } };
+}
+
+// readDrop(fleet) -> the snapshot in <dir>/snapshot.json, validated. Reads
+// that one file only: a snapshot.json.tmp an upload left is not read.
+function readDrop(fleet) {
+  const file = path.join(fleet.peer.dir, DROP_FILE);
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); }
+  catch (e) { throw httpError(502, `drop fleet ${fleet.peer.dir}: ${file} cannot be read: ${e.code === 'ENOENT' ? 'no such file' : e.message}`); }
+  let obj;
+  try { obj = JSON.parse(text); }
+  catch (e) { throw httpError(502, `drop fleet ${fleet.peer.dir}: ${file} is not JSON: ${e.message}`); }
+  const v = snapshot.validate(obj);
+  if (!v.ok) throw httpError(502, `drop fleet ${fleet.peer.dir}: ${file} is not a valid ${snapshot.SCHEMA}: ${v.problems.join('; ')}`);
+  return obj;
+}
+
+// FLEET_DROP_STALE_MINUTES (L-D4): a snapshot older than this many minutes is
+// stale; 30 when unset. Anything but a positive number throws, never a default.
+function dropStaleMinutes(env = process.env) {
+  const raw = env.FLEET_DROP_STALE_MINUTES;
+  if (raw === undefined || raw === '') return DROP_STALE_DEFAULT;
+  if (!/^\d+(\.\d+)?$/.test(raw) || !(Number(raw) > 0)) throw new Error(`FLEET_DROP_STALE_MINUTES must be a positive number of minutes, got ${JSON.stringify(raw)}`);
+  return Number(raw);
+}
 
 // The repo of a package's header line: **Repo:** `owner/repo`, or null.
 function repoLine(body) {
@@ -227,8 +291,10 @@ function createPeerReader({ now = () => Date.now(), ttlMs = TTL_MS } = {}) {
 }
 
 // The read routes a peer answers; every other /api/fleets/:id/ route reads or
-// writes local state, and is a 404 for one.
+// writes local state, and is a 404 for one. A drop fleet's snapshot carries
+// its sessions, cycles and alarms too; a GitHub peer has none.
 const PEER_READS = new Set(['GET /api/fleets/:id/packages', 'HEAD /api/fleets/:id/packages']);
+const DROP_READS = new Set([...PEER_READS, ...['sessions', 'cycles', 'alarms'].flatMap(w => [`GET /api/fleets/:id/${w}`, `HEAD /api/fleets/:id/${w}`])]);
 
 // guardRoutes(routes, fleetIds) -> routes: each /api/fleets/:id/ route first
 // asks whether :id is a peer. For a peer, a route other than GET or HEAD is a
@@ -243,7 +309,10 @@ function guardRoutes(routes, fleetIds) {
       handler: ctx => {
         const i = fleetIds(ctx.fleets).indexOf(ctx.params.id);
         const fleet = i < 0 ? null : ctx.fleets[i];
-        if (isPeer(fleet)) {
+        if (isDrop(fleet)) {
+          if (!read) throw httpError(403, `fleet ${ctx.params.id} is a drop fleet, read-only from a snapshot in ${fleet.peer.dir}; its actions are run on its own machine`);
+          if (!DROP_READS.has(`${r.method} ${r.path}`)) throw httpError(404, `fleet ${ctx.params.id} is a drop fleet, read from ${path.join(fleet.peer.dir, DROP_FILE)}: it has no ${r.path.slice('/api/fleets/:id/'.length)} here`);
+        } else if (isPeer(fleet)) {
           if (!read) throw httpError(403, `fleet ${ctx.params.id} is a peer, read-only from GitHub (${fleet.peer.spec}); its actions are run on its own machine`);
           if (!PEER_READS.has(`${r.method} ${r.path}`)) throw httpError(404, `fleet ${ctx.params.id} is a peer, read from GitHub: it has no ${r.path.slice('/api/fleets/:id/'.length)} here`);
         }
@@ -253,4 +322,4 @@ function guardRoutes(routes, fleetIds) {
   });
 }
 
-module.exports = { parsePeer, peerFleet, isPeer, createPeerReader, readPeer, newestSummary, stampModule, guardRoutes, repoLine, USAGE, TTL_MS };
+module.exports = { parsePeer, peerFleet, isPeer, isDrop, dropFleet, readDrop, dropStaleMinutes, createPeerReader, readPeer, newestSummary, stampModule, guardRoutes, repoLine, USAGE, DROP_USAGE, TTL_MS };
