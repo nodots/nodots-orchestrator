@@ -20,9 +20,12 @@
  *   fleet claim  [--resume] [--dry-run] [--interactive] <issue> <worker>
  *                                                       an external worker starts on the package assigned to it;
  *                                                       --resume restarts its rework on a PR that failed review
- *   fleet ui [--config <file> ...] [--peer <spec> ...] [--port <n>]
+ *   fleet ui [--config <file> ...] [--peer <spec> ...] [--drop <dir>[#<label>] ...] [--port <n>]
  *                                                       serve the fleet UI on 127.0.0.1; the arguments go to
  *                                                       bin/fleet-ui.js as given (fleet ui --help)
+ *   fleet export [--config <file>] [--out <file> | --dry-run] [--host <label>]
+ *                                                       one fleet-snapshot/1 of this fleet, local paths, pids and
+ *                                                       tokens removed: --out writes it (0600), --dry-run prints it
  *
  * Config: --config, else FLEET_CONFIG, else ./fleet.config.json.
  * Exit codes: 0 ok · 1 a label write failed, a claim refused, or a stop's tracker write failed ·
@@ -52,7 +55,7 @@ function parse(argv) {
     if (a.startsWith('--')) {
       const k = a.slice(2);
       const next = argv[i + 1];
-      if (['config', 'reason', 'issue', 'interval', 'target'].includes(k)) { out.flags[k] = next; i++; if (k === 'config') out.configs.push(next); }
+      if (['config', 'reason', 'issue', 'interval', 'target', 'out', 'host'].includes(k)) { out.flags[k] = next; i++; if (k === 'config') out.configs.push(next); }
       else out.flags[k] = true;
     } else out._.push(a);
   }
@@ -60,7 +63,9 @@ function parse(argv) {
 }
 
 function usage(code = EXIT.usage) {
-  process.stderr.write(fs.readFileSync(__filename, 'utf8').split('\n').slice(4, 30).map(l => l.replace(/^ \*\s?/, '')).join('\n') + '\n');
+  // The header comment, from its first line of text to the line before its close.
+  const lines = fs.readFileSync(__filename, 'utf8').split('\n');
+  process.stderr.write(lines.slice(4, lines.indexOf(' */')).map(l => l.replace(/^ \*\s?/, '')).join('\n') + '\n');
   process.exit(code);
 }
 
@@ -93,6 +98,54 @@ function config(flags) {
   const file = flags.config || process.env.FLEET_CONFIG || 'fleet.config.json';
   try { return loadConfig(file); }
   catch (e) { process.stderr.write(`${e.message}\n`); process.exit(EXIT.usage); }
+}
+
+// fleet export (src/snapshot.js): one fleet-snapshot/1 of this fleet. The
+// snapshot is checked before anything is written: a string scrubbing left that
+// is an absolute path or holds the home directory is exit 70 naming its JSON
+// path, and nothing is written or printed. --out writes a temporary file in
+// the target's directory, mode 0600, and renames it over the target.
+async function exportSnapshot(pos, flags) {
+  const fail = (code, msg) => { process.stderr.write(`fleet export: ${msg}\n`); process.exit(code); };
+  const USAGE = 'usage: fleet export [--config <file>] [--out <file> | --dry-run] [--host <label>]';
+  const unknown = Object.keys(flags).filter(k => !['config', 'out', 'dry-run', 'host'].includes(k));
+  if (unknown.length) fail(EXIT.usage, `unknown option ${unknown.map(k => `--${k}`).join(', ')}; ${USAGE}`);
+  const value = k => typeof flags[k] === 'string' && flags[k].trim() !== '' && !flags[k].startsWith('--');
+  for (const k of ['config', 'out', 'host']) if (k in flags && !value(k)) fail(EXIT.usage, `--${k} needs a value; ${USAGE}`);
+  if (pos.length !== 1) fail(EXIT.usage, `unexpected argument ${pos.slice(1).join(' ')}; ${USAGE}`);
+  if (('out' in flags) === Boolean(flags['dry-run'])) fail(EXIT.usage, `give one of --out <file> or --dry-run; ${USAGE}`);
+
+  const file = path.resolve(flags.config || process.env.FLEET_CONFIG || 'fleet.config.json');
+  const cfg = config({ config: file });
+  const snapshotMod = require('../src/snapshot');
+  let built;
+  try {
+    built = await snapshotMod.build({ fleet: { file, config: cfg }, host: flags.host || require('os').hostname() });
+  } catch (e) {
+    fail(EXIT.internal, `${e.status === 502 ? 'tracker read failed: ' : ''}${e.message}`);
+  }
+  const { snapshot, leaks } = built;
+  if (leaks.length) {
+    fail(EXIT.internal, `refused: ${leaks.length} value(s) are an absolute path or hold the home directory; nothing written. Each, by JSON path:\n${leaks.map(p => `  ${p}`).join('\n')}`);
+  }
+  const v = snapshotMod.validate(snapshot);
+  if (!v.ok) fail(EXIT.internal, `the snapshot does not validate; nothing written:\n${v.problems.map(p => `  ${p}`).join('\n')}`);
+  const text = JSON.stringify(snapshot, null, 2) + '\n';
+
+  if (flags['dry-run']) { process.stdout.write(text); process.exit(EXIT.ok); }
+
+  const target = path.resolve(flags.out);
+  const tmp = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}.tmp`);
+  try {
+    const fd = fs.openSync(tmp, 'wx', 0o600);
+    try { fs.fchmodSync(fd, 0o600); fs.writeSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    fs.renameSync(tmp, target);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch (_) { /* never created, or already renamed */ }
+    fail(EXIT.internal, `cannot write ${target}: ${e.message}`);
+  }
+  process.stderr.write(`fleet export: wrote ${target} (${snapshot.packages.packages.length} packages, ${snapshot.sessions.sessions.length} sessions, ${snapshot.cycles.length} cycles)\n`);
+  process.exit(EXIT.ok);
 }
 
 function main() {
@@ -263,6 +316,11 @@ function main() {
     if (flags.apply) store.save(state);
     process.stdout.write(JSON.stringify({ dryRun: !flags.apply, ...out }, null, 2) + '\n');
     process.exit(EXIT.ok);
+  }
+
+  if (cmd === 'export') {
+    exportSnapshot(pos, flags).catch(e => { process.stderr.write(`fleet export: ${e && e.stack || e}\n`); process.exit(EXIT.internal); });
+    return;
   }
 
   if (cmd === 'status') {
