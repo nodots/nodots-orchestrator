@@ -23,7 +23,14 @@
 
 This session could not run single test scripts. Only `bash scripts/*` is permitted, and the instructions keep the full suite for CI. The test was committed (5c08c8a) before the implementation. Against the pre-change tree, fleet-ui exits 64 on the unknown `--drop`, so the "starts on --drop alone" assertion fails. The CI standards run on the PR is the evidence.
 
+CI run 49968749463 had two failures:
+
+- `ui-drop.test.sh`: a bug in the test itself, where `join` turned `null` into "". Fixed.
+- `ui-alias.test.sh`: `--drop` is not documented in README.md or SKILL.md, and both are forbidden in this lane. See `BLOCKER.md`.
+
 ## Next
+
+- Resolve `BLOCKER.md`. Once the docs mention `--drop`, re-run CI on PR #427 and stamp VERIFIED.
 
 - A refresh on sessions, cycles or alarms needs `?refresh=1` passed by those route files, which are outside this lane. `refresh=1` on packages rereads the file, and the shared cache then serves the new snapshot to the other three reads.
 - L0.4 and LV0 use `tests/fixtures/ui-drop/valid/`.

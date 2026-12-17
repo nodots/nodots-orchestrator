@@ -121,7 +121,7 @@ assert_eq "lab-box-2" "$(get '/api/fleets/drop-fresh/packages?refresh=1' | js 'b
 
 # --- programs and fleet-status, from the snapshot's epic -----------------------------------------
 R=$(get /api/programs)
-assert_eq "acme/drop-host#10|Drop program D|drop-lab|1/3|null" "$(printf '%s' "$R" | js '((p) => [p.id, p.title, p.fleet, p.merged + "/" + p.total, p.error].join("|"))(b.programs.find(p => p.id === "acme/drop-host#10"))')" "programs: the drop fleet's program, from the snapshot's epic"
+assert_eq "acme/drop-host#10|Drop program D|drop-lab|1/3|null" "$(printf '%s' "$R" | js '((p) => [p.id, p.title, p.fleet, p.merged + "/" + p.total, String(p.error)].join("|"))(b.programs.find(p => p.id === "acme/drop-host#10"))')" "programs: the drop fleet's program, from the snapshot's epic"
 assert_eq "true" "$(printf '%s' "$R" | js 'b.programs.find(p => p.id === "acme/drop-host#10").fleets.includes("drop-old")')" "programs: drops of one epic are one program"
 assert_contains "$(printf '%s' "$R" | js 'b.programs.find(p => p.fleet === "drop-trunc").error')" "$FIX/truncated/snapshot.json" "programs: a bad snapshot is its program's error, naming the file"
 R=$(get /api/fleet-status)
