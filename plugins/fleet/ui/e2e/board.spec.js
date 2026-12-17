@@ -30,8 +30,10 @@ const fixturePackages = issues
   .map(i => {
     const cell = i.labels.find(l => l.startsWith('cell:'));
     const worker = i.labels.find(l => l.startsWith('worker:'));
-    return { id: i.title.split(' ')[0], issue: i.number, cell, column: COLUMN[cell], worker: worker ? worker.slice('worker:'.length) : null };
+    return { id: i.title.split(' ')[0], issue: i.number, state: i.state, cell, column: COLUMN[cell], worker: worker ? worker.slice('worker:'.length) : null };
   });
+// The Board shows no closed issue unless it merged (P1.11 is closed and queued).
+const boardPackages = fixturePackages.filter(p => p.state !== 'CLOSED' || p.cell === 'cell:merged');
 
 const VIEWS = ['Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config'];
 
@@ -108,7 +110,7 @@ test('the Board shows each fixture package in the column of its cell label, with
   const errors = watchErrors(page);
   await page.goto(url);
 
-  for (const p of fixturePackages) {
+  for (const p of boardPackages) {
     const card = page.getByRole('region', { name: p.column }).getByRole('article', { name: p.id, exact: true });
     await expect(card, `${p.id} in ${p.column}`).toBeVisible();
     await expect(card).toContainText(`#${p.issue}`);
@@ -117,6 +119,7 @@ test('the Board shows each fixture package in the column of its cell label, with
   }
   // Q9.1 is a package of another epic in the same host repo.
   await expect(page.getByRole('article', { name: 'Q9.1' })).toHaveCount(0);
+  await expect(page.getByRole('article', { name: 'P1.11', exact: true })).toHaveCount(0);
 
   // PR and stamp, from the fixture's PRs and comments.
   const merged = page.getByRole('region', { name: 'Merged' }).getByRole('article', { name: 'P1.1', exact: true });
@@ -136,8 +139,75 @@ test('the Board shows each fixture package in the column of its cell label, with
   await expect(reports).toContainText('waits on P1.2');
 
   // Summary tiles, from the same packages.
-  await expect(page.getByRole('group', { name: 'Packages' }).getByTestId('tile-value')).toHaveText(String(fixturePackages.length));
+  await expect(page.getByRole('group', { name: 'Packages' }).getByTestId('tile-value')).toHaveText(String(boardPackages.length));
   await expect(page.getByRole('group', { name: 'Launchable' }).getByTestId('tile-value')).toHaveText('1');
+  expect(errors).toEqual([]);
+});
+
+test('the first Board column is Backlog, empty on the fixture fleet', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(url);
+  await expect(page.getByRole('region', { name: 'Queued' })).toBeVisible();
+  const headings = page.getByRole('heading', { level: 3 });
+  await expect(headings.first()).toHaveText('Backlog (0)');
+  await expect(headings.nth(1)).toHaveText(/^Queued \(\d+\)$/);
+  await expect(page.getByRole('region', { name: 'No column' })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Backlog' }).getByTestId('tile-value')).toHaveText('0');
+  expect(errors).toEqual([]);
+});
+
+test('at 1920x1080 with the nav expanded, no card is taller than 200 px, not counting the Dispatch button', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto(url);
+  await expect(page.getByRole('navigation', { name: 'Views' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Awaiting review' }).getByRole('article', { name: 'P1.3', exact: true }))
+    .toContainText('attempt 2 · tier strongest');
+
+  const cards = page.getByRole('region').getByRole('article');
+  await expect(cards).toHaveCount(boardPackages.length);
+  const heights = await cards.evaluateAll(articles => articles.map(a => {
+    const button = a.querySelector('button[aria-label^="Dispatch "]');
+    let dispatch = 0;
+    if (button) {
+      const box = button.parentElement;
+      dispatch = box.getBoundingClientRect().height + parseFloat(box.ownerDocument.defaultView.getComputedStyle(box).marginTop);
+    }
+    return { id: a.getAttribute('aria-label'), height: a.getBoundingClientRect().height - dispatch };
+  }));
+  expect(heights.some(h => h.height > 0)).toBe(true);
+  for (const h of heights) expect(h.height, `${h.id} is ${h.height} px tall`).toBeLessThanOrEqual(200);
+
+  // The PR and the stamp share one line; the PR gives way first, so no stamp,
+  // and so no current or stale, is cut off.
+  const stamps = await cards.evaluateAll(articles => articles.map(a => {
+    const lines = [...a.querySelectorAll('[data-line="pr"]')];
+    if (lines.length !== 1) return { id: a.getAttribute('aria-label'), lines: lines.length };
+    // The stamp's text element ends inside the line and inside its own box.
+    const box = lines[0].lastElementChild;
+    const text = box.firstElementChild || box;
+    const right = text.getBoundingClientRect().right;
+    const clipped = right > lines[0].getBoundingClientRect().right + 0.5 || right > box.getBoundingClientRect().right + 0.5;
+    return { id: a.getAttribute('aria-label'), lines: 1, clipped, height: lines[0].getBoundingClientRect().height };
+  }));
+  for (const s of stamps) {
+    expect(s.lines, `${s.id} has one PR line`).toBe(1);
+    expect(s.clipped, `${s.id} stamp is clipped`).toBe(false);
+    expect(s.height, `${s.id} PR line is one line`).toBeLessThan(30);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('a waits-on line expands to one entry per line with its details toggle', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(url);
+  const reports = page.getByRole('region', { name: 'Queued' }).getByRole('article', { name: 'P1.5', exact: true });
+  const toggle = reports.getByRole('button', { name: 'details' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(reports.getByRole('list')).toHaveCount(0);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(reports.getByRole('list').getByRole('listitem')).toHaveText(['P1.2']);
   expect(errors).toEqual([]);
 });
 

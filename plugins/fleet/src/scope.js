@@ -37,12 +37,16 @@ function worktreePath(worktreesDir, targetRepo, id) {
 }
 
 // extract(body) -> { scope, error }
+// extract's error for a body with no SCOPE.json heading and no fenced block:
+// an issue that is not a work package at all.
+const NO_BLOCK = 'no SCOPE.json heading and no fenced json block';
+
 function extract(body) {
   const text = String(body || '');
   const heading = /^#{2,4}\s*`?SCOPE\.json`?\s*$/im.exec(text);
   const from = heading ? heading.index + heading[0].length : 0;
   const fence = /```(?:json)?[^\n]*\n([\s\S]*?)\n```/m.exec(text.slice(from));
-  if (!fence) return { scope: null, error: heading ? 'no fenced json block under the SCOPE.json heading' : 'no SCOPE.json heading and no fenced json block' };
+  if (!fence) return { scope: null, error: heading ? 'no fenced json block under the SCOPE.json heading' : NO_BLOCK };
   try {
     return { scope: JSON.parse(fence[1]), error: null };
   } catch (e) {
@@ -110,4 +114,4 @@ function packageBranches(issues) {
   return out;
 }
 
-module.exports = { packageId, partOf, slug, worktreePath, extract, validate, describe, safeBranch, packageBranches, PATTERNS, TIERS };
+module.exports = { NO_BLOCK, packageId, partOf, slug, worktreePath, extract, validate, describe, safeBranch, packageBranches, PATTERNS, TIERS };

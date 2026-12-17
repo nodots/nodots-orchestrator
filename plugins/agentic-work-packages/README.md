@@ -8,21 +8,25 @@ Claude Code plugin bundling the Nodots agentic development workflow:
   GitHub Issues and Jira adapters. Standards are the repo's, read from
   `.claude/standards.json`; the plugin ships no coding standards.
 - **Hooks** — two, both wired automatically on install.
-  - `enforce-scope.js` (`PreToolUse` on `Edit|Write`) enforces the active work
+  - `enforce-scope.cjs` (`PreToolUse` on `Edit|Write`) enforces the active work
     package's `SCOPE.json` path lanes. An out-of-lane write is denied with the
     blocker instruction, never a permission ask.
-  - `require-handoff.js` (`Stop`) blocks a turn from ending on a dirty feature
-    branch with neither `HANDOFF.md` nor `BLOCKER.md` written.
+  - `require-handoff.cjs` (`Stop`) blocks a turn from ending on a dirty feature
+    branch with neither `HANDOFF.md` nor `BLOCKER.md` written, in a fleet
+    worker (`FLEET_WORKER_ID` set) or on a branch a `SCOPE.json` governs.
 
   Both fail open and say so on stderr: a repo with no `SCOPE.json` and a
   session on the default branch are unaffected, so enabling the plugin
   globally is safe.
 
+  Every hook ships as `.cjs`, so Node loads it as CommonJS in a repo whose
+  `package.json` sets `"type": "module"`. Install the copies under that name.
+
   Three more ship as opt-in assets, not registered by the plugin, because
   running them in every repository is not a default to inherit:
-  `require-handoff.js` also runs as a `TaskCompleted` hook,
+  `require-handoff.cjs` also runs as a `TaskCompleted` hook,
   `session-start-install-deps.sh` prepares a remote session, and
-  `enforce-scope-staged.js` is a git pre-commit check. See
+  `enforce-scope-staged.cjs` is a git pre-commit check. See
   `assets/settings-snippet-optional.json`.
 - **Agent** `cell-worker` — runs one work package under the worker contract.
 - **Process references** — scope design, coordinator checklists, merge
@@ -64,8 +68,8 @@ skills/agentic-work-packages/    the skill (SKILL.md + references + assets)
   assets/worker-contract.md      the checked-in worker contract
 agents/cell-worker.md            the cell-worker agent
 hooks/hooks.json                 wires both hooks
-hooks/enforce-scope.js           SCOPE.json path-lane enforcement (PreToolUse)
-hooks/require-handoff.js         written state before a turn ends (Stop)
+hooks/enforce-scope.cjs           SCOPE.json path-lane enforcement (PreToolUse)
+hooks/require-handoff.cjs         written state before a turn ends (Stop)
 ```
 
 The copies under `skills/.../assets/hooks/` are kept for manual (non-plugin)

@@ -73,6 +73,24 @@ Three specific habits:
   fallback turns a detectable failure into a plausible wrong answer.
 - **"Should now work" is not a status.** Report what you ran and what it
   printed.
+- **Wait on the command, never on a clock.** Do not `sleep <seconds>` and then
+  read a run's output: the sleep ends before the run, and you read a partial
+  result, or after it, and the session idles. Run a check in the foreground
+  when it fits the tool's timeout. When it does not, start it in the
+  background with its exit code written last, and wait on that line:
+
+  ```
+  bash scripts/test.sh > run.log 2>&1; echo "exit=$?" >> run.log   # background
+  until grep -q '^exit=' run.log; do sleep 5; done                 # repeat until it returns
+  ```
+
+  Read the result only after the `exit=` line is there.
+- **Run the full checks once, at completion.** While you work, run the test
+  files your change touches (one `vitest run <file>`, one Playwright spec, one
+  test script). The full `checks[]` commands are §6 step 2: when CI runs them
+  on the PR, CI is the one full run and you do not run them in the worktree;
+  otherwise run them when the targeted tests pass, and again only after a
+  change made because they failed. Never run two of them at once.
 
 ## 5. Stopping conditions
 
@@ -124,15 +142,29 @@ is not ready to file.
 ## 6. Completion protocol
 
 1. The acceptance criteria are met, each one observable.
-2. Run every `checks[]` command in `.claude/standards.json`, in order, in the
-   worktree. Run them; do not infer them. A check that fails is a red, and you
-   classify it under §5 before you do anything else. If `.claude/standards.json`
+2. The `checks[]` commands in `.claude/standards.json` are the evidence. Run
+   them; do not infer them. They run in one of two places:
+   - **In CI**, when a workflow in `.github/workflows/` runs the manifest's
+     checks on pull requests (for example one that calls `run-checks.js`). Do
+     not run the full set in the worktree. Open the PR (step 3), then wait for
+     every check on its head to finish with `gh pr checks <pr> --watch`, and
+     run it again when the tool times out. The stamp check itself fails until
+     step 4; every other check must pass. Read a failed one with
+     `gh run view <run id> --log-failed`, fix it, push, and wait again.
+   - **In the worktree**, when no workflow runs them: every `checks[]` command,
+     in order.
+
+   A check that fails is a red, and you classify it under §5 before you do
+   anything else. If `.claude/standards.json`
    is absent, stop and write `BLOCKER.md` with bucket `on a missing capability`
    and kind `human-decision`, the coordinator as owner: the repo has not
    published its standards, and the coordinator installs them
    (`references/standards.md`).
 3. Open the PR: title starting `[READY]:` and carrying the package ID, body
-   linking the package issue.
+   linking the package issue. Before the push that opens it, write
+   `HANDOFF.md` (step 5) and commit it with the change. A push after the PR is
+   open starts CI again and voids the stamp, so the handoff is not a commit of
+   its own after the PR.
 4. **Stamp the evidence** in one PR comment, first line machine-readable:
 
    ```
@@ -146,20 +178,22 @@ is not ready to file.
    ```
 
    The body lists each `checks[]` entry by name, with the command run and its
-   summary output. The first line keeps the `VERIFIED: <suite or run id> @ <sha>`
-   shape, because the coordinator's sync step parses it.
+   summary output. When CI ran them, the run id is the CI run's URL, and the
+   body lists each check on the head by name with its conclusion. The first
+   line keeps the `VERIFIED: <suite or run id> @ <sha>` shape, because the
+   coordinator's sync step parses it.
 
    A push after the stamp voids it — re-run and re-stamp. `[READY]` means a
    current stamp exists for the present head sha. Someone else's "tests pass"
    is a pointer to re-query, never a clearance.
-5. **Write `HANDOFF.md`** before you finish, in this branch's cell directory
-   (`.agentic/cells/<branch>/HANDOFF.md`, next to `SCOPE.json`), never at the repo
-   root: a root file collides with every other package's handoff when their PRs
-   merge. Put `BLOCKER.md` in the same directory. Say what is done, what is next,
-   what a cold session needs in order to resume. A `Stop` hook blocks the turn from
-   ending on a dirty branch with neither `HANDOFF.md` nor `BLOCKER.md` written.
-   Committing the changes is not the alternative; the written state is the
-   point.
+5. **Write `HANDOFF.md`** before you open the PR (step 3), in this branch's
+   cell directory (`.agentic/cells/<branch>/HANDOFF.md`, next to `SCOPE.json`),
+   never at the repo root: a root file collides with every other package's
+   handoff when their PRs merge. Put `BLOCKER.md` in the same directory. Say
+   what is done, what is next, what a cold session needs in order to resume.
+   A `Stop` hook blocks the turn from ending on a dirty branch with neither
+   `HANDOFF.md` nor `BLOCKER.md` written. Committing the changes is not the
+   alternative; the written state is the point.
 
    `HANDOFF.md` carries a required `Plan check` section. The hook blocks a
    `HANDOFF.md` that lacks it; `BLOCKER.md` is exempt.

@@ -229,9 +229,10 @@ package's branch, `git stash pop <that ref>`.
 | `HANDOFF.md` | worker | context for whoever picks this up next |
 
 All three are always writable regardless of scope, and the Stop hook
-(`hooks/require-handoff.js`) enforces that a worker leaving a dirty feature
+(`hooks/require-handoff.cjs`) enforces that a worker leaving a dirty feature
 branch has written one of the last two. A worker that walks away leaves written
 state, or does not walk away.
+It holds a fleet worker (`FLEET_WORKER_ID` set) or a session on a branch a `SCOPE.json` governs; any other session in the repo, such as another orchestrator's, may stop.
 
 ### `BLOCKER.md`
 
@@ -402,13 +403,13 @@ denial evaluated last; AIQT's write-scope reads a stricter allow-only,
 wildcard-free declaration from its own state directory.
 
 The resolution: **`SCOPE.json` stays the source of the lane.** An adopter who
-wants AIQT's deny stacked on top of `enforce-scope.js` may derive the AIQT
+wants AIQT's deny stacked on top of `enforce-scope.cjs` may derive the AIQT
 declaration from `SCOPE.json` — one way, at dispatch, expanding globs against
 the tree. Never the reverse: a lane derived back from the stricter form would
 silently drop the `forbiddenPaths` half, and a package would gain access to the
 serialising paths that the model exists to keep it out of.
 
-Note the two are not redundant. `enforce-scope.js` is branch-scoped and
+Note the two are not redundant. `enforce-scope.cjs` is branch-scoped and
 coordinator-authored; AIQT's is slice-scoped with a floor its own declaration
 cannot lower. Running both means an out-of-lane write is denied twice, which is
 fine — a deny is idempotent.

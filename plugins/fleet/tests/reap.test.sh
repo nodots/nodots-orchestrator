@@ -73,6 +73,35 @@ JS
 kill $LIVE 2>/dev/null; wait $LIVE 2>/dev/null
 assert_eq $'13 12:escalate 12:escalate\nclosed running 0' "$OUT" "a dead session is classified and closed, a live one stays running and counts as live, a closed one is skipped"
 
+# --- process identity: jiffies, pid reuse, and legacy lstart records ---------
+# A recorded start identity that is not the live process's: a jiffies value
+# that differs is a reused pid; an lstart (a record from an earlier release, or
+# a host without /proc) is the same process within LEGACY_TOLERANCE_MS, since
+# lstart moves with btime on WSL2.
+sleep 300 & LIVE=$!
+sleep 0.2
+OUT=$(node - "$SRC" "$TMP" "$LIVE" <<'JS'
+const r = require(process.argv[2]); const T = process.argv[3]; const pid = Number(process.argv[4]);
+const { run, processStart } = require(require('path').join(require('path').dirname(process.argv[2]), 'exec.js'));
+const lstart = run('ps', ['-o', 'lstart=', '-p', String(pid)]).stdout.trim();
+const D = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']; const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const p2 = n => String(n).padStart(2, '0');
+const shift = ms => { const d = new Date(Date.parse(lstart) + ms); return `${D[d.getDay()]} ${M[d.getMonth()]} ${String(d.getDate()).padStart(2, ' ')} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())} ${d.getFullYear()}`; };
+const judge = procStart => {
+  const state = { sessions: { 16: { issue: 16, id: 'T1.6', branch: 'b', status: 'running', attempt: 1, tier: 'default', worktree: T + '/none', pid, procStart, logPath: T + '/logs/16-1.log', exitPath: T + '/logs/16-1.exit', startedAt: new Date().toISOString() } } };
+  const out = r.reap({ sessionTimeoutMinutes: 120, killGraceSeconds: 60 }, state, [], Date.now());
+  return out.live.length ? 'live' : (out.reaped[0] || {}).outcome;
+};
+console.log(judge(processStart(pid)), judge('jiffies:1'), judge(shift(5000)), judge(shift(11 * 60000)));
+JS
+)
+kill $LIVE 2>/dev/null; wait $LIVE 2>/dev/null
+set -- $OUT
+assert_eq "live" "${1:-}" "a session whose recorded start is the process's own is live"
+assert_eq "vanished" "${2:-}" "a recorded jiffies start that differs (a reused pid) is not live: reaped as vanished"
+assert_eq "live" "${3:-}" "a legacy lstart record 5 s off the process's lstart (btime drift) is live"
+assert_eq "vanished" "${4:-}" "a legacy lstart record past the tolerance is not live: reaped as vanished"
+
 # --- timeout: SIGTERM first, SIGKILL after the grace period -------------------
 # A worker that ignores SIGTERM, so the grace period and the SIGKILL are observable.
 bash -c 'trap "" TERM; sleep 300' & VICTIM=$!

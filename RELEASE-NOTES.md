@@ -1,5 +1,116 @@
 # Release notes
 
+## agentic-work-packages 1.10.0, fleet 0.11.0 (2026-12-16)
+
+Program B (#399): fleet UI polish and live worker activity. Worker contract changes that cut test time per package. Platform support is unchanged: `fleet` runs on macOS and Linux only.
+
+### What is in this release
+
+- **The Board's first column is Backlog** (#391). Every unpromoted package is there; a fault carries a badge naming the reason. "No column" is gone.
+- **Compact Board cards** (#394): four lines, long "waits on" text behind a toggle.
+- **Cycles charts fill the content width** above the list and detail (#396), with a **Blocked chart** (#397).
+- **The UI is titled "Nodots Agent Fleet"** (#395); **header buttons meet 4.5:1 contrast** in light and dark mode (#393).
+- **The nav collapses to an icon rail** (#392).
+- **UI state lives in the URL fragment** (#398, #400): view, fleet, nav, closed fleets, selected cycle, outcome filter and the Not a package toggle. A reload or a copied link restores them; Back and Forward move between views.
+- **Worker activity** (#408): the Worker detail panel shows the session transcript's last 30 events, the running child commands and `git diff --stat`, refreshed every 15 s while the session is alive. `GET /api/fleets/:id/workers/:worker` returns `activity`, `processes` and `worktree.diffStat`.
+- **The worker prompt for a `github-actions` target** says to stamp VERIFIED against the PR's CI run when a workflow runs the manifest's checks, not to run them all in the worktree (#413). An `external` gate is unchanged.
+- **Worker contract** (agentic-work-packages):
+  - wait on a command's exit, never on `sleep <seconds>` (#410);
+  - run the tests the change touches while working, the full checks once (#410);
+  - when CI runs the manifest's checks on the PR, the CI run at the head is the VERIFIED evidence (#413);
+  - commit `HANDOFF.md` before the push that opens the PR (#416).
+
+### Upgrade notes
+
+- **Targets with a committed contract copy** (`fleet install --copy`): run `fleet install --copy --apply` to pick up the new `worker-contract.md`.
+- **This repo's CI runs `bash scripts/test.sh` once per PR**, in Standards checks; the CI job is renamed `Commit checks` (#413).
+
+### Known issues
+
+- **`fleet install` does not write `extraKnownMarketplaces`.** A machine without the plugin installed is untested.
+- **Fleet does not re-dispatch a PR whose CI is red after a passing review**, and a closed PR or session blocks a relaunch (#265).
+- **A worker's allow rules refuse some command forms**, and a denial parks the package (#330).
+- **`plugins/fleet/tests/stop.test.sh` fails on macOS**: `setsid` is absent, so `bash scripts/test.sh` ends `FAILED` there.
+- **Windows hosts** for `fleet` (#148).
+- **`fleet ui` peers on Gitea**: a peer is read from GitHub.
+- **A daemon latches while a PR waits on CI**: three 10-minute cycles without movement latch the fleet even when the only open PR is green-pending.
+
+## fleet 0.10.1 (2026-12-15)
+
+Fixes to the fleet UI Board and to worker liveness on WSL2. agentic-work-packages is unchanged at 1.9.0. Platform support is unchanged: `fleet` runs on macOS and Linux only.
+
+### What is in this release
+
+- **The Board hides closed issues** (#386). A closed issue is not shown unless it merged; a closed merged package counts in Merged, whatever its `cell:` label. The summary tiles count the same rows.
+- **No column means a package with a missing or unknown `cell:` label** (#386). An open issue with no `cell:` label and no SCOPE.json block (a gate, a decision, a bug) is listed under Not a package, collapsed by default. The packages API marks each row with `package`.
+- **The Board refreshes every 30 seconds** (#387) while the page is visible, and once when it becomes visible again. A refresh does not remount the view, and a failed refresh keeps the last data shown.
+- **Worker liveness is judged by `/proc/<pid>/stat` starttime** (#389), not `ps` lstart. On WSL2, lstart moves as the VM clock is corrected, so reap relaunched a live worker beside the running one and `fleet stop` called it not running. Where `/proc` is absent, and for a session recorded by an earlier release, lstart is accepted within 10 minutes.
+
+### Upgrade notes
+
+- **None.** A session recorded by 0.10.0 is matched by its lstart, within 10 minutes.
+
+### Known issues
+
+- **`fleet install` does not write `extraKnownMarketplaces`.** A machine without the plugin installed is untested.
+- **Fleet does not re-dispatch a PR whose CI is red after a passing review**, and a closed PR or session blocks a relaunch (#265).
+- **A worker's allow rules refuse some command forms**, and a denial parks the package (#330).
+- **`plugins/fleet/tests/stop.test.sh` fails on macOS**: `setsid` is absent, so `bash scripts/test.sh` ends `FAILED` there.
+- **Windows hosts** for `fleet` (#148).
+- **`fleet ui` peers on Gitea**: a peer is read from GitHub.
+
+## fleet 0.10.0 (2026-12-11)
+
+Targets enable the plugin in place of committed worker-file copies. agentic-work-packages is unchanged at 1.9.0. Platform support is unchanged: `fleet` runs on macOS and Linux only.
+
+### What is in this release
+
+- **`fleet install` enables the plugin** (#382). By default it writes `enabledPlugins["agentic-work-packages@<marketplace>"]: true` in the target's `.claude/settings.json` and copies no files. An isolated worker loads a plugin the project enables, and launch falls back to the plugin's worker contract.
+- **`fleet install --copy`** commits the hook copies, the worker contract and their registrations, as earlier releases did, for a worker that runs without the plugin installed.
+- **`fleet doctor` checks worker files only with `isolateWorkers: true`** (#382). It accepts `agentic-work-packages` enabled from any marketplace in place of the copies, as launch does. With `isolateWorkers: false` it prints one `ok` line saying they are not checked.
+
+### Upgrade notes
+
+- **Run `fleet install --target <owner/repo> --apply`** on each isolated target to enable the plugin. The plugin must be installed on the machine that runs the workers.
+- **Copies already committed in a target are left in place.** With the plugin enabled, a registered copy and the plugin both run that hook. Remove the copies and their registrations by hand, or keep them up to date with `fleet install --copy`.
+
+### Known issues
+
+- **`fleet install` does not write `extraKnownMarketplaces`.** A machine without the plugin installed is untested.
+- **Fleet does not re-dispatch a PR whose CI is red after a passing review**, and a closed PR or session blocks a relaunch (#265).
+- **A worker's allow rules refuse some command forms**, and a denial parks the package (#330).
+- **`plugins/fleet/tests/stop.test.sh` fails on macOS**: `setsid` is absent, so `bash scripts/test.sh` ends `FAILED` there.
+- **Windows hosts** for `fleet` (#148).
+- **`fleet ui` peers on Gitea**: a peer is read from GitHub.
+
+## agentic-work-packages 1.9.0, fleet 0.9.0 (2026-12-09)
+
+Hooks that load in a `"type": "module"` repo, `fleet close` and `fleet reopen`, and a faster fleet UI. Platform support is unchanged: `fleet` runs on macOS and Linux only.
+
+### What is in this release
+
+- **Every hook ships as `.cjs`** (#380). In a repo whose `package.json` sets `"type": "module"`, Node loaded a `.js` hook as an ES module, where `require` does not exist, and the hook exited 1 on every fire. Node loads a `.cjs` file as CommonJS in any repo. Each hook checks for `require` first: a copy renamed `.js` writes one stderr line and exits 0.
+- **`require-handoff` (Stop) holds a fleet worker or a scoped branch** (#380). It holds a session when `FLEET_WORKER_ID` is set or a `SCOPE.json` governs the branch. A session another tool runs in the same repo can stop.
+- **`fleet install` replaces `.js` hooks** (#380). It removes a `.js` hook copy an earlier release installed and rewrites its registration in `.claude/settings.json` to the `.cjs` path. `fleet doctor` fails a legacy copy. Launch accepts a `.js` or a `.cjs` registration.
+- **`fleet close` and `fleet reopen`** (#357). `fleet close [--apply] [--force --reason <text>]` runs a final sync, comments on the epic, closes it and records the close. `fleet reopen --reason <text>` reverses it. The cycle and `fleet launch` refuse a closed fleet (`fleet-closed`, exit 80).
+- **`fleet review` diffs against the PR's base** (#355). A PR into a base other than the target's raises `review-base-mismatch` and is held.
+- **`sync-cells.sh` links a PR to a package by its head branch** (#353). A title or body that names the package's issue no longer claims it.
+- **fleet UI**: one Board for every fleet under "All fleets" (#356); each fleet's reads run in a worker thread, and PR comments are read in batches (#358); skeletons replace spinners (#359).
+
+### Upgrade notes
+
+- **Run `fleet install --target <owner/repo>`** on each target. The dry run lists each legacy `.js` hook as `remove`; `--apply` pushes the branch that replaces them.
+- **A manual install**: copy the hooks from `assets/hooks/` as `.cjs`, and register the `.cjs` paths in `.claude/settings.json`.
+- **A session that relied on `require-handoff` outside fleet** needs a `SCOPE.json` for its branch, or `FLEET_WORKER_ID` set.
+
+### Known issues
+
+- **Fleet does not re-dispatch a PR whose CI is red after a passing review**, and a closed PR or session blocks a relaunch (#265).
+- **A worker's allow rules refuse some command forms**, and a denial parks the package (#330).
+- **`plugins/fleet/tests/stop.test.sh` fails on macOS**: `setsid` is absent, so `bash scripts/test.sh` ends `FAILED` there.
+- **Windows hosts** for `fleet` (#148).
+- **`fleet ui` peers on Gitea**: a peer is read from GitHub.
+
 ## fleet 0.8.1 (2026-12-05)
 
 A fix for a queued Gitea Actions run (#350, #351). agentic-work-packages is unchanged at 1.8.2. Platform support is unchanged: `fleet` runs on macOS and Linux only.

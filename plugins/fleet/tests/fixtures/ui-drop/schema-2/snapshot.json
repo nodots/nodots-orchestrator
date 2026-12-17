@@ -1,0 +1,27 @@
+{
+  "schema": "fleet-snapshot/2",
+  "host": "lab-box",
+  "at": "2026-12-15T12:05:00.000Z",
+  "fleet": {
+    "repo": "acme/drop-host",
+    "epic": 10,
+    "targets": ["acme/drop-host", "acme/svc"],
+    "workers": { "a": "local", "b": "cloud", "x": "external" }
+  },
+  "epic": { "title": "Drop program D", "closed": false },
+  "packages": {
+    "fetchedAt": "2026-12-15T12:04:30.000Z",
+    "packages": [],
+    "edges": []
+  },
+  "sessions": {
+    "streak": 0,
+    "latched": null,
+    "lastCycleId": null,
+    "unposted": [],
+    "sessions": [],
+    "dispatches": {}
+  },
+  "cycles": [],
+  "alarms": { "newest": null, "open": [], "resolved": [] }
+}

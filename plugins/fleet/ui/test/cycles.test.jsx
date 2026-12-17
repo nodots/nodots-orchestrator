@@ -8,7 +8,7 @@ const TOKEN = 'c'.repeat(64);
 function record(over) {
   return {
     cycleId: 'X', at: '2026-11-24T08:00:00.000Z', dryRun: false, outcome: 'exhaustion',
-    movement: [], counts: { open: 7, queued: 4, active: 1, awaitingReview: 1, blocked: 1, merged: 1, live: 1, wipCap: 2, wipFree: 1 },
+    movement: [], counts: { open: 7, queued: 4, active: 1, awaitingReview: 1, blocked: 3, merged: 1, live: 1, wipCap: 2, wipFree: 1 },
     alarms: [], launched: [], reaped: [], escalations: [], parked: [], promoted: [], assigned: [], held: [],
     verify: [], review: [], merge: [], sync: null, streak: 0, latched: null,
     ...over,
@@ -93,21 +93,28 @@ test('the list shows every record newest first, with outcome and streak', async 
   expect(within(list).getByRole('button', { name: '20261125T080000Z-0002' }).textContent).toContain('movement');
 });
 
-test('the chart has one point per cycle record in each of four series, each on its own scale', async () => {
+test('the chart has one point per cycle record in each of five series, each on its own scale', async () => {
   await view();
   const chart = screen.getByRole('region', { name: 'Counts per cycle' });
   const figures = within(chart).getAllByRole('figure');
-  expect(figures.map(f => f.getAttribute('aria-label'))).toEqual(['Merged', 'Awaiting review', 'Active', 'Queued']);
+  expect(figures.map(f => f.getAttribute('aria-label'))).toEqual(['Merged', 'Awaiting review', 'Active', 'Blocked', 'Queued']);
   for (const f of figures) expect(within(f).getAllByTestId('point')).toHaveLength(cycles.length);
   // Own scale: each series' axis tops out at its own maximum, and its maximum is drawn at the top.
   expect(within(figures[2]).getByTestId('y-max').textContent).toBe('3');
-  expect(within(figures[3]).getByTestId('y-max').textContent).toBe('4');
+  expect(within(figures[3]).getByTestId('y-max').textContent).toBe('3');
+  expect(within(figures[4]).getByTestId('y-max').textContent).toBe('4');
   expect(within(figures[0]).getByTestId('y-max').textContent).toBe('1');
   const cy = (f, i) => Number(within(f).getAllByTestId('mark')[i].getAttribute('cy'));
-  const top = cy(figures[3], 0); // Queued 4, oldest record, at its own maximum
+  const top = cy(figures[4], 0); // Queued 4, oldest record, at its own maximum
   expect(cy(figures[2], 3)).toBe(top); // Active 3, newest, at its own maximum
   expect(cy(figures[0], 3)).toBe(top); // Merged 1, newest, at its own maximum
-  expect(cy(figures[3], 3)).toBeGreaterThan(top); // Queued 2 of 4
+  expect(cy(figures[4], 3)).toBeGreaterThan(top); // Queued 2 of 4
+  // Blocked plots counts.blocked, oldest first; the record with no counts is a hollow marker, not a zero.
+  const blocked = within(figures[3]).getAllByTestId('point').map(p => p.querySelector('title').textContent);
+  expect(blocked).toEqual(['20261125T080000Z-0002: 3', '20261126T080000Z-0003: no count', '20261127T080000Z-0004: 0', '20261128T080000Z-0005: 0']);
+  const blockedBaseline = Number(within(figures[3]).getByTestId('baseline').getAttribute('y1'));
+  expect(cy(figures[3], 1)).toBeGreaterThan(blockedBaseline);
+  expect(cy(figures[3], 0)).toBeLessThan(blockedBaseline);
   // The no-count marker sits below the axis, where no value can be.
   const baseline = Number(within(figures[2]).getByTestId('baseline').getAttribute('y1'));
   expect(cy(figures[2], 1)).toBeGreaterThan(baseline);
@@ -118,6 +125,17 @@ test('the chart has one point per cycle record in each of four series, each on i
   // The chart does not follow the filter.
   fireEvent.change(screen.getByLabelText('Outcome'), { target: { value: 'movement' } });
   for (const f of within(chart).getAllByRole('figure')) expect(within(f).getAllByTestId('point')).toHaveLength(cycles.length);
+});
+
+test('every chart SVG is drawn at the full width of its figure and keeps its viewBox', async () => {
+  await view();
+  const chart = screen.getByRole('region', { name: 'Counts per cycle' });
+  const svgs = within(chart).getAllByRole('figure').map(f => f.querySelector('svg'));
+  expect(svgs).toHaveLength(5);
+  for (const svg of svgs) {
+    expect(svg.getAttribute('width')).toBe('100%');
+    expect(svg.getAttribute('viewBox')).toMatch(/^0 0 \d+ \d+$/);
+  }
 });
 
 test('the newest record is selected; its detail shows counts and only its non-empty sections', async () => {

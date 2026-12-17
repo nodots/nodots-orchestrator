@@ -2,15 +2,18 @@
 # V4 gate, hook half: the Stop hook blocks a HANDOFF.md that has no Plan check
 # section and allows one that has it.
 #
-# Runs against both shipped copies of require-handoff.js, with the handoff at
+# Runs against both shipped copies of require-handoff.cjs, with the handoff at
 # the repo root and in the branch's cell directory, so a gap in either copy or
 # either location fails the gate.
 set -uo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh
 
-ASSET_HOOK="$(cd ../hooks && pwd -P)/require-handoff.js"
-PLUGIN_HOOK="$(cd ../../../../hooks && pwd -P)/require-handoff.js"
+# The hook holds a fleet worker; esm-target.test.sh covers a session that is not one.
+export FLEET_WORKER_ID=test-worker
+
+ASSET_HOOK="$(cd ../hooks && pwd -P)/require-handoff.cjs"
+PLUGIN_HOOK="$(cd ../../../../hooks && pwd -P)/require-handoff.cjs"
 assert_file "$ASSET_HOOK" "the asset copy of the hook exists"
 assert_file "$PLUGIN_HOOK" "the plugin copy of the hook exists"
 

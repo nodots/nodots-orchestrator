@@ -32,17 +32,19 @@ coordinator session, so resolve the path as above or from a checkout of
 `nodots-orchestrator` (`plugins/fleet/bin/fleet.js`).
 
 `fleet.config.json` lives with the program (see `fleet.config.example.json` in
-this plugin). `fleet doctor` checks binaries, the plugin scripts, labels, the
-epic, and that each target repo's worker files on its base ref (the three
-hooks, the worker contract, and the hook registrations in
-`.claude/settings.json`) match the plugin's. A stale or missing one is a
-`FAIL` naming the file or the event; fix it with
+this plugin). `fleet doctor` checks binaries, the plugin scripts, labels and
+the epic. With `isolateWorkers` on, it also checks that each target repo's
+`.claude/settings.json` on its base ref enables `agentic-work-packages`, or
+else that its committed worker files (the hooks, the worker contract, and the
+hook registrations in `.claude/settings.json`) match the plugin's. A stale or
+missing one is a `FAIL` naming the file or the event; fix it with
 `node "$FLEET" install --target <owner/repo> --config fleet.config.json`, a dry
-run that lists each file as `add`, `update` or `same`, then the same command
-with `--apply`, which pushes a `chore/install-agentic-work-packages-<version>`
-branch and prints the `gh pr create` command for a person to run. In a target whose root `package.json` sets `"type": "module"`, the hooks are
-installed and registered as `.cjs`, since Node would load a `.js` hook there as
-an ES module. It prints, per target, the identity fleet commits under:
+run that lists `.claude/settings.json` as `add`, `update` or `same` for the
+`enabledPlugins` entry, then the same command with `--apply`, which pushes a
+`chore/install-agentic-work-packages-<version>` branch and prints the
+`gh pr create` command for a person to run. `--copy` commits the copies
+instead, listing each file as `add`, `update`, `remove` (a `.js` hook an
+earlier release installed) or `same`. It prints, per target, the identity fleet commits under:
 the `user.name` and `user.email` configured in that target's clone, which the
 scope commit and its re-cut carry as author and committer. With `isolateWorkers` on, it also checks that no
 `CLAUDE.md`, `CLAUDE.local.md` or `.claude/CLAUDE.md` sits in `worktreesDir` or
@@ -108,7 +110,8 @@ package or open PR needs Force and a reason. Reopen fleet asks for a reason.
 `fleet ui` serves the fleet UI on `127.0.0.1` for the person at this machine.
 It passes its arguments to `bin/fleet-ui.js` unchanged; `fleet ui --help` lists
 them: `--config <file>` (repeatable), `--peer <owner/repo>#<epic>[@<account>[:<login>,...]]`
-(repeatable, read-only), and `--port <n>` (default `0`, a free port).
+(repeatable, read-only), `--drop <dir>[#<label>]` (repeatable, read-only from
+`<dir>/snapshot.json`, no network call), and `--port <n>` (default `0`, a free port).
 
 ```bash
 node "$FLEET" ui --config fleet.config.json --port 8080

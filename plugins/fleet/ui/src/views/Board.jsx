@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -9,11 +9,16 @@ import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { get, send } from '../api.js';
-import { COLUMNS, columnOf, isBlocked } from '../columns.js';
+import { COLUMNS, columnOf, faultOf, isBlocked, placeOf } from '../columns.js';
+import { useUrlParams } from '../urlState.js';
 
 // The Board: one column per cell: label group (columns.js), one card per
-// package. Packages come from the shell (GET /api/fleets/:id/packages); tier
-// and attempt come from the newest dispatch in GET /api/fleets/:id/sessions.
+// package. A closed issue is not shown, unless it merged (Merged). A package
+// with a missing or unknown cell: label is in Backlog, the first column; a
+// Backlog card that is a fault (faultOf) carries a warning chip naming why. An
+// open issue that is not a package is under Not a package, collapsed. Packages
+// come from the shell (GET /api/fleets/:id/packages); tier and attempt come
+// from the newest dispatch in GET /api/fleets/:id/sessions.
 
 // What a package waits on, from the read model's own fields.
 export function waitsOn(p) {
@@ -77,59 +82,115 @@ function attemptText(dispatchState, id) {
   return `attempt ${last.n} · tier ${last.tier}`;
 }
 
+const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' };
+
+function prText(pr) {
+  return pr ? `${pr.repo}#${pr.number}${pr.isDraft ? ' (draft)' : ''}` : 'no PR';
+}
+
+function stampText(stamp) {
+  return stamp ? `stamp ${stamp.suite} @ ${String(stamp.sha).slice(0, 7)} (${stamp.current ? 'current' : 'stale'})` : 'no stamp';
+}
+
+// PullRequest and Stamp are spans: they share one card line. When the line is
+// too narrow the PR is ellipsized first, so the stamp's state stays readable.
 function PullRequest({ pr }) {
-  if (!pr) return <Typography variant="body2" color="text.secondary">no PR</Typography>;
-  const text = `${pr.repo}#${pr.number}${pr.isDraft ? ' (draft)' : ''}`;
+  if (!pr) return <Typography variant="body2" component="span" color="text.secondary">no PR</Typography>;
   // A tracker URL is untrusted: only http(s) becomes a link.
   if (typeof pr.url === 'string' && /^https?:\/\//i.test(pr.url)) {
-    return <Link variant="body2" href={pr.url} target="_blank" rel="noreferrer">{text}</Link>;
+    return <Link variant="body2" href={pr.url} target="_blank" rel="noreferrer">{prText(pr)}</Link>;
   }
-  return <Typography variant="body2">{text}</Typography>;
+  return <Typography variant="body2" component="span">{prText(pr)}</Typography>;
 }
 
 function Stamp({ stamp }) {
-  if (!stamp) return <Typography variant="body2" color="text.secondary">no stamp</Typography>;
   return (
-    <Typography variant="body2" color={stamp.current ? 'success.main' : 'warning.main'}>
-      {`stamp ${stamp.suite} @ ${String(stamp.sha).slice(0, 7)} (${stamp.current ? 'current' : 'stale'})`}
+    <Typography variant="body2" component="span" color={!stamp ? 'text.secondary' : stamp.current ? 'success.main' : 'warning.main'}>
+      {stampText(stamp)}
     </Typography>
   );
 }
 
-function PackageCard({ fleet, p, dispatchState, showLabel, showFleet }) {
+// One line, ellipsized; the details toggle lists every entry, one per line.
+function WaitsOn({ waits }) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  return (
+    <Box>
+      <Box data-line="waits" sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5 }}>
+        <Typography variant="body2" color="text.secondary" noWrap sx={{ flex: 1, minWidth: 0 }} title={`waits on ${waits.join(', ')}`}>
+          {`waits on ${waits.join(', ')}`}
+        </Typography>
+        <Button
+          size="small"
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={() => setOpen(v => !v)}
+          sx={{ p: 0, minWidth: 0, flexShrink: 0, lineHeight: 1.43, textTransform: 'none' }}
+        >
+          details
+        </Button>
+      </Box>
+      {open && (
+        <Box component="ul" id={listId} sx={{ m: 0, pl: 2 }}>
+          {waits.map((w, i) => (
+            <Typography key={i} component="li" variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{w}</Typography>
+          ))}
+        </Box>
+      )}
+    </Box>
+  );
+}
+
+// A compact card: id, #issue and chips; the title, clamped to two lines;
+// worker · attempt · tier; PR · stamp; then what it waits on.
+function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet }) {
   const waits = waitsOn(p);
+  const fault = showFault ? faultOf(p) : null;
+  const run = `${p.worker ? `worker ${p.worker}` : 'no worker'} · ${attemptText(dispatchState, p.id)}`;
+  const prLine = `${prText(p.pr)} · ${stampText(p.stamp)}`;
   return (
     <Card component="article" aria-label={p.id} variant="outlined">
-      <CardContent sx={{ '&:last-child': { pb: 2 } }}>
-        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+      <CardContent sx={{ p: 1, '&:last-child': { pb: 1 } }}>
+        <Stack data-line="head" direction="row" useFlexGap flexWrap="wrap" columnGap={0.75} rowGap={0.25} alignItems="center">
           <Typography variant="subtitle2" component="span">{p.id}</Typography>
           <Typography variant="body2" component="span" color="text.secondary">{`#${p.issue}`}</Typography>
           {isBlocked(p.status) && <Chip size="small" color="error" label="blocked" />}
           {showLabel && <Chip size="small" variant="outlined" label={p.status || 'no cell: label'} />}
+          {fault && <Chip size="small" color="warning" label={fault} sx={{ maxWidth: '100%' }} />}
+          {showFleet && <Chip size="small" variant="outlined" color="primary" label={`fleet ${fleet.id}`} />}
         </Stack>
-        {showFleet && <Chip size="small" variant="outlined" color="primary" label={`fleet ${fleet.id}`} sx={{ mb: 0.5 }} />}
-        <Typography variant="body1" sx={{ mb: 1 }}>{p.title}</Typography>
-        <Typography variant="body2">{p.worker ? `worker ${p.worker}` : 'no worker'}</Typography>
-        <Typography variant="body2">{attemptText(dispatchState, p.id)}</Typography>
-        <PullRequest pr={p.pr} />
-        <Stamp stamp={p.stamp} />
-        {waits.length > 0 && (
-          <Typography variant="body2" color="text.secondary">{`waits on ${waits.join(', ')}`}</Typography>
-        )}
+        <Typography
+          data-line="title"
+          variant="body2"
+          title={p.title}
+          sx={{ fontWeight: 500, my: 0.25, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
+        >
+          {p.title}
+        </Typography>
+        <Typography data-line="run" variant="body2" noWrap title={run}>{run}</Typography>
+        <Typography data-line="pr" variant="body2" component="div" title={prLine} sx={{ display: 'flex', whiteSpace: 'pre' }}>
+          <Box component="span" sx={{ ...ELLIPSIS, flexShrink: 1000 }}><PullRequest pr={p.pr} /></Box>
+          <Box component="span" sx={{ flexShrink: 0 }}>{' · '}</Box>
+          <Box component="span" sx={ELLIPSIS}><Stamp stamp={p.stamp} /></Box>
+        </Typography>
+        {waits.length > 0 && <WaitsOn waits={waits} />}
         <DispatchButton fleet={fleet} p={p} />
       </CardContent>
     </Card>
   );
 }
 
+// A card shows its cell: label when it is not its column's own. In Backlog it
+// never does: there the fault chip names an unknown label.
 const CANONICAL = { queued: 'cell:queued', active: 'cell:active', review: 'cell:awaiting-review', merged: 'cell:merged' };
 
 // items are { fleet, p }; dispatch maps a fleet id to its dispatch state.
-function Column({ label, items, dispatch, showLabel, showFleet }) {
+function Column({ label, items, dispatch, showLabel, showFault = false, showFleet }) {
   return (
     <Box component="section" aria-label={label} sx={{ flex: 1, minWidth: 240 }}>
       <Typography variant="h6" component="h3" sx={{ mb: 1 }}>{`${label} (${items.length})`}</Typography>
-      <Stack spacing={1}>
+      <Stack spacing={0.75}>
         {items.map(({ fleet, p }) => (
           <PackageCard
             key={`${fleet.id}/${p.issue}`}
@@ -137,6 +198,7 @@ function Column({ label, items, dispatch, showLabel, showFleet }) {
             p={p}
             dispatchState={dispatch[fleet.id] || { status: 'loading' }}
             showLabel={showLabel(p)}
+            showFault={showFault}
             showFleet={showFleet}
           />
         ))}
@@ -145,24 +207,26 @@ function Column({ label, items, dispatch, showLabel, showFleet }) {
   );
 }
 
-// Each fleet's dispatch history, keyed by fleet id. A peer's sessions are on
-// its own machine: there is no dispatch history to read here.
+// Each fleet's dispatch history, keyed by fleet id. A GitHub peer's sessions
+// are on its own machine: there is no dispatch history to read here. A drop
+// fleet's snapshot carries its sessions, read as a local fleet's are.
+const githubPeer = f => f.peer && !f.drop;
 function useDispatches(fleets) {
   const [dispatch, setDispatch] = useState({});
-  const key = fleets.map(f => `${f.id}:${f.peer ? 1 : 0}`).join(',');
+  const key = fleets.map(f => `${f.id}:${githubPeer(f) ? 1 : 0}`).join(',');
   useEffect(() => {
     let live = true;
     const set = (id, state) => { if (live) setDispatch(d => ({ ...d, [id]: state })); };
-    setDispatch(Object.fromEntries(fleets.map(f => [f.id, { status: f.peer ? 'peer' : 'loading' }])));
+    setDispatch(Object.fromEntries(fleets.map(f => [f.id, { status: githubPeer(f) ? 'peer' : 'loading' }])));
     for (const f of fleets) {
-      if (f.peer) continue;
+      if (githubPeer(f)) continue;
       get(`/api/fleets/${encodeURIComponent(f.id)}/sessions`).then(
         s => set(f.id, { status: 'ok', dispatches: (s && s.dispatches) || {} }),
         e => set(f.id, { status: 'error', error: e }),
       );
     }
     return () => { live = false; };
-    // key names every fleet and whether it is a peer: the reads depend on nothing else.
+    // key names every fleet and whether it is a GitHub peer: the reads depend on nothing else.
   }, [key]);
   return dispatch;
 }
@@ -174,13 +238,20 @@ export default function Board({ fleet, packages, all }) {
   const loaded = all ? all.filter(e => e.status === 'ok') : [{ fleet, data: packages }];
   const failed = all ? all.filter(e => e.status === 'error') : [];
   const dispatch = useDispatches(loaded.map(e => e.fleet));
+  // Not a package shown is other=1 in the URL fragment (urlState.js), written
+  // in place, so a reload keeps it.
+  const [params, setParams] = useUrlParams();
+  const showOther = params.other === '1';
+  const toggleOther = () => setParams({ other: showOther ? null : '1' });
 
   const byColumn = Object.fromEntries(COLUMNS.map(c => [c.key, []]));
-  const unplaced = [];
+  const other = [];
   for (const e of loaded) {
     for (const p of e.data.packages) {
-      const col = columnOf(p.status);
-      (col ? byColumn[col] : unplaced).push({ fleet: e.fleet, p });
+      const place = placeOf(p);
+      if (place === null) continue;
+      const list = place === 'other' ? other : byColumn[place];
+      list.push({ fleet: e.fleet, p });
     }
   }
   const errors = loaded.filter(e => dispatch[e.fleet.id] && dispatch[e.fleet.id].status === 'error');
@@ -205,13 +276,21 @@ export default function Board({ fleet, packages, all }) {
             items={byColumn[c.key]}
             dispatch={dispatch}
             showFleet={showFleet}
-            showLabel={p => !isBlocked(p.status) && p.status !== CANONICAL[c.key]}
+            showLabel={c.key === 'backlog' ? () => false : p => !isBlocked(p.status) && p.status !== CANONICAL[c.key]}
+            showFault={c.key === 'backlog'}
           />
         ))}
       </Stack>
-      {unplaced.length > 0 && (
+      {other.length > 0 && (
         <Box sx={{ mt: 3 }}>
-          <Column label="No column" items={unplaced} dispatch={dispatch} showFleet={showFleet} showLabel={() => true} />
+          <Button size="small" aria-expanded={showOther} onClick={toggleOther}>
+            {`${showOther ? 'Hide' : 'Show'} Not a package (${other.length})`}
+          </Button>
+          {showOther && (
+            <Box sx={{ mt: 1 }}>
+              <Column label="Not a package" items={other} dispatch={dispatch} showFleet={showFleet} showLabel={() => false} />
+            </Box>
+          )}
         </Box>
       )}
     </Box>

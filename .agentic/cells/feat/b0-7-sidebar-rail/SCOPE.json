@@ -1,0 +1,44 @@
+{
+  "feature": "b0-7-sidebar-rail",
+  "project": "nodots-orchestrator",
+  "branch": "feat/b0-7-sidebar-rail",
+  "baseBranch": "development",
+  "allowedPaths": [
+    "plugins/fleet/ui/src/App.jsx",
+    "plugins/fleet/ui/src/views/index.js",
+    "plugins/fleet/ui/src/components/ViewIcon.jsx",
+    "plugins/fleet/ui/test/nav-rail.test.jsx",
+    "plugins/fleet/ui/e2e/nav-rail.spec.js"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/ui/src/views/*.jsx",
+    "plugins/fleet/ui/src/theme.js",
+    "plugins/fleet/src/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/tests/**",
+    "plugins/fleet/ui/package.json",
+    "plugins/fleet/ui/package-lock.json",
+    "plugins/fleet/ui/dist/**",
+    "plugins/fleet/ui/src/api.js",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**"
+  ],
+  "dependsOn": [
+    "feat/b0-6-header-buttons"
+  ],
+  "estimatedScope": "nav toggle, six icons, one E2E",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}

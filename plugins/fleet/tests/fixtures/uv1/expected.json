@@ -1,12 +1,12 @@
 {
   "description": "UV1 gate: what each of the six views must show for the ui fixture fleet (tests/fixtures/ui/), written out by hand from the fixture files rather than derived at test time, so the gate checks the views against a fixed answer.",
   "board": {
-    "Queued": ["P1.4", "P1.5", "P1.6", "P1.7", "P1.9", "P1.10", "P1.11"],
+    "Queued": ["P1.4", "P1.5", "P1.6", "P1.7", "P1.9", "P1.10"],
     "Active": ["P1.2", "P1.8", "P1.12"],
     "Awaiting review": ["P1.3"],
     "Merged": ["P1.1"]
   },
-  "notOnBoard": ["Q9.1"],
+  "notOnBoard": ["Q9.1", "P1.11"],
   "edges": [
     { "from": "P1.1", "to": "P1.2" },
     { "from": "P1.1", "to": "P1.3" },

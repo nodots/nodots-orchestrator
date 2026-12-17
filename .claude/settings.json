@@ -35,7 +35,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/standards-preamble.js\""
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/standards-preamble.cjs\""
           }
         ]
       }
@@ -46,7 +46,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/enforce-scope.js\""
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/enforce-scope.cjs\""
           }
         ]
       },
@@ -55,7 +55,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-coordinator.js\""
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-coordinator.cjs\""
           }
         ]
       }
@@ -65,7 +65,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-handoff.js\""
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-handoff.cjs\""
           }
         ]
       }

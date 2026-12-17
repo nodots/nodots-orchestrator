@@ -4,10 +4,11 @@
 //      live for as long as this process runs),
 //   2. builds the UI to a temp directory,
 //   3. starts bin/fleet-ui.js on the fixture config, on the loopback port in
-//      $FLEET_UI_E2E_PORT, with the fixture's gh wrapper as gh,
+//      $FLEET_UI_E2E_PORT, with the fixture's gh wrapper as gh and a copy of
+//      fixtures/ui/claude as CLAUDE_CONFIG_DIR (worker a's session transcript),
 // and prints the URL fleet-ui prints, session token in its fragment.
 // SIGTERM or SIGINT stops fleet-ui and removes both temp directories.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,8 +40,12 @@ try {
 
   await build({ root, logLevel: 'warn', build: { outDir, emptyOutDir: true } });
 
+  // The session transcripts: a copy of fixtures/ui/claude, never the host's.
+  const claudeDir = join(work, 'claude');
+  cpSync(join(fleetDir, 'tests', 'fixtures', 'ui', 'claude'), claudeDir, { recursive: true });
+
   child = spawn(process.execPath, [join(fleetDir, 'bin', 'fleet-ui.js'), '--config', join(fixture, 'fleet', 'fleet.config.json'), '--port', String(port)], {
-    env: { ...process.env, GH_BIN: join(fixture, 'bin', 'gh'), GH_STUB_ROOT: join(fixture, 'gh-root'), FLEET_UI_DIST: outDir },
+    env: { ...process.env, GH_BIN: join(fixture, 'bin', 'gh'), GH_STUB_ROOT: join(fixture, 'gh-root'), FLEET_UI_DIST: outDir, CLAUDE_CONFIG_DIR: claudeDir },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   createInterface({ input: child.stdout }).on('line', (line) => console.log(line));

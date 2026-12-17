@@ -20,6 +20,13 @@
  * its packages in the same rows, never launchable, with no session, and the
  * newest cycle summary its coordinators posted. It has no local state, so its
  * sessions, cycles and alarms are a 404.
+ *
+ * A drop fleet (peers.js, L0.3) is a peer read from <dir>/snapshot.json on
+ * this machine: its packages are the snapshot's rows, never launchable, with
+ * the snapshot's host, time and staleness (FLEET_DROP_STALE_MINUTES); its
+ * sessions, cycles and alarms are the snapshot's. Cached as a local fleet's
+ * tracker reads are; refresh reads the file again. A snapshot that cannot be
+ * read is a 502, except in the fleet list, which shows null for what it lacks.
  */
 
 const fs = require('fs');
@@ -42,11 +49,18 @@ function httpError(status, message) {
 // A fleet's id: its config file's name without .json and a trailing .config,
 // characters outside [A-Za-z0-9._-] as "-". A second config of the same name
 // gets the first of "-2", "-3", ... no fleet has taken yet, in the order the
-// configs were given, so every id is unique. A peer's is peer-<owner>-<repo>-<epic>.
+// configs were given, so every id is unique. A peer's is peer-<owner>-<repo>-<epic>;
+// a drop fleet's is drop-<label>, else drop-<dir basename>.
+function idName(f) {
+  if (peers.isDrop(f)) return `drop-${f.peer.label || path.basename(f.peer.dir)}`;
+  if (f.peer) return `peer-${f.peer.repo.replace('/', '-')}-${f.peer.epic}`;
+  return path.basename(f.file).replace(/\.json$/i, '').replace(/\.config$/i, '');
+}
+
 function fleetIds(fleets) {
   const taken = new Set();
   return fleets.map(f => {
-    const name = f.peer ? `peer-${f.peer.repo.replace('/', '-')}-${f.peer.epic}` : path.basename(f.file).replace(/\.json$/i, '').replace(/\.config$/i, '');
+    const name = idName(f);
     const base = name.replace(/[^A-Za-z0-9._-]/g, '-') || 'fleet';
     let id = base;
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
@@ -106,6 +120,9 @@ function rowsOf(data, { stampMod, ownedIds, sessions }) {
       // Merged: the sync's cell:merged label, or the package PR merged.
       merged: status === 'cell:merged' || Boolean(pr && String(pr.state).toUpperCase() === 'MERGED'),
       session: Boolean(sessions[i.number]),
+      // A work package: a cell: label, or a SCOPE.json block (even a broken
+      // one). An issue with neither (a gate, a decision, a bug) is not one.
+      package: status !== null || !(d.problems.length === 1 && d.problems[0] === scope.NO_BLOCK),
     };
   });
 
@@ -190,6 +207,7 @@ function makeCached(now, ttlMs) {
 function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peers.createPeerReader({ now }) } = {}) {
   const cache = new Map();   // config file -> { at, data }
   const cached = makeCached(now, ttlMs);
+  const dropCache = new Map();   // drop fleet file -> { at, snapshot }
 
   // A route that reads local state answers 404 for a peer: it has none here.
   function local(fleet, what) {
@@ -197,9 +215,40 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
     return fleet;
   }
 
+  // A drop fleet's snapshot, cached for ttlMs; refresh reads the file again.
+  // A small local file, read on this thread. A read that fails throws its 502
+  // and leaves the cache as it was.
+  function dropSnapshot(fleet, { refresh = false } = {}) {
+    const hit = dropCache.get(fleet.file);
+    if (!refresh && hit && now() - hit.at < ttlMs) return hit.snapshot;
+    const snapshot = peers.readDrop(fleet);
+    dropCache.set(fleet.file, { at: now(), snapshot });
+    return snapshot;
+  }
+
+  // A drop fleet's entry in the list: what its snapshot says, null where the
+  // snapshot cannot be read. The list never fails on a snapshot.
+  function dropEntry(f, id) {
+    let s = null;
+    try { s = dropSnapshot(f); } catch (e) { if (e.status !== 502) throw e; }
+    return {
+      id,
+      peer: true,
+      drop: true,
+      file: f.file,
+      dir: f.peer.dir,
+      host: s ? s.host : null,
+      at: s ? s.at : null,
+      repo: s ? s.fleet.repo : null,
+      epic: s ? s.fleet.epic : null,
+      targets: s ? s.fleet.targets : null,
+      workers: s ? s.fleet.workers : null,
+    };
+  }
+
   function fleetList(fleets) {
     const ids = fleetIds(fleets);
-    return fleets.map((f, i) => (peers.isPeer(f) ? {
+    return fleets.map((f, i) => (peers.isDrop(f) ? dropEntry(f, ids[i]) : peers.isPeer(f) ? {
       id: ids[i],
       peer: true,
       file: f.file,
@@ -233,6 +282,7 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
   }
 
   async function packages(fleet, opts) {
+    if (peers.isDrop(fleet)) return dropPackages(fleet, opts);
     if (peers.isPeer(fleet)) return peerPackages(fleet, opts);
     const cfg = fleet.config;
     const data = await trackerData(fleet, opts);
@@ -253,8 +303,29 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
     return { fleet: fleet.id, fetchedAt: data.at, peer: true, packages: rows, edges, summary: data.summary, summaryError: data.summaryError, coordinators: data.coordinators };
   }
 
-  // The `fleet status --json` view (bin/fleet.js status).
+  // A drop fleet's packages: the snapshot's rows and edges. No worker is owned
+  // here, so no row is launchable, whatever it was on the fleet's machine.
+  // snapshot: who exported it and when, its age, and whether it is older than
+  // FLEET_DROP_STALE_MINUTES (L-D4). No summary: the cycles are the snapshot's.
+  function dropPackages(fleet, opts) {
+    const s = dropSnapshot(fleet, opts);
+    const minutes = peers.dropStaleMinutes();
+    const ageSeconds = Math.floor((now() - Date.parse(s.at)) / 1000);
+    return {
+      fleet: fleet.id,
+      fetchedAt: s.packages.fetchedAt,
+      peer: true,
+      drop: true,
+      packages: s.packages.packages.map(r => ({ ...r, launchable: false })),
+      edges: s.packages.edges,
+      snapshot: { host: s.host, at: s.at, ageSeconds, stale: ageSeconds > minutes * 60 },
+    };
+  }
+
+  // The `fleet status --json` view (bin/fleet.js status). A drop fleet's is
+  // the snapshot's, which carries no stateDir.
   function sessions(fleet) {
+    if (peers.isDrop(fleet)) return dropSnapshot(fleet).sessions;
     const cfg = local(fleet, 'sessions').config;
     const state = new Store(cfg.stateDir).load();
     const list = Object.values(state.sessions).map(s => ({ ...s, alive: ['launching', 'running'].includes(s.status) && isAlive(s.pid) }));
@@ -276,7 +347,7 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
   }
 
   function cycles(fleet, { limit } = {}) {
-    const all = readCycles(local(fleet, 'cycle records'));
+    const all = peers.isDrop(fleet) ? dropSnapshot(fleet).cycles : readCycles(local(fleet, 'cycle records'));
     return { cycles: limit === undefined ? all : all.slice(0, limit) };
   }
 
@@ -284,6 +355,8 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
   // open; one in an older record and not the newest is resolved. Each carries
   // the first and last cycle it appeared in, and the detail of the last.
   function alarms(fleet) {
+    // A drop fleet's: the snapshot's, which validate checked against its cycles.
+    if (peers.isDrop(fleet)) return dropSnapshot(fleet).alarms;
     const all = readCycles(local(fleet, 'cycle records; its alarms are in its packages\' summary'));
     if (!all.length) return { newest: null, open: [], resolved: [] };
     const newest = all[0];
@@ -301,7 +374,7 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
     return { newest: newest.cycleId, open, resolved };
   }
 
-  return { fleetList, fleetById, packages, sessions, cycles, alarms, drop: () => { cache.clear(); peerReader.drop(); } };
+  return { fleetList, fleetById, packages, sessions, cycles, alarms, dropSnapshot, drop: () => { cache.clear(); dropCache.clear(); peerReader.drop(); } };
 }
 
 // limit from a query string: absent, or a positive integer; anything else is a 400.
@@ -315,4 +388,4 @@ function parseLimit(query) {
 // The one model the routes share, so its cache is shared across them.
 const model = createModel();
 
-module.exports = { model, createModel, makeCached, readLocal, fleetIds, prForBranch, parseLimit, httpError, TTL_MS };
+module.exports = { model, createModel, makeCached, readLocal, rowsOf, fleetIds, prForBranch, parseLimit, httpError, TTL_MS };

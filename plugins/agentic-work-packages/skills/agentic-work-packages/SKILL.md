@@ -86,16 +86,17 @@ for the tracker mechanics: parentage, labels or statuses, and the create calls.
 
 **7. Install enforcement** in every target repo. Three hooks, all wired
 automatically by the plugin; for a manual install, copy
-`assets/hooks/enforce-scope.js`, `assets/hooks/require-handoff.js` and
-`assets/hooks/require-coordinator.js` to `.claude/hooks/` and merge
+`assets/hooks/enforce-scope.cjs`, `assets/hooks/require-handoff.cjs` and
+`assets/hooks/require-coordinator.cjs` to `.claude/hooks/` and merge
 `assets/settings-snippet.json` into `.claude/settings.json`.
 
-- `enforce-scope.js` (`PreToolUse`) blocks an `Edit`/`Write` outside the
+- `enforce-scope.cjs` (`PreToolUse`) blocks an `Edit`/`Write` outside the
   package's lane. Without it, `SCOPE.json` is a suggestion.
-- `require-handoff.js` (`Stop`) blocks a turn from ending on a dirty feature
-  branch with neither `HANDOFF.md` nor `BLOCKER.md` written. Without it, a
+- `require-handoff.cjs` (`Stop`) blocks a turn from ending on a dirty feature
+  branch with neither `HANDOFF.md` nor `BLOCKER.md` written, in a fleet worker
+  (`FLEET_WORKER_ID` set) or on a branch a `SCOPE.json` governs. Without it, a
   compacted worker's state is gone.
-- `require-coordinator.js` (`PreToolUse`, `Bash`) refuses, in a session with
+- `require-coordinator.cjs` (`PreToolUse`, `Bash`) refuses, in a session with
   `FLEET_WORKER_ID` set, a command that files an issue, writes `agent-ready`,
   `cell:*` or `worker:*`, or edits an issue body or title. Without it, a worker
   can assign itself work.
@@ -108,12 +109,12 @@ the snippet runs it.
 - The same handoff check as a `TaskCompleted` hook.
 - `session-start-install-deps.sh` for remote sessions
   (`references/remote-execution.md`).
-- `require-fleet-worker.js` (`PreToolUse`, `Edit|Write`) refuses, in a session
+- `require-fleet-worker.cjs` (`PreToolUse`, `Edit|Write`) refuses, in a session
   without `FLEET_WORKER_ID`, a write of a `SCOPE.json` lane file and any write
   on a branch that has a lane, so package work runs through
   `fleet cycle --apply` or `fleet claim`. Wired for every session, it would
   also block a coordinator's sanctioned direct fix.
-- `enforce-scope-staged.js` as a git pre-commit check.
+- `enforce-scope-staged.cjs` as a git pre-commit check.
 
 Install the worker contract in the same pass: copy `assets/worker-contract.md`
 to `.claude/worker-contract.md` and import it with `@.claude/worker-contract.md`
@@ -124,7 +125,7 @@ Install the standards manifest in the same pass: `.claude/standards.json`, next
 to the contract, generated with `fleet standards init` or written by hand, and
 checked with `assets/scripts/check-standards.js`. It names the repo's checks and
 rule documents; the plugin ships no standards (`references/standards.md`). The
-preamble hook, `assets/hooks/standards-preamble.js` (`SessionStart`), ships with
+preamble hook, `assets/hooks/standards-preamble.cjs` (`SessionStart`), ships with
 the other two and prints the preamble the manifest names.
 
 **7a. Brief workers on the working agreements** — `references/working-agreements.md`:
@@ -196,13 +197,13 @@ before filing the package.
 | `references/standards.md` | The `.claude/standards.json` manifest: a repo's checks, rule documents and preamble |
 | `references/adapter-github.md` | GitHub Issues mechanics; Gitea through a `gh`-compatible command |
 | `references/adapter-jira.md` | Jira mechanics |
-| `assets/hooks/enforce-scope.js` | PreToolUse scope hook, no dependencies |
-| `assets/hooks/require-handoff.js` | Stop hook: no exit from a dirty lane without written state; also runs as an opt-in `TaskCompleted` hook |
-| `assets/hooks/require-coordinator.js` | PreToolUse Bash hook: with `FLEET_WORKER_ID` set, refuses issue filing, coordinator-label writes and issue body or title edits |
-| `assets/hooks/require-fleet-worker.js` | Opt-in PreToolUse Edit\|Write hook: without `FLEET_WORKER_ID`, refuses a `SCOPE.json` lane-file write and any write on a branch with a lane |
-| `assets/hooks/enforce-scope-staged.js` | Opt-in git pre-commit check: staged files against the lane, so it also catches shell-mediated writes |
+| `assets/hooks/enforce-scope.cjs` | PreToolUse scope hook, no dependencies |
+| `assets/hooks/require-handoff.cjs` | Stop hook: no exit from a dirty lane without written state; also runs as an opt-in `TaskCompleted` hook |
+| `assets/hooks/require-coordinator.cjs` | PreToolUse Bash hook: with `FLEET_WORKER_ID` set, refuses issue filing, coordinator-label writes and issue body or title edits |
+| `assets/hooks/require-fleet-worker.cjs` | Opt-in PreToolUse Edit\|Write hook: without `FLEET_WORKER_ID`, refuses a `SCOPE.json` lane-file write and any write on a branch with a lane |
+| `assets/hooks/enforce-scope-staged.cjs` | Opt-in git pre-commit check: staged files against the lane, so it also catches shell-mediated writes |
 | `assets/hooks/session-start-install-deps.sh` | Opt-in `SessionStart` hook for remote sessions: installs dependencies and flags a wrong-repository checkout |
-| `assets/hooks/standards-preamble.js` | `SessionStart` hook: prints the preamble the repo's manifest names, and nothing in a repo without one |
+| `assets/hooks/standards-preamble.cjs` | `SessionStart` hook: prints the preamble the repo's manifest names, and nothing in a repo without one |
 | `assets/standards.schema.json` | JSON Schema for `.claude/standards.json` |
 | `assets/scripts/check-standards.js` | Validates a repo's `.claude/standards.json` against the schema |
 | `assets/settings-snippet-optional.json` | Wiring for the opt-in `PreToolUse` `Edit\|Write`, `TaskCompleted` and `SessionStart` hooks |

@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-fleet-worker.js\""
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-fleet-worker.cjs\""
           }
         ]
       }
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-handoff.js\""
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-handoff.cjs\""
           }
         ]
       }

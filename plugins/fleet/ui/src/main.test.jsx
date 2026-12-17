@@ -31,7 +31,7 @@ test('main.jsx renders the app shell into #root, its styles in adopted sheets', 
     await import('./main.jsx');
   });
 
-  const heading = await screen.findByRole('heading', { name: 'Fleet', level: 1 });
+  const heading = await screen.findByRole('heading', { name: 'Nodots Agent Fleet', level: 1 });
   expect(root.contains(heading)).toBe(true);
   expect(await screen.findByText('session expired: open the URL fleet-ui printed')).toBeTruthy();
   expect(document.querySelectorAll('style')).toHaveLength(0);

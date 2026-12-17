@@ -6,8 +6,11 @@ on:
   pull_request:
 
 jobs:
+  # bash scripts/test.sh is not run here: it is the manifest's `test` check, and
+  # the Standards checks workflow runs it on every pull request and on a push to
+  # the default branch. Running it here too doubled every CI run.
   test:
-    name: Fixture tests
+    name: Commit checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,27 +22,12 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Cache ~/.npm
-        uses: actions/cache@v4
-        with:
-          path: ~/.npm
-          key: npm-${{ runner.os }}-node22-${{ hashFiles('plugins/fleet/ui/package-lock.json') }}
-          restore-keys: npm-${{ runner.os }}-node22-
-
       - name: Commits the PR adds carry no AI identity or co-author trailer
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bash scripts/check-commit-identity.sh "$BASE_SHA" "$HEAD_SHA"
-
-      - name: Install the UI's Playwright Chromium
-        run: |
-          npm --prefix plugins/fleet/ui ci
-          npm --prefix plugins/fleet/ui exec -- playwright install --with-deps chromium
-
-      - name: Hook copies are byte-identical and fixture tests pass
-        run: bash scripts/test.sh
 
       - name: No secret in any commit the PR adds (gitleaks, pinned)
         if: github.event_name == 'pull_request'
@@ -52,7 +40,7 @@ jobs:
         run: |
           plugin=plugins/agentic-work-packages
           status=0
-          for name in enforce-scope.js require-handoff.js; do
+          for name in enforce-scope.cjs require-handoff.cjs; do
             if [ ! -f ".claude/hooks/$name" ]; then
               echo "Missing installed hook: .claude/hooks/$name"
               status=1

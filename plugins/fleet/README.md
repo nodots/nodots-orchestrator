@@ -192,12 +192,13 @@ what each alarm asks for.
 node "$PLUGIN/bin/fleet.js" ui                                  # ./fleet.config.json, a free port
 node "$PLUGIN/bin/fleet.js" ui --config fleet.config.json --port 8080
 node "$PLUGIN/bin/fleet.js" ui --peer owner/other-fleet#270@their-login
+node "$PLUGIN/bin/fleet.js" ui --drop /srv/fleet-drop/lab#lab
 ```
 
 - **Start.** It binds `127.0.0.1` only and prints one URL on stdout:
   `http://127.0.0.1:<port>/#token=<token>`. `--port 0`, the default, picks a
   free port. Config is each `--config`, else `FLEET_CONFIG`, else
-  `./fleet.config.json`, unless a `--peer` is given. Stop it with Ctrl-C.
+  `./fleet.config.json`, unless a `--peer` or `--drop` is given. Stop it with Ctrl-C.
 - **Token.** Each start makes a new token. The page moves it from the address
   bar to `sessionStorage` on load, and every `/api/` request sends it as a
   bearer token; a request without it gets a 401.
@@ -209,6 +210,13 @@ node "$PLUGIN/bin/fleet.js" ui --peer owner/other-fleet#270@their-login
 - **Peers.** `--peer <owner/repo>#<epic>[@<account>[:<login>,...]]` adds
   another machine's fleet, read-only, from GitHub under `<account>`. Its
   actions are refused with a 403 and nothing runs.
+- **Drop fleets.** A fleet on a machine that takes no inbound connection
+  pushes a snapshot by sftp; [DROP.md](DROP.md) sets it up. `--drop
+  <dir>[#<label>]` (repeatable) adds that fleet, read-only, from
+  `<dir>/snapshot.json`, with no network call. Its id is `drop-<label>`, else
+  `drop-<dir basename>`. Its actions are refused with a 403 and nothing runs.
+  A snapshot older than `FLEET_DROP_STALE_MINUTES` (default 30) is marked
+  stale.
 - **What it never does.**
   - It does not host. `--host` is refused with exit 64; the server binds
     `127.0.0.1` only.
@@ -503,26 +511,48 @@ Each makes the cycle an alarm, even beside movement, except where noted.
 
 ## Installing the worker files
 
-A target repo commits its own copies of the worker files, because an isolated
-or cloud worker sees only what the repo commits:
+A worker that is not isolated (`"isolateWorkers": false`) gets every hook from
+the plugin in the operator's user settings, and needs nothing in the target.
 
-- `hooks/enforce-scope.js`, `hooks/require-handoff.js` and
-  `hooks/standards-preamble.js` from `pluginRoot`, as `.claude/hooks/`;
+An isolated worker (`--setting-sources project,local`) loads a plugin that the
+target's `.claude/settings.json` enables, so by default `fleet install` writes
+one entry there:
+
+```json
+{ "enabledPlugins": { "agentic-work-packages@<marketplace>": true } }
+```
+
+The marketplace is the one `pluginRoot` comes from. Every other key and entry
+in the file is kept; a target without the file gets one holding this entry.
+No hook or contract is copied: launch falls back to the plugin's
+`assets/worker-contract.md` when the worktree has none. This route needs the
+plugin installed on the machine that runs the worker.
+
+`fleet install --copy` commits copies of the worker files instead, for a
+worker that must run without the plugin installed:
+
+- `hooks/enforce-scope.cjs`, `hooks/require-coordinator.cjs`,
+  `hooks/require-handoff.cjs` and `hooks/standards-preamble.cjs` from
+  `pluginRoot`, as `.claude/hooks/`. A `.js` copy an earlier release installed
+  is removed, and a registration of it in `.claude/settings.json` is rewritten
+  to the `.cjs` path;
 - `skills/agentic-work-packages/assets/worker-contract.md`, as
   `.claude/worker-contract.md`;
 - each hook registration in `assets/settings-snippet.json`, in
   `.claude/settings.json`. A registration that is missing is added; every other
   key and entry is kept. A target without the file gets the snippet.
 
-`fleet install` writes them:
+Copies go out of date when the plugin is updated, and `fleet doctor` fails
+them until `fleet install --copy` runs again.
 
 ```bash
-node "$PLUGIN/bin/fleet.js" install --target acme/api           # dry run
+node "$PLUGIN/bin/fleet.js" install --target acme/api                  # dry run
 node "$PLUGIN/bin/fleet.js" install --target acme/api --apply
+node "$PLUGIN/bin/fleet.js" install --target acme/api --copy --apply   # copies
 ```
 
 The dry run compares each file with the target's base ref (the base-ref rule
-below) and lists it as `add`, `update` or `same`. It writes nothing.
+below) and lists it as `add`, `update`, `remove` or `same`. It writes nothing.
 
 `--apply` fetches origin, then cuts
 `chore/install-agentic-work-packages-<version>` from the base ref in a
@@ -535,10 +565,14 @@ branch and exits 0. When the branch already exists on origin, it is refused
 until that PR is merged or closed and the branch deleted. An unknown
 `--target` exits 64 and names the configured targets.
 
-`fleet doctor` compares each installed file on the base ref with the plugin's
-copy. A file that differs or is missing is a `FAIL` naming the file and
-`fleet install --target <repo>`. A `.claude/settings.json` without one of the
-snippet's registrations is a `FAIL` naming the event.
+`fleet doctor` checks the worker files only when `isolateWorkers` is true;
+with it false, it prints one `ok` line saying they are not checked. With it
+true, a `.claude/settings.json` on the base ref that enables
+`agentic-work-packages` from any marketplace passes, as launch accepts it.
+Otherwise doctor compares each copied file on the base ref with the plugin's:
+a file that differs or is missing is a `FAIL` naming the file and both
+routes, `fleet install --target <repo>` and `--copy`. A `.claude/settings.json`
+without one of the snippet's registrations is a `FAIL` naming the event.
 
 ## Integration branch
 
@@ -629,7 +663,7 @@ refuses the launch in two cases (S2.1):
 
 - `hooks-missing`: `enforce-scope` or `require-handoff` is not provided. Each
   counts as present when a hook `command` in that file names its script by
-  path (for example `node "$CLAUDE_PROJECT_DIR/.claude/hooks/enforce-scope.js"`),
+  path (for example `node "$CLAUDE_PROJECT_DIR/.claude/hooks/enforce-scope.cjs"`),
   or when `enabledPlugins["agentic-work-packages@<marketplace>"]` is `true`
   there, for any marketplace. An absent, unreadable or non-JSON file is refused
   the same way.
@@ -870,7 +904,7 @@ src/merge.js        the merge stage: autoMerge PRs into the integration branch, 
 src/store.js        atomic state file, cycle lock
 src/report.js       report JSON, rendering, idempotent post
 src/standards.js    drafts a target's .claude/standards.json from its clone
-src/install.js      a target's worker files against the base ref: install branch, doctor drift
+src/install.js      a target's worker files against the base ref: enabledPlugins or copies, install branch, doctor drift
 src/provenance.js   who applied each coordinator label; flags any account not in coordinators
 src/progress.js     the progress hold: whether a review-failed package's reworks still converge
 src/ready.js        pure classify(): which open PRs wait on a person (ready-for-review)

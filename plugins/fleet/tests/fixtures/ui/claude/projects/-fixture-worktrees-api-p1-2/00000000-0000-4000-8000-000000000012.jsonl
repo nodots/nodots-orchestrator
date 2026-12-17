@@ -1,0 +1,6 @@
+{"type":"user","sessionId":"00000000-0000-4000-8000-000000000012","timestamp":"2026-11-27T21:00:05.000Z","message":{"role":"user","content":"Execute work package P1.2."}}
+{"type":"assistant","sessionId":"00000000-0000-4000-8000-000000000012","timestamp":"2026-11-27T21:00:10.000Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"not shown"},{"type":"text","text":"Writing the failing test for the API layer."}]}}
+{"type":"assistant","sessionId":"00000000-0000-4000-8000-000000000012","timestamp":"2026-11-27T21:00:20.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_fixture_1","name":"Bash","input":{"command":"bash scripts/test.sh","description":"Run the test suite"}}]}}
+{"type":"file-history-snapshot","messageId":"fixture","snapshot":{"trackedFileBackups":{}}}
+not json: a line cut while it was written
+{"type":"user","sessionId":"00000000-0000-4000-8000-000000000012","timestamp":"2026-11-27T21:01:00.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_fixture_1","content":"FAIL  tests/api.test.sh  --- 3 checks, 1 failed","is_error":true}]}}

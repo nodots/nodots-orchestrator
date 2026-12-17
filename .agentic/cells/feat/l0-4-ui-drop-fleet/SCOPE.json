@@ -1,0 +1,52 @@
+{
+  "feature": "l0-4-ui-drop-fleet",
+  "project": "nodots-orchestrator",
+  "branch": "feat/l0-4-ui-drop-fleet",
+  "baseBranch": "development",
+  "allowedPaths": [
+    "plugins/fleet/ui/src/components/FleetGroup.jsx",
+    "plugins/fleet/ui/src/App.jsx",
+    "plugins/fleet/ui/src/views/Board.jsx",
+    "plugins/fleet/ui/src/views/Cycles.jsx",
+    "plugins/fleet/ui/src/views/Alarms.jsx",
+    "plugins/fleet/ui/src/views/Workers.jsx",
+    "plugins/fleet/ui/src/views/Config.jsx",
+    "plugins/fleet/ui/test/drop.test.jsx",
+    "plugins/fleet/ui/test/*.test.jsx",
+    "plugins/fleet/ui/src/**/*.test.jsx"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/ui/src/api.js",
+    "plugins/fleet/ui/src/views/index.js",
+    "plugins/fleet/ui/vite.config.js",
+    "plugins/fleet/ui/playwright.config.js",
+    "plugins/fleet/ui/e2e/**",
+    "plugins/fleet/src/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/tests/**",
+    "plugins/fleet/drop/**",
+    "plugins/fleet/DROP.md",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/fleet/tests/fixtures/ui/**",
+    "plugins/fleet/ui/package.json",
+    "plugins/fleet/ui/package-lock.json",
+    "plugins/fleet/ui/dist/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**"
+  ],
+  "dependsOn": [],
+  "estimatedScope": "label, badge, read-only prop on three views, unit tests on constructed data",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}

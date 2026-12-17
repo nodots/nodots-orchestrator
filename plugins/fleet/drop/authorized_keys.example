@@ -1,0 +1,12 @@
+# ~fleet-drop/.ssh/authorized_keys on the UI host. See plugins/fleet/DROP.md.
+#
+# One line per remote machine. `restrict` turns off port, agent and X11
+# forwarding, the pty and ~/.ssh/rc for this key; the sshd Match block
+# (sshd-fleet-drop.conf) limits the account to internal-sftp in the chroot.
+# Add from="<address>" when the remote machine's outbound address is fixed.
+#
+# Replace the key with the public key the remote machine generated
+# (~/.ssh/fleet_drop.pub there). The authorized_keys file and ~fleet-drop/.ssh
+# sit outside the chroot, owned by fleet-drop (or root), mode 0600 and 0700.
+
+restrict ssh-ed25519 REPLACE-WITH-THE-REMOTE-MACHINE-PUBLIC-KEY fleet-ship@remote-host
