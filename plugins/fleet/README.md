@@ -192,12 +192,13 @@ what each alarm asks for.
 node "$PLUGIN/bin/fleet.js" ui                                  # ./fleet.config.json, a free port
 node "$PLUGIN/bin/fleet.js" ui --config fleet.config.json --port 8080
 node "$PLUGIN/bin/fleet.js" ui --peer owner/other-fleet#270@their-login
+node "$PLUGIN/bin/fleet.js" ui --drop /srv/fleet-drop/lab#lab
 ```
 
 - **Start.** It binds `127.0.0.1` only and prints one URL on stdout:
   `http://127.0.0.1:<port>/#token=<token>`. `--port 0`, the default, picks a
   free port. Config is each `--config`, else `FLEET_CONFIG`, else
-  `./fleet.config.json`, unless a `--peer` is given. Stop it with Ctrl-C.
+  `./fleet.config.json`, unless a `--peer` or `--drop` is given. Stop it with Ctrl-C.
 - **Token.** Each start makes a new token. The page moves it from the address
   bar to `sessionStorage` on load, and every `/api/` request sends it as a
   bearer token; a request without it gets a 401.
@@ -210,7 +211,12 @@ node "$PLUGIN/bin/fleet.js" ui --peer owner/other-fleet#270@their-login
   another machine's fleet, read-only, from GitHub under `<account>`. Its
   actions are refused with a 403 and nothing runs.
 - **Drop fleets.** A fleet on a machine that takes no inbound connection
-  pushes a snapshot by sftp; [DROP.md](DROP.md) sets it up.
+  pushes a snapshot by sftp; [DROP.md](DROP.md) sets it up. `--drop
+  <dir>[#<label>]` (repeatable) adds that fleet, read-only, from
+  `<dir>/snapshot.json`, with no network call. Its id is `drop-<label>`, else
+  `drop-<dir basename>`. Its actions are refused with a 403 and nothing runs.
+  A snapshot older than `FLEET_DROP_STALE_MINUTES` (default 30) is marked
+  stale.
 - **What it never does.**
   - It does not host. `--host` is refused with exit 64; the server binds
     `127.0.0.1` only.

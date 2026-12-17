@@ -1,0 +1,119 @@
+{
+  "schema": "fleet-snapshot/1",
+  "host": "lab-box",
+  "at": "2026-12-15T12:05:00.000Z",
+  "fleet": {
+    "repo": "acme/drop-host",
+    "epic": 10,
+    "targets": ["acme/drop-host", "acme/svc"],
+    "workers": { "a": "local", "b": "cloud", "x": "external" }
+  },
+  "epic": { "title": "Drop program D", "closed": false },
+  "packages": {
+    "fetchedAt": "2026-12-15T12:04:30.000Z",
+    "packages": [
+      {
+        "id": "D1.1",
+        "issue": 11,
+        "title": "D1.1 base",
+        "state": "CLOSED",
+        "status": "cell:merged",
+        "worker": "a",
+        "phase": "Phase 1",
+        "branch": "feat/d1-1",
+        "dependsOn": [],
+        "problems": [],
+        "pr": { "repo": "acme/svc", "number": 6, "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "state": "MERGED", "isDraft": false, "url": "https://github.com/acme/svc/pull/6" },
+        "stamp": { "suite": "ci-6", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "current": true },
+        "merged": true,
+        "session": false,
+        "package": true,
+        "deps": [],
+        "depsMerged": true,
+        "launchable": false
+      },
+      {
+        "id": "D1.2",
+        "issue": 12,
+        "title": "D1.2 active",
+        "state": "OPEN",
+        "status": "cell:active",
+        "worker": "a",
+        "phase": "Phase 1",
+        "branch": "feat/d1-2",
+        "dependsOn": ["feat/d1-1"],
+        "problems": [],
+        "pr": { "repo": "acme/svc", "number": 7, "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "state": "OPEN", "isDraft": false, "url": "https://github.com/acme/svc/pull/7" },
+        "stamp": null,
+        "merged": false,
+        "session": true,
+        "package": true,
+        "deps": [{ "branch": "feat/d1-1", "id": "D1.1", "issue": 11, "merged": true }],
+        "depsMerged": true,
+        "launchable": false
+      },
+      {
+        "id": "D1.3",
+        "issue": 13,
+        "title": "D1.3 queued",
+        "state": "OPEN",
+        "status": "cell:queued",
+        "worker": "b",
+        "phase": "Phase 1",
+        "branch": "feat/d1-3",
+        "dependsOn": ["feat/d1-1"],
+        "problems": [],
+        "pr": null,
+        "stamp": null,
+        "merged": false,
+        "session": false,
+        "package": true,
+        "deps": [{ "branch": "feat/d1-1", "id": "D1.1", "issue": 11, "merged": true }],
+        "depsMerged": true,
+        "launchable": true
+      }
+    ],
+    "edges": [
+      { "from": "D1.1", "to": "D1.2" },
+      { "from": "D1.1", "to": "D1.3" }
+    ]
+  },
+  "sessions": {
+    "streak": 2,
+    "latched": null,
+    "lastCycleId": "20261215T120000Z-bbb",
+    "unposted": [],
+    "sessions": [
+      { "issue": 12, "id": "D1.2", "worker": "a", "status": "running", "branch": "feat/d1-2", "startedAt": "2026-12-15T11:00:05Z", "alive": true }
+    ],
+    "dispatches": {}
+  },
+  "cycles": [
+    {
+      "cycleId": "20261215T120000Z-bbb",
+      "startedAt": "2026-12-15T12:00:00Z",
+      "launched": [],
+      "alarms": [
+        { "code": "stale-pr", "issue": 12, "detail": "PR acme/svc#7 has had no push for 3 days" }
+      ]
+    },
+    {
+      "cycleId": "20261215T110000Z-aaa",
+      "startedAt": "2026-12-15T11:00:00Z",
+      "launched": [{ "id": "D1.2", "issue": 12, "worker": "a" }],
+      "alarms": [
+        { "code": "stale-pr", "issue": 12, "detail": "PR acme/svc#7 has had no push for 2 days" },
+        { "code": "budget", "detail": "spend at 80% of the cap" }
+      ]
+    }
+  ],
+  "alarms": {
+    "newest": "20261215T120000Z-bbb",
+    "open": [
+      { "code": "stale-pr", "issue": 12, "firstSeen": "20261215T110000Z-aaa", "lastSeen": "20261215T120000Z-bbb", "detail": "PR acme/svc#7 has had no push for 3 days" }
+    ],
+    "resolved": [
+      { "code": "budget", "issue": null, "firstSeen": "20261215T110000Z-aaa", "lastSeen": "20261215T110000Z-aaa", "detail": "spend at 80% of the cap" }
+    ]
+  }
+}

@@ -4,13 +4,19 @@
 /*
  * fleet-ui — serve the fleet UI to the person at this machine.
  *
- *   fleet-ui [--config <file> ...] [--peer <owner/repo>#<epic>[@<account>[:<login>,...]] ...] [--port <n>]
+ *   fleet-ui [--config <file> ...] [--peer <owner/repo>#<epic>[@<account>[:<login>,...]] ...]
+ *            [--drop <dir>[#<label>] ...] [--port <n>]
  *
  * Binds 127.0.0.1 only; --host is refused. Prints the URL, with this process's
  * session token in the fragment, once on stdout. --port 0 (the default) picks a
  * free port. Config: each --config, else FLEET_CONFIG, else ./fleet.config.json
- * unless a --peer is given. Each --peer is another machine's fleet, read-only
- * from GitHub under <account> (src/ui/peers.js); its actions are refused.
+ * unless a --peer or --drop is given. Each --peer is another machine's fleet,
+ * read-only from GitHub under <account> (src/ui/peers.js); its actions are
+ * refused. Each --drop is another machine's fleet, read-only from the
+ * snapshot `fleet export` left in <dir>/snapshot.json, with no network call;
+ * its id is drop-<label>, else drop-<dir basename>, and its actions are
+ * refused. FLEET_DROP_STALE_MINUTES (default 30) is the age past which a drop
+ * fleet's snapshot is stale.
  * Static files: $FLEET_UI_DIST, else <plugin root>/ui/dist, built there by
  * npm before the server starts when it is missing.
  * Exit codes: 0 ok · 64 usage, or a config that does not load · 70 internal
@@ -22,10 +28,10 @@ const { spawnSync } = require('child_process');
 const { loadConfig } = require('../src/config');
 const { startServer, loadRoutes, BIND, UI_DIR, DEFAULT_DIST, BUILD_CMD } = require('../src/ui/server');
 const { fleetIds } = require('../src/ui/model');
-const { peerFleet, guardRoutes, USAGE: PEER_USAGE } = require('../src/ui/peers');
+const { peerFleet, dropFleet, dropStaleMinutes, guardRoutes, USAGE: PEER_USAGE, DROP_USAGE } = require('../src/ui/peers');
 
 const EXIT = { ok: 0, usage: 64, internal: 70 };
-const USAGE = `usage: fleet-ui [--config <file> ...] [${PEER_USAGE} ...] [--port <n>]`;
+const USAGE = `usage: fleet-ui [--config <file> ...] [${PEER_USAGE} ...] [${DROP_USAGE} ...] [--port <n>]`;
 
 function die(msg, code = EXIT.usage) {
   process.stderr.write(`fleet-ui: ${msg}\n`);
@@ -43,6 +49,9 @@ function parse(argv) {
     else if (flag === '--peer') {
       const v = value();
       try { out.peers.push(peerFleet(v)); } catch (e) { die(e.message); }
+    } else if (flag === '--drop') {
+      const v = value();
+      try { out.peers.push(dropFleet(v)); } catch (e) { die(e.message); }
     } else if (flag === '--port') {
       const v = value();
       if (!/^\d+$/.test(v) || Number(v) > 65535) die(`--port needs a port number 0-65535, got ${JSON.stringify(v)}`);
@@ -72,7 +81,11 @@ function ensureBuild() {
 }
 
 async function main() {
+  // peers: each --peer and --drop, in the order given.
   const { configs, peers, port } = parse(process.argv.slice(2));
+  if (peers.some(p => p.peer.drop)) {
+    try { dropStaleMinutes(); } catch (e) { die(e.message); }
+  }
   ensureBuild();
   let named = configs;
   if (!named.length && process.env.FLEET_CONFIG) named = [process.env.FLEET_CONFIG];
