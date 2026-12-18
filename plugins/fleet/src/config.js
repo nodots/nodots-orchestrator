@@ -325,4 +325,42 @@ function approvalGate(c, pr) {
   return { blocked: true, mechanism: c.approvalEnforcement, reason: `PR #${pr.number} has no human approval` };
 }
 
-module.exports = { loadConfig, validate, requireReviewers, requireFleetCoordinator, loginKey, defaultPluginRoot, approvalGate, approvalPayload, isProtected, DEFAULTS, MODES };
+// The keys a config edit may not change: they name the code fleet runs, so
+// they are edited in the file by hand.
+const CONFIG_LOCKED = ['bins', 'pluginRoot'];
+
+// checkConfigChange(file, body): throws ECONFIG when <file> cannot be read,
+// when body changes a CONFIG_LOCKED key, or when body does not validate.
+function checkConfigChange(file, body) {
+  let current;
+  try { current = JSON.parse(fs.readFileSync(file, 'utf8')); }
+  catch (e) { const err = new Error(`config ${file} cannot be read: ${e.message}`); err.code = 'ECONFIG'; throw err; }
+  for (const k of CONFIG_LOCKED) {
+    if (!require('util').isDeepStrictEqual(body[k], current[k])) {
+      const err = new Error(`${k} cannot be changed from the UI: it names the code fleet runs. Edit ${file} by hand to change it`);
+      err.code = 'ECONFIG';
+      throw err;
+    }
+  }
+  validate(body, path.dirname(file));
+}
+
+// writeConfigFile(file, body) -> { file, backup }: <file> copied to
+// <file>.bak-<timestamp> (never over an existing one), then body written as
+// sent with store.atomicWrite, keeping the file's mode.
+function writeConfigFile(file, body) {
+  const { atomicWrite } = require('./store');
+  const backup = `${file}.bak-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+  fs.copyFileSync(file, backup, fs.constants.COPYFILE_EXCL);
+  atomicWrite(file, JSON.stringify(body, null, 2) + '\n', fs.statSync(backup).mode & 0o777);
+  return { file, backup };
+}
+
+// saveConfigFile(file, body): the config-save path (src/ui/routes/config-save.js)
+// outside the UI: checkConfigChange, then writeConfigFile.
+function saveConfigFile(file, body) {
+  checkConfigChange(file, body);
+  return writeConfigFile(file, body);
+}
+
+module.exports = { checkConfigChange, writeConfigFile, saveConfigFile, CONFIG_LOCKED, loadConfig, validate, requireReviewers, requireFleetCoordinator, loginKey, defaultPluginRoot, approvalGate, approvalPayload, isProtected, DEFAULTS, MODES };

@@ -293,7 +293,8 @@ function createPeerReader({ now = () => Date.now(), ttlMs = TTL_MS } = {}) {
 // The read routes a peer answers; every other /api/fleets/:id/ route reads or
 // writes local state, and is a 404 for one. A drop fleet's snapshot carries
 // its sessions, cycles and alarms too; a GitHub peer has none.
-const PEER_READS = new Set(['GET /api/fleets/:id/packages', 'HEAD /api/fleets/:id/packages']);
+// Both answer the unblock wizard read-only (routes/unblock.js).
+const PEER_READS = new Set(['GET /api/fleets/:id/packages', 'HEAD /api/fleets/:id/packages', 'GET /api/fleets/:id/unblock', 'HEAD /api/fleets/:id/unblock']);
 const DROP_READS = new Set([...PEER_READS, ...['sessions', 'cycles', 'alarms'].flatMap(w => [`GET /api/fleets/:id/${w}`, `HEAD /api/fleets/:id/${w}`])]);
 
 // guardRoutes(routes, fleetIds) -> routes: each /api/fleets/:id/ route first
