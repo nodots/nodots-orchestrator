@@ -59,9 +59,10 @@ fleet cycle --apply
   failure, escalation, relaunch): the request is held, reported under
   **Held**, and goes ahead in the first cycle after the label is back. To
   finish a package by hand, remove `agent-ready` first. A PR belongs to a package only when
-  its head branch equals the package branch (title and body are ignored). A
-  parked session whose blocker is removed is relaunched only if the package
-  has no PR in any state; otherwise it is closed as `pr`. A running session
+  its head branch equals the package branch (title and body are ignored) and
+  it is open or merged; a closed, unmerged PR does not count. A parked
+  session whose blocker is removed is relaunched only if the package has no
+  open or merged PR; otherwise it is closed as `pr`. A running session
   whose process is gone and which left no exit file was killed from outside
   (the launcher's wrapper writes the exit file on every exit it survives): it
   is reaped as `vanished`, relaunched at the same attempt under alarm

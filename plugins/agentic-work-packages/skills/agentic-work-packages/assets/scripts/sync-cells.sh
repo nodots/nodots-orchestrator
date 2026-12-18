@@ -403,8 +403,14 @@ for (const issue of issues) {
   const brPool = branches.filter(inScope);
 
   const scoped = scopeBranch(issue.body);
-  const pr = prPool.find(p => isPackageHead(p, id, scoped)) || null;
-  const brMatch = pr ? null : (id ? brPool.find(b => idMatcher(id).test(b.name)) : null);
+  // A closed, unmerged PR is not the package's PR (#265): it must not hold the
+  // package from a fresh launch. An open or merged PR on the head still counts.
+  const pr = prPool.filter(p => isPackageHead(p, id, scoped))
+    .find(p => String(p.state).toUpperCase() !== 'CLOSED') || null;
+  // A SCOPE.json branch is matched by name only: the id search could pick a
+  // stale branch carrying the id, and misses a scoped branch without one.
+  const brMatch = pr ? null
+    : (scoped ? brPool.find(b => b.name === scoped) : (id ? brPool.find(b => idMatcher(id).test(b.name)) : null)) || null;
   const branch = pr ? pr.headRefName : (brMatch ? brMatch.name : null);
 
   out.issues.push({
@@ -414,7 +420,8 @@ for (const issue of issues) {
     partOf: parent,
     repo: declared || (pr && pr.repo) || (brMatch && brMatch.repo) || targets[0],
     branch,
-    branchExists: Boolean(branch && (brMatch || pr)),
+    // From the branch list only: a PR's head may already be deleted.
+    branchExists: Boolean(branch && brPool.some(b => b.name === branch && (!pr || b.repo === pr.repo))),
     blockerOnBranch: false,                   // filled in by the shell below
     pr: pr ? { number: pr.number, title: pr.title, state: pr.state, base: pr.baseRefName,
                headSha: pr.headRefOid, comments: [] } : null,
