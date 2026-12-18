@@ -1062,7 +1062,13 @@ case "$1 $2" in
   {"number": 81, "title": "Q2.1 Relaunch, branch deleted", "state": "OPEN", "labels": [{"name": "cell:queued"}],
    "body": "### SCOPE.json\n```json\n{\"branch\": \"feat/q2-1-retry\"}\n```"},
   {"number": 82, "title": "Q2.2 Relaunch, branch kept", "state": "OPEN", "labels": [{"name": "cell:queued"}]},
-  {"number": 83, "title": "Q2.3 Merged, branch deleted", "state": "CLOSED", "labels": [{"name": "cell:merged"}]}
+  {"number": 83, "title": "Q2.3 Merged, branch deleted", "state": "CLOSED", "labels": [{"name": "cell:merged"}]},
+  {"number": 84, "title": "Q2.4 Scoped, stale id branch listed first", "state": "OPEN", "labels": [{"name": "cell:queued"}],
+   "body": "### SCOPE.json\n```json\n{\"branch\": \"feat/q2-4-retry\"}\n```"},
+  {"number": 85, "title": "Q2.5 Scoped branch without the id", "state": "OPEN", "labels": [{"name": "cell:queued"}],
+   "body": "### SCOPE.json\n```json\n{\"branch\": \"feat/retry-login\"}\n```"},
+  {"number": 86, "title": "Q2.6 Scoped branch deleted, stale id branch kept", "state": "OPEN", "labels": [{"name": "cell:queued"}],
+   "body": "### SCOPE.json\n```json\n{\"branch\": \"feat/q2-6-retry\"}\n```"}
 ]
 JSON
     ;;
@@ -1074,13 +1080,19 @@ JSON
   {"number": 92, "title": "[READY]: Q2.2", "body": "Closes #82", "state": "CLOSED",
    "baseRefName": "development", "headRefName": "feat/q2-2", "headRefOid": "6666666666666666666666666666666666666666"},
   {"number": 91, "title": "[READY]: Q2.3", "body": "Closes #83", "state": "MERGED",
-   "baseRefName": "development", "headRefName": "feat/q2-3", "headRefOid": "7777777777777777777777777777777777777777"}
+   "baseRefName": "development", "headRefName": "feat/q2-3", "headRefOid": "7777777777777777777777777777777777777777"},
+  {"number": 94, "title": "[READY]: Q2.4", "body": "Closes #84", "state": "CLOSED",
+   "baseRefName": "development", "headRefName": "feat/q2-4-retry", "headRefOid": "8888888888888888888888888888888888888888"},
+  {"number": 95, "title": "[READY]: Q2.5", "body": "Closes #85", "state": "CLOSED",
+   "baseRefName": "development", "headRefName": "feat/retry-login", "headRefOid": "9999999999999999999999999999999999999999"},
+  {"number": 96, "title": "[READY]: Q2.6", "body": "Closes #86", "state": "CLOSED",
+   "baseRefName": "development", "headRefName": "feat/q2-6-retry", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
 ]
 JSON
     ;;
   "api "*)
     case "$*" in
-      *"/branches"*) printf '%s\n' development feat/q2-2 ;;
+      *"/branches"*) printf '%s\n' development feat/q2-2 feat/q2-4-old feat/q2-4-retry feat/retry-login feat/q2-6-old ;;
       *"BLOCKER.md"*) exit 1 ;;
       *".default_branch"*) echo development ;;
       *) : ;;
@@ -1098,5 +1110,12 @@ assert_eq '{"branch":"feat/q2-2","branchExists":true,"pr":null}' "$(cstate 82)" 
 assert_contains "$(printf '%s' "$OUT" | grep -E '^#82 ' || true)" "cell:active" "#265: a kept branch after a closed PR falls through to the branch rule"
 assert_eq '{"branch":"feat/q2-3","branchExists":false,"pr":91}' "$(cstate 83)" "#265: a merged PR still counts with its branch deleted"
 assert_contains "$(printf '%s' "$OUT" | grep -E '^#83 ' || true)" "unchanged" "#265: the merged package stays merged"
+# A scoped package with only a closed PR falls through to the branch rule,
+# which must match the SCOPE.json branch by name, not by the package id.
+assert_eq '{"branch":"feat/q2-4-retry","branchExists":true,"pr":null}' "$(cstate 84)" "#265: a scoped branch is matched by name, not by a stale branch carrying the id"
+assert_eq '{"branch":"feat/retry-login","branchExists":true,"pr":null}' "$(cstate 85)" "#265: a scoped branch without the package id is still found"
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#85 ' || true)" "cell:active" "#265: a kept scoped branch without the id makes the package active"
+assert_eq '{"branch":null,"branchExists":false,"pr":null}' "$(cstate 86)" "#265: a deleted scoped branch is not replaced by a stale branch carrying the id"
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#86 ' || true)" "unchanged" "#265: a package whose scoped branch is gone stays queued"
 
 finish
