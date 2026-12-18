@@ -53,9 +53,8 @@ const { resumeLatch } = require('./store');
 
 const EXIT = { ok: 0, failed: 1, usage: 64, internal: 70, locked: 79 };
 const READY = 'agent-ready';
-const HOLD_LABELS = new Set(['Keep parked', 'Hold', 'Keep held']);
 const DECISION_CODES = ['escalation-cap', 'no-progress', 'label-foreign-actor', 'blocker-overdue', 'latched'];
-const RECORD_LINE = /^(\S+(?: \S+)?) decided \(coordinator [^,]+, [0-9-]+\): (.*)$/;
+const RECORD_LINE = /^(.+?) decided \(coordinator [^,]+, [0-9-]+\): (.*)$/;
 
 function usageError(msg) { const e = new Error(msg); e.code = 'EUSAGE'; return e; }
 function readError(msg) { const e = new Error(msg); e.code = 'EREAD'; return e; }
@@ -192,10 +191,12 @@ function decisions(comments) {
   return out;
 }
 
-// Decided: a record of it, with an option that is not a hold, posted after since.
-function decidedAfter(byId, id, since) {
-  return (byId.get(id) || []).some(d => ![...HOLD_LABELS].some(h => d.option === h || d.option.startsWith(`${h}.`))
-    && (!since || !d.at || Date.parse(d.at) >= Date.parse(since)));
+// Decided: a record of the item, with an option other than one of its holds,
+// posted after since.
+function decidedAfter(byId, item) {
+  const holds = item.options.filter(o => o.hold).map(o => o.label);
+  return (byId.get(item.decisionId) || []).some(d => !holds.some(h => d.option === `${h}.` || d.option.startsWith(`${h}. `))
+    && (!item.since || !d.at || Date.parse(d.at) >= Date.parse(item.since)));
 }
 
 // The line of an issue body that names its dependencies, outside code fences, or null.
@@ -256,7 +257,8 @@ function list(cfg, { store, tracker }) {
     const b = parseBlocker(file.text);
     const blocker = { path: file.path, package: b.package, headline: b.headline, fields: b.fields, notes: b.notes };
     const asks = b.asks.map((a, n) => ({ a, decisionId: a.id || `${base.package} ask ${n + 1}` }));
-    const open = asks.filter(x => !decidedAfter(decided, x.decisionId, base.since));
+    const askHolds = [option('keep', 'Keep parked', [record()], { hold: true })];
+    const open = asks.filter(x => !decidedAfter(decided, { decisionId: x.decisionId, since: base.since, options: askHolds }));
     if (!open.length) {
       items.push({
         ...base, id: `unpark:${s.issue}`, decisionId: `${base.package} unpark`, blocker,
@@ -298,7 +300,7 @@ function list(cfg, { store, tracker }) {
 
   const alarms = openAlarms(cfg.stateDir);
   for (const it of alarmItems(alarms, { cfg, packages, latched: Boolean(state.latched), askItemFor: n => askFor.get(n) || null })) {
-    if (decidedAfter(decided, it.decisionId, it.since)) continue;
+    if (decidedAfter(decided, it)) continue;
     if (it.issue) covered.add(it.issue);
     items.push(it);
   }

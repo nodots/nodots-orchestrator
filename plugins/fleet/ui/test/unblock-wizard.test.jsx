@@ -187,3 +187,9 @@ test('the app bar carries the Unblock entry for the fleet shown', async () => {
   const bar = screen.getByRole('banner');
   expect(await within(bar).findByRole('button', { name: 'Unblock (3 blocked)' })).toBeTruthy();
 });
+
+test('an ask with other open asks says BLOCKER.md stays until they are decided', () => {
+  const item = { ...listed.items[0], otherAsks: ['N3.4-b'] };
+  wizard({ readOnly: false, items: [item] });
+  expect(within(screen.getByRole('tabpanel', { name: 'N3.4-a' })).getByText('Other open asks of this BLOCKER.md: N3.4-b. It stays on the branch until they are decided too.')).toBeTruthy();
+});

@@ -137,6 +137,10 @@ fs.writeFileSync(f, JSON.stringify(r));
 "
 OUT=$(fleet unblock list --json 2>/dev/null)
 assert_eq '["resume","hold"]|resume' "$(printf '%s' "$OUT" | js 'JSON.stringify(b.items.find(i => i.id === "alarm:latched").options.map(o => o.key)) + "|" + b.items.find(i => i.id === "alarm:latched").recommended')" "latched: resume or hold; resume recommended"
+OUT=$(fleet unblock apply --item alarm:latched --option hold --note "not yet" --apply 2>/dev/null); RC=$?
+assert_eq 0 "$RC" "latched hold exits 0"
+assert_contains "$(fleet unblock list --json 2>/dev/null | js 'b.items.map(i => i.id).join(",")')" "alarm:latched" "latched hold: still listed (a hold does not decide it)"
+: > "$FX/gh/writes.log"
 OUT=$(fleet unblock apply --item alarm:latched --option resume --apply 2>"$TMP/f.err"); RC=$?
 assert_eq 64 "$RC" "resume without a note: 64"
 assert_empty "$(writes)" "resume without a note: nothing written"

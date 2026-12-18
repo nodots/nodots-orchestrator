@@ -170,6 +170,9 @@ function ItemStep({ fleetId, item, items, readOnly, reason, state, setState, goT
         </>
       )}
       {item.recommendation && <Typography variant="body2">{`Recommendation: ${item.recommendation}`}</Typography>}
+      {item.otherAsks && item.otherAsks.length > 0 && (
+        <Alert severity="info">{`Other open asks of this BLOCKER.md: ${item.otherAsks.join(', ')}. It stays on the branch until they are decided too.`}</Alert>
+      )}
       {item.note && <Alert severity="info">{item.note}</Alert>}
       {item.goto !== undefined && (
         target >= 0
