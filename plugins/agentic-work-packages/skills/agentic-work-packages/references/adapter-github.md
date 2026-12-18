@@ -178,8 +178,9 @@ the package's PR. A closed, unmerged PR on the package's head does not count
 either, so it does not hold the package from a fresh launch; an open or merged
 one does. Whether the branch exists comes from the branch list alone, so a
 deleted head does not count as a branch. A branch is matched to an issue by the
-package ID — which is why the numbering rules require that ID in the issue
-title, the branch name and the PR title alike.
+branch its SCOPE.json names, exactly, or, with none named, by the package ID —
+which is why the numbering rules require that ID in the issue title, the branch
+name and the PR title alike.
 Branch matching ignores case and treats `.` and `-` alike, so package `M1.3`
 finds `feat/m1-3-validation`, but it is bounded: `M1.3` never claims `M1.30`'s
 branch.

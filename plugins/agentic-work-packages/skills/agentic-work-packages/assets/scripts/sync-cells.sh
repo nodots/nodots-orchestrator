@@ -407,7 +407,10 @@ for (const issue of issues) {
   // package from a fresh launch. An open or merged PR on the head still counts.
   const pr = prPool.filter(p => isPackageHead(p, id, scoped))
     .find(p => String(p.state).toUpperCase() !== 'CLOSED') || null;
-  const brMatch = pr ? null : (id ? brPool.find(b => idMatcher(id).test(b.name)) : null);
+  // A SCOPE.json branch is matched by name only: the id search could pick a
+  // stale branch carrying the id, and misses a scoped branch without one.
+  const brMatch = pr ? null
+    : (scoped ? brPool.find(b => b.name === scoped) : (id ? brPool.find(b => idMatcher(id).test(b.name)) : null)) || null;
   const branch = pr ? pr.headRefName : (brMatch ? brMatch.name : null);
 
   out.issues.push({
