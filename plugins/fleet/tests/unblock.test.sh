@@ -20,8 +20,8 @@
 #      rework step is not run, and the report names what ran and what did not.
 #   H. usage: no --item, an unknown option, a free-text-only decision with no
 #      note: 64 and nothing written; an unknown item: 1; a held lock: 79.
-#   I. the UI: GET /api/fleets/:id/unblock lists the items through the fleet
-#      command; POST .../unblock/preview and .../unblock/apply run it through
+#   I. the UI: GET /api/fleets/:id/unblock lists the items (unblock.list in a
+#      read worker, no fleet command); POST .../unblock/preview and .../unblock/apply run it through
 #      the action runner (logged in ui-actions.jsonl); a peer gets 403 and
 #      nothing runs.
 set -uo pipefail

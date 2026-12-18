@@ -9,6 +9,7 @@
  *   local  model.readLocal(config)   a local fleet's issues, PRs and comments
  *   peer   peers.readPeer(fleet)     a peer's, under its account
  *   epic   programs.readEpic(fleet)  a fleet's epic issue
+ *   unblock  unblock.list(config)    a local fleet's blocked items (a read failure a 502)
  *
  * The argument and the answer cross the thread boundary by structured clone.
  * An error keeps its message and its HTTP status (a 502 stays a 502).

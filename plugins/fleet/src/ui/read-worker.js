@@ -8,6 +8,12 @@ const READS = {
   local: cfg => require('./model').readLocal(cfg),
   peer: fleet => require('./peers').readPeer(fleet),
   epic: fleet => require('./routes/programs').readEpic(fleet),
+  unblock: cfg => {
+    const { Store } = require('../store');
+    const { Tracker } = require('../tracker');
+    try { return require('../unblock').list(cfg, { store: new Store(cfg.stateDir), tracker: new Tracker(cfg.bins, cfg.forges) }); }
+    catch (e) { if (e && e.code === 'EREAD') e.status = 502; throw e; }
+  },
 };
 
 const { kind, arg } = workerData;

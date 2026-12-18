@@ -1,12 +1,14 @@
 'use strict';
 
-// The unblock wizard's routes (UW). Every one runs `fleet unblock` as a child
-// through the action runner (src/ui/actions.js); the server runs no git or gh
-// of its own here.
+// The unblock wizard's routes (UW). Every write is `fleet unblock apply` run as
+// a child through the action runner (src/ui/actions.js); the server runs no
+// git or gh write of its own here.
 //
 //   GET  /api/fleets/:id/unblock           -> { fleet, readOnly, reason?, items }
-//        a local fleet: `fleet unblock list --json` (runFleet); a command that
-//        exits non-zero or prints no JSON is a 502 with its stderr.
+//        a local fleet: unblock.list, the read `fleet unblock list --json`
+//        makes, run in a worker thread (offload.js) as the model's tracker
+//        reads are, so a page load starts no fleet command; a read that fails
+//        is a 502 naming it.
 //        A peer: readOnly true and the reason, its decision alarms as a guide
 //        (a drop fleet's, from its snapshot; a GitHub peer has none). Nothing runs.
 //   POST /api/fleets/:id/unblock/preview   `fleet unblock apply ...` (a dry run)
@@ -21,6 +23,7 @@ const { model, httpError } = require('../model');
 const { runExclusive, runFleet } = require('../actions');
 const peers = require('../peers');
 const { alarmItems } = require('../../unblock');
+const { offload } = require('../offload');
 
 const MAX_ID = 200;
 const MAX_NOTE = 2000;
@@ -66,11 +69,8 @@ function peerAnswer(fleet) {
 
 async function list(fleet) {
   if (peers.isPeer(fleet)) return peerAnswer(fleet);
-  const r = await runFleet(fleet, ['unblock', 'list', '--json']);
-  if (r.exit !== 0 || !r.report || !Array.isArray(r.report.items)) {
-    throw httpError(502, `fleet unblock list exited ${r.exit === null ? `on ${r.signal || 'a timeout'}` : r.exit}: ${r.stderrTail.trim() || 'no JSON on stdout'}`);
-  }
-  return { fleet: fleet.id, readOnly: false, items: r.report.items };
+  const { items } = await offload('unblock', fleet.config);
+  return { fleet: fleet.id, readOnly: false, items };
 }
 
 function action(name, extra) {
