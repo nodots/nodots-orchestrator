@@ -203,8 +203,9 @@ node "$PLUGIN/bin/fleet.js" ui --drop /srv/fleet-drop/lab#lab
   bar to `sessionStorage` on load, and every `/api/` request sends it as a
   bearer token; a request without it gets a 401.
 - **Actions.** `dry-run` (`cycle --json`), `cycle` (`cycle --apply --json`),
-  `resume` (`resume --reason`), and `stop` for one issue (`stop <issue> --apply
-  --reason`). Each runs the fleet command as a child process, one per fleet at
+  `resume` (`resume --reason`), `stop` for one issue (`stop <issue> --apply
+  --reason`), and the unblock wizard's preview and apply
+  (`unblock apply ... [--apply]`, see [Unblock](#unblock)). Each runs the fleet command as a child process, one per fleet at
   a time; a second request while one runs is a 409 naming the running one. Each
   finished action is appended to `<stateDir>/ui-actions.jsonl`.
 - **Peers.** `--peer <owner/repo>#<epic>[@<account>[:<login>,...]]` adds
@@ -226,6 +227,66 @@ node "$PLUGIN/bin/fleet.js" ui --drop /srv/fleet-drop/lab#lab
     cycle, as it would be from the command line.
   - It does not unpark a parked session by itself. Its `cycle` action runs the
     same cycle, which may unpark one, as it would from the command line.
+
+## Unblock
+
+`fleet unblock` takes a coordinator through the fleet's blocked work, one item
+at a time, and applies the chosen decision as a plan of steps.
+
+```bash
+node "$PLUGIN/bin/fleet.js" unblock list                     # the items, * marks the recommended option
+node "$PLUGIN/bin/fleet.js" unblock list --json
+node "$PLUGIN/bin/fleet.js" unblock apply --item ask:N3.4-a --option b --note "why"            # dry run: the plan
+node "$PLUGIN/bin/fleet.js" unblock apply --item ask:N3.4-a --option b --note "why" --apply    # take it
+```
+
+**Items**, gates (`execution.pattern` `gate-verify`) first, then the oldest:
+
+| Source | Item id | Options |
+| --- | --- | --- |
+| A parked session's `BLOCKER.md` (the worktree root, or `.agentic/cells/<branch>/`), one item per ask under `## The ask` | `ask:<ask id>` | the ask's own `(a) … (b) …` or `(options: x \| y)`, then **Keep parked**. The recommendation names its option (`(b)`, or the option it starts with); it is preselected. An ask whose options cannot be parsed shows its raw text, says "options not parsed", and takes a free-text decision in the note; no option is invented. |
+| A decision alarm in the newest cycle record | `alarm:<code>#<issue>` | `escalation-cap`: raise `maxEscalations` by one, re-cut as a new package (by hand; the issue is linked), hold; re-cut recommended. `no-progress`: re-add `agent-ready` (the cause in the note), hold. `label-foreign-actor`: re-apply the label from this account, or remove it; remove recommended. `blocker-overdue`: go to the package's ask. `latched` (while latched): `fleet resume` with the note as its reason, hold. |
+| A held package: open, in the epic, without `agent-ready`, not merged, and no other item's | `held:<issue>` | add `agent-ready` now, keep held. Its dependency line and `dependsOn` branches are shown; add is recommended once every dependency has merged. |
+
+An item is left out once the epic carries its record with an option that is
+not a hold. A parked session whose `BLOCKER.md` is gone is not an item: the
+next cycle unparks it.
+
+**Steps.** `apply` prints the plan as JSON and writes nothing; `--apply` takes
+the steps in order under the cycle lock (exit 79 while a cycle holds it), and
+the first that fails stops the plan (exit 1). The report lists the steps that
+ran, with their results, and the steps not run. No step is retried or replaced
+by another method.
+
+- **record**, always: one comment on the epic,
+  `<id> decided (coordinator <login>, <date>): <option>. <note>`.
+- **unpark**, on deciding a blocker's last open ask: `git rm` the `BLOCKER.md`
+  in the package worktree, a commit of that path alone, and a plain push of the
+  branch (no `--force`, no `--no-verify`).
+- **rework**, after the push, when the package has an open PR:
+  `REWORK: <login> @ <pushed head sha>` on it. Without it, the next cycle closes
+  an unparked package that has a PR as `pr` and never re-dispatches it.
+- **label**: add (or remove) one label on the package issue.
+- **config**: set one key of the config file through the UI's config-save path
+  (validated, the old file kept as `<file>.bak-<time>`).
+- **resume**: `fleet resume`, the note its reason.
+
+A hold (**Keep parked**, **Hold**, **Keep held**) records the decision and
+changes nothing else. Exit: 0, 1 a step failed or no such item, 64 usage
+(an unknown option, a note missing where one is required), 70 a read failed.
+
+**The wizard.** The fleet UI's app bar shows **Unblock**, with the count, on a
+fleet with blocked items. It opens a stepper with one step per item, then
+**Run cycle**. Each step shows the source, the `BLOCKER.md` header fields, the
+question, the options as radio buttons (the recommendation preselected and
+labelled), decide-by and cost-of-waiting, a note, **Preview** (the dry run) and
+**Apply** (enabled once a preview of the same choice succeeded). An applied step
+shows the comment URL, the commit and the REWORK URL. The list is read in the
+server (`GET /api/fleets/:id/unblock`); preview and apply are
+`fleet unblock apply` run by the action runner (`POST .../unblock/preview`,
+`.../unblock/apply`), logged in `ui-actions.jsonl`. For a peer the wizard is a
+guide only: a drop fleet's decision alarms are shown, and Preview, Apply and
+Run cycle are disabled with the reason; the POST routes answer 403.
 
 ## Configuration
 
@@ -885,7 +946,7 @@ Where a mechanism is unavailable:
 ## Layout
 
 ```
-bin/fleet.js        CLI: cycle, launch, reap, status, resume, doctor, daemon, standards init, install, claim
+bin/fleet.js        CLI: cycle, launch, reap, status, resume, doctor, daemon, standards init, install, claim, unblock
 src/config.js       fleet.config.json, defaults, GH_BIN/GIT_BIN/CLAUDE_BIN seams
 src/exec.js         argv-array process execution, detached spawn, liveness
 src/scripts.js      runs sync-cells.sh and assign-cells.sh, parses their rows
@@ -909,6 +970,8 @@ src/provenance.js   who applied each coordinator label; flags any account not in
 src/progress.js     the progress hold: whether a review-failed package's reworks still converge
 src/ready.js        pure classify(): which open PRs wait on a person (ready-for-review)
 src/claim.js        fleet claim and fleet claim --resume for an external worker
+src/unblock.js      fleet unblock: the blocked items, their options, and the plan that applies one
+src/blocker-parse.js  BLOCKER.md header fields and asks, for fleet unblock
 src/cycle.js        the pass
 tests/*.test.sh     fixture tests (bash + node builtins; gh and claude stubbed, git real)
 ```

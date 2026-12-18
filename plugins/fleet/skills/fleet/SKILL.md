@@ -384,6 +384,21 @@ the runtime will not relaunch them while the file exists. To resume one:
 A package that stops again with a new `BLOCKER.md` is parked again and needs a
 second decision; nothing escalates it for you.
 
+`fleet unblock` does steps 1 and 3 for you, one decision at a time; a re-cut
+(step 2) stays yours, and the wizard links the issue. Run `fleet unblock list`
+to see every blocked item (each parked ask, each decision
+alarm of the newest cycle, each held package) with its options and the
+recommended one marked `*`. Then
+`fleet unblock apply --item <id> --option <key> --note "<why>"` prints the plan
+as a dry run, and the same with `--apply` takes it: the record on the epic, the
+`BLOCKER.md` removal with a commit and a plain push (on the blocker's last open
+ask), `REWORK: <login> @ <sha>` on the package's open PR, a label, a config key
+(backup kept), or `fleet resume`. The first failed step stops the plan; read the
+report's `ran`, `failed` and `notRun`, fix the cause, and decide again. An ask
+whose options the parser could not read offers only a free-text decision: write
+it in the note. Never pick an option the ask does not offer. The fleet UI's
+**Unblock** entry runs the same commands as a wizard, ending with **Run cycle**.
+
 **Held** packages are waiting on you too: a package without `agent-ready`
 (removed by you, or by the progress check), one held for its label
 provenance, or one whose re-dispatch waits. A held package resumes when a
