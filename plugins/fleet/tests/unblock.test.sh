@@ -185,6 +185,20 @@ assert_contains "$(printf '%s' "$OUT" | js 'b.items.find(i => i.id === "ask:N3.4
 fleet unblock apply --item ask:N3.4-z --option decide --apply > /dev/null 2>&1; assert_eq 64 "$?" "a free-text decision without a note: 64"
 assert_empty "$(writes)" "a free-text decision without a note: nothing written"
 
+# --- J. a blocker with two asks: only its last open ask unparks ---------------------------------------
+fixture j || exit 1
+WT="$FX/worktrees/api-n3-4"
+cp "$FLEET_DIR/tests/fixtures/blockers/feat-n3-0-label-types.md" "$WT/$CELL"
+git -C "$WT" commit -qam "N3.4: two asks"
+OUT=$(fleet unblock list --json 2>/dev/null)
+assert_eq '["ask:N3.0-h","ask:N3.0-i"]' "$(printf '%s' "$OUT" | js 'b.items.filter(i => i.source === "blocker").map(i => i.id)')" "two asks: two items"
+assert_eq '["record"]' "$(printf '%s' "$OUT" | js 'b.items.find(i => i.id === "ask:N3.0-h").options.find(o => o.key === "a").steps.map(s => s.kind)')" "two asks: deciding one only records; BLOCKER.md stays"
+fleet unblock apply --item ask:N3.0-h --option a --apply > /dev/null 2>&1; assert_eq 0 "$?" "two asks: the first decided"
+assert_file "$WT/$CELL" "two asks: BLOCKER.md is still there"
+OUT=$(fleet unblock list --json 2>/dev/null)
+assert_eq '["ask:N3.0-i"]' "$(printf '%s' "$OUT" | js 'b.items.filter(i => i.source === "blocker").map(i => i.id)')" "two asks: the decided one is no longer listed"
+assert_eq '["record","unpark","rework"]' "$(printf '%s' "$OUT" | js 'b.items.find(i => i.id === "ask:N3.0-i").options.find(o => o.key === "a").steps.map(s => s.kind)')" "two asks: the last open ask unparks"
+
 # --- I. the UI routes ------------------------------------------------------------------------------------
 fixture i || exit 1
 start_ui() {
