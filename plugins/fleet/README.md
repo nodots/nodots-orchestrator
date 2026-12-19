@@ -240,12 +240,13 @@ node "$PLUGIN/bin/fleet.js" unblock apply --item ask:N3.4-a --option b --note "w
 node "$PLUGIN/bin/fleet.js" unblock apply --item ask:N3.4-a --option b --note "why" --apply    # take it
 ```
 
-**Items**, gates (`execution.pattern` `gate-verify`) first, then the oldest:
+**Items**: the latch first, then gates (`execution.pattern` `gate-verify`), then the oldest:
 
 | Source | Item id | Options |
 | --- | --- | --- |
+| The fleet's state is latched (`state.json` `latched`, what `fleet cycle` refuses on), whether or not the newest cycle record holds a `latched` alarm | `latched` | **Resume** (`fleet resume`, the note its reason, required; recommended), **Stay latched**. |
 | A parked session's `BLOCKER.md` (the worktree root, or `.agentic/cells/<branch>/`), one item per ask under `## The ask` | `ask:<ask id>` | the ask's own `(a) … (b) …` or `(options: x \| y)`, then **Keep parked**. The recommendation names its option (`(b)`, or the option it starts with); it is preselected. An ask whose options cannot be parsed shows its raw text, says "options not parsed", and takes a free-text decision in the note; no option is invented. |
-| A decision alarm in the newest cycle record | `alarm:<code>#<issue>` | `escalation-cap`: raise `maxEscalations` by one, re-cut as a new package (by hand; the issue is linked), hold; re-cut recommended. `no-progress`: re-add `agent-ready` (the cause in the note), hold. `label-foreign-actor`: re-apply the label from this account, or remove it; remove recommended. `blocker-overdue`: go to the package's ask. `latched` (while latched): `fleet resume` with the note as its reason, hold. |
+| A decision alarm in the newest cycle record | `alarm:<code>#<issue>` | `escalation-cap`: raise `maxEscalations` by one, re-cut as a new package (by hand; the issue is linked), hold; re-cut recommended. `no-progress`: re-add `agent-ready` (the cause in the note), hold. `label-foreign-actor`: re-apply the label from this account, or remove it; remove recommended. `blocker-overdue`: go to the package's ask. A `latched` alarm is the `latched` item's. |
 | A held package: open, in the epic, without `agent-ready`, not merged, and no other item's | `held:<issue>` | add `agent-ready` now, keep held. Its dependency line and `dependsOn` branches are shown; add is recommended once every dependency has merged. |
 
 An item is left out once the epic carries its record with an option that is
@@ -270,8 +271,12 @@ by another method.
 - **config**: set one key of the config file through the UI's config-save path
   (validated, the old file kept as `<file>.bak-<time>`).
 - **resume**: `fleet resume`, the note its reason.
+- **manual**, in the plan of an option whose text asks for a lane change
+  (`allowedPaths`, `SCOPE.json`, re-cut or widen): "re-cut the lane in
+  #<issue>'s `### SCOPE.json` before the next cycle; this wizard does not edit
+  issue bodies", with the issue's URL. Nothing is run for it.
 
-A hold (**Keep parked**, **Hold**, **Keep held**) records the decision and
+A hold (**Keep parked**, **Hold**, **Keep held**, **Stay latched**) records the decision and
 changes nothing else. Exit: 0, 1 a step failed or no such item, 64 usage
 (an unknown option, a note missing where one is required), 70 a read failed.
 
@@ -279,9 +284,14 @@ changes nothing else. Exit: 0, 1 a step failed or no such item, 64 usage
 fleet with blocked items. It opens a stepper with one step per item, then
 **Run cycle**. Each step shows the source, the `BLOCKER.md` header fields, the
 question, the options as radio buttons (the recommendation preselected and
-labelled), decide-by and cost-of-waiting, a note, **Preview** (the dry run) and
-**Apply** (enabled once a preview of the same choice succeeded). An applied step
-shows the comment URL, the commit and the REWORK URL. The list is read in the
+labelled), decide-by and cost-of-waiting and a note. **Preview** (the dry run) and
+**Apply** (enabled once a preview of the same choice succeeded) sit in the
+dialog footer beside Back, Next and Close. An applied step shows the comment
+URL, the commit and the REWORK URL. **Next** on a step not applied asks
+"<id> is not applied; continue without applying?"; continuing labels the step
+*skipped*. **Run cycle** is disabled while no item is applied, and while the
+fleet is latched and the latch has not been resumed ("the fleet is latched;
+resume it first"). The list is read in the
 server (`GET /api/fleets/:id/unblock`); preview and apply are
 `fleet unblock apply` run by the action runner (`POST .../unblock/preview`,
 `.../unblock/apply`), logged in `ui-actions.jsonl`. For a peer the wizard is a
