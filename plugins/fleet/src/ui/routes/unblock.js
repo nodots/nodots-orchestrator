@@ -22,7 +22,7 @@
 const { model, httpError } = require('../model');
 const { runExclusive, runFleet } = require('../actions');
 const peers = require('../peers');
-const { alarmItems } = require('../../unblock');
+const { alarmItems, latchItem, withManualSteps } = require('../../unblock');
 const { offload } = require('../offload');
 
 const MAX_ID = 200;
@@ -51,12 +51,12 @@ function peerAnswer(fleet) {
   if (peers.isDrop(fleet)) {
     const s = model.dropSnapshot(fleet);
     const open = ((s.alarms && s.alarms.open) || []).map(a => ({ ...a, at: (s.cycles.find(c => c.cycleId === a.firstSeen) || {}).at || null }));
-    const latched = Boolean(s.sessions && s.sessions.latched);
+    const latched = s.sessions && s.sessions.latched;
     return {
       fleet: fleet.id,
       readOnly: true,
       reason: `${fleet.id} is a peer (a drop fleet, read from a snapshot in ${fleet.peer.dir}): the wizard is a guide only; its decisions are applied on its own machine`,
-      items: alarmItems(open, { cfg: null, latched }),
+      items: [...(latched ? [latchItem(latched)] : []), ...alarmItems(open, { cfg: null })].map(withManualSteps),
     };
   }
   return {
