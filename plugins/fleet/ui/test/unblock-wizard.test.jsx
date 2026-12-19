@@ -45,6 +45,15 @@ afterEach(() => {
 const posts = kind => fetchMock.mock.calls.filter(([p]) => p === `/api/fleets/fleet/unblock/${kind}`).map(([, init]) => JSON.parse(init.body));
 const wizard = (data = { readOnly: false, items: listed.items }) => render(<UnblockWizard open fleetId="fleet" data={data} onClose={() => {}} />);
 const radio = name => screen.getByRole('radio', { name });
+// The wizard's footer (DialogActions): Back, Preview, Apply, Next, Close.
+const footer = () => screen.getByRole('dialog', { name: 'Unblock fleet' }).querySelector(':scope .MuiDialogActions-root');
+const confirmGone = () => waitFor(() => expect(screen.queryByRole('dialog', { name: 'Continue without applying?' })).toBeNull());
+// Next on a step not applied, then Continue in the confirmation.
+const skipStep = async () => {
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Next' }));
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Continue without applying?' })).getByRole('button', { name: 'Continue' }));
+  await confirmGone();
+};
 
 test('the Unblock entry shows the count of blocked items and opens the wizard', async () => {
   render(<UnblockButton fleet={fleet} reload={0} />);
@@ -88,10 +97,10 @@ test('a parked ask: header fields, question, options with the recommendation pre
 test('Preview posts the choice and shows the dry-run plan; Apply then posts it and shows the comment URL, commit and REWORK URL', async () => {
   wizard();
   const step = screen.getByRole('tabpanel', { name: 'N3.4-a' });
-  const apply = within(step).getByRole('button', { name: 'Apply' });
+  const apply = within(footer()).getByRole('button', { name: 'Apply' });
   expect(apply.disabled).toBe(true);
   fireEvent.change(within(step).getByRole('textbox', { name: /^Note/ }), { target: { value: 'six of eight need neither dependency' } });
-  fireEvent.click(within(step).getByRole('button', { name: 'Preview' }));
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Preview' }));
   expect(await within(step).findByText('record: comment on acme/host#1: ask:N3.4-a decided')).toBeTruthy();
   expect(within(step).getByText(/^Dry run: nothing was written/)).toBeTruthy();
   expect(posts('preview')).toEqual([{ item: 'ask:N3.4-a', option: 'b', note: 'six of eight need neither dependency' }]);
@@ -99,23 +108,23 @@ test('Preview posts the choice and shows the dry-run plan; Apply then posts it a
   fireEvent.click(radio(/^\(a\) wait for #878/));
   expect(apply.disabled).toBe(true);
   fireEvent.click(radio(/^\(b\) split/));
-  fireEvent.click(within(step).getByRole('button', { name: 'Preview' }));
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Preview' }));
   await waitFor(() => expect(apply.disabled).toBe(false));
   fireEvent.click(apply);
   expect(await within(step).findByRole('link', { name: 'https://example.invalid/1#c' })).toBeTruthy();
   expect(within(step).getByText(`unpark: commit ${'a'.repeat(40)}`)).toBeTruthy();
   expect(within(step).getByRole('link', { name: 'https://example.invalid/40#c' })).toBeTruthy();
   expect(posts('apply')).toEqual([{ item: 'ask:N3.4-a', option: 'b', note: 'six of eight need neither dependency' }]);
-  expect(within(step).getByRole('button', { name: 'Apply' }).disabled).toBe(true);
+  expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(true);
 });
 
 test('a failed step is shown with the steps that ran and those that did not', async () => {
   answers.apply = () => json(200, { exit: 1, report: { ran: [{ step: 'record', ok: true, url: 'https://example.invalid/1#c' }, { step: 'unpark', ok: false, error: 'git push origin b: rejected' }], failed: { step: 'unpark', error: 'git push origin b: rejected' }, notRun: ['rework'] } });
   wizard();
   const step = screen.getByRole('tabpanel', { name: 'N3.4-a' });
-  fireEvent.click(within(step).getByRole('button', { name: 'Preview' }));
-  await waitFor(() => expect(within(step).getByRole('button', { name: 'Apply' }).disabled).toBe(false));
-  fireEvent.click(within(step).getByRole('button', { name: 'Apply' }));
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Preview' }));
+  await waitFor(() => expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(false));
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Apply' }));
   expect(await within(step).findByText('Step unpark failed: git push origin b: rejected. Not run: rework.')).toBeTruthy();
 });
 
@@ -131,26 +140,31 @@ test('an ask whose options were not parsed shows the raw ask and takes a free-te
   expect(within(step).getByText(item.raw)).toBeTruthy();
   expect(within(step).getAllByRole('radio').every(r => !r.checked)).toBe(true);
   fireEvent.click(radio('Free-text decision (options not parsed)'));
-  expect(within(step).getByRole('button', { name: 'Preview' }).disabled).toBe(true);
+  expect(within(footer()).getByRole('button', { name: 'Preview' }).disabled).toBe(true);
   fireEvent.change(within(step).getByRole('textbox', { name: /^Note/ }), { target: { value: 'copy them' } });
-  expect(within(step).getByRole('button', { name: 'Preview' }).disabled).toBe(false);
+  expect(within(footer()).getByRole('button', { name: 'Preview' }).disabled).toBe(false);
 });
 
 test('the escalation-cap and held steps, and Run cycle at the end', async () => {
   wizard();
-  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  await skipStep();
   let step = screen.getByRole('tabpanel', { name: 'P2.2 escalation-cap' });
   expect(within(step).getByText('Decision alarm: escalation-cap')).toBeTruthy();
   expect(radio('Re-cut it as a new package (by hand, in the issue) (recommended)').checked).toBe(true);
   expect(within(step).getByRole('link', { name: 'Open https://github.com/acme/host/issues/5' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  await skipStep();
   step = screen.getByRole('tabpanel', { name: 'P2.3 held' });
   expect(within(step).getByText('Held package')).toBeTruthy();
   expect(within(step).getByText('Depends on: N3.4 (#4) merging first.')).toBeTruthy();
   expect(within(step).getByText('feat/n3-4-queues-admin-names: not merged')).toBeTruthy();
   expect(radio('Keep held (recommended)').checked).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Preview' }));
+  await waitFor(() => expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(false));
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Apply' }));
+  await within(step).findByText(/^Applied: /);
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Next' }));
   step = screen.getByRole('tabpanel', { name: 'Run cycle' });
+  expect(within(step).getByText('1 of 3 items applied.')).toBeTruthy();
   fireEvent.click(within(step).getByRole('button', { name: 'Run cycle' }));
   const confirm = await screen.findByRole('dialog', { name: 'Run cycle' });
   fireEvent.click(within(confirm).getByRole('button', { name: 'Run cycle' }));
@@ -168,8 +182,8 @@ test('a peer: the wizard is a guide only, Preview and Apply disabled with the re
   wizard({ readOnly: true, reason: 'drop-lab is a peer (a drop fleet): the wizard is a guide only', items: [listed.items[1]] });
   const step = screen.getByRole('tabpanel', { name: 'P2.2 escalation-cap' });
   expect(within(step).getByText('drop-lab is a peer (a drop fleet): the wizard is a guide only')).toBeTruthy();
-  expect(within(step).getByRole('button', { name: 'Preview' }).disabled).toBe(true);
-  expect(within(step).getByRole('button', { name: 'Apply' }).disabled).toBe(true);
+  expect(within(footer()).getByRole('button', { name: 'Preview' }).disabled).toBe(true);
+  expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
   expect(screen.queryByRole('button', { name: 'Run cycle' })).toBeNull();
 });
@@ -192,4 +206,105 @@ test('an ask with other open asks says BLOCKER.md stays until they are decided',
   const item = { ...listed.items[0], otherAsks: ['N3.4-b'] };
   wizard({ readOnly: false, items: [item] });
   expect(within(screen.getByRole('tabpanel', { name: 'N3.4-a' })).getByText('Other open asks of this BLOCKER.md: N3.4-b. It stays on the branch until they are decided too.')).toBeTruthy();
+});
+
+// UW.1 (#433): Apply in reach, an unapplied step latched as skipped, no Run
+// cycle with nothing applied, the latch as an item.
+
+
+test('Preview and Apply sit in the dialog footer beside Back, Next and Close on every item step', async () => {
+  wizard();
+  for (let i = 0; i < listed.items.length; i++) {
+    expect(within(footer()).getAllByRole('button').map(b => b.textContent)).toEqual(['Back', 'Preview', 'Apply', 'Next', 'Close']);
+    expect(within(screen.getByRole('tabpanel')).queryByRole('button', { name: 'Preview' })).toBeNull();
+    await skipStep();
+  }
+  expect(screen.getByRole('tabpanel', { name: 'Run cycle' })).toBeTruthy();
+  expect(within(footer()).queryByRole('button', { name: 'Preview' })).toBeNull();
+});
+
+test('Next on a step that is not applied asks for confirmation; continuing marks the step skipped', async () => {
+  wizard();
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Next' }));
+  let confirm = screen.getByRole('dialog', { name: 'Continue without applying?' });
+  expect(within(confirm).getByText('N3.4-a is not applied; continue without applying?')).toBeTruthy();
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Stay' }));
+  await confirmGone();
+  expect(screen.getByRole('tabpanel', { name: 'N3.4-a' })).toBeTruthy();
+  expect(within(screen.getByRole('tab', { name: 'N3.4-a' })).queryByText('skipped')).toBeNull();
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Next' }));
+  confirm = screen.getByRole('dialog', { name: 'Continue without applying?' });
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Continue' }));
+  await confirmGone();
+  expect(screen.getByRole('tabpanel', { name: 'P2.2 escalation-cap' })).toBeTruthy();
+  expect(within(screen.getByRole('tab', { name: 'N3.4-a' })).getByText('skipped')).toBeTruthy();
+});
+
+test('Next on an applied step moves on without asking', async () => {
+  wizard();
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Preview' }));
+  await waitFor(() => expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(false));
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Apply' }));
+  expect(await screen.findByRole('link', { name: 'https://example.invalid/1#c' })).toBeTruthy();
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Next' }));
+  expect(screen.queryByRole('dialog', { name: 'Continue without applying?' })).toBeNull();
+  expect(screen.getByRole('tabpanel', { name: 'P2.2 escalation-cap' })).toBeTruthy();
+});
+
+test('Run cycle is disabled with the reason while no item is applied', () => {
+  wizard();
+  fireEvent.click(screen.getByRole('tab', { name: 'Run cycle' }));
+  const step = screen.getByRole('tabpanel', { name: 'Run cycle' });
+  expect(within(step).getByText('0 of 3 items applied.')).toBeTruthy();
+  expect(within(step).getByText('Nothing is applied: a cycle now would meet the same blocks.')).toBeTruthy();
+  expect(within(step).getByRole('button', { name: 'Run cycle' }).disabled).toBe(true);
+});
+
+test('a preview plan shows a manual lane re-cut step with a link to the issue', async () => {
+  answers.preview = body => json(200, { exit: 0, report: { item: body.item, option: body.option, dryRun: true, plan: [
+    { step: 'record', detail: 'comment on acme/host#1: N3.4-a decided' },
+    { step: 'manual', detail: "re-cut the lane in #4's `### SCOPE.json` before the next cycle; this wizard does not edit issue bodies", url: 'https://github.com/acme/host/issues/4' },
+  ] } });
+  wizard();
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Preview' }));
+  const plan = await screen.findByRole('list', { name: 'Plan' });
+  expect(within(plan).getByText(/^manual: re-cut the lane in #4's `### SCOPE\.json` before the next cycle; this wizard does not edit issue bodies/)).toBeTruthy();
+  expect(within(plan).getByRole('link', { name: '#4' }).getAttribute('href')).toBe('https://github.com/acme/host/issues/4');
+});
+
+test('the latch: listed first, Resume recommended with a note required; Run cycle disabled until it is resumed', async () => {
+  const { default: latchedList } = await import('./fixtures/unblock-items-latched.json');
+  answers.apply = body => json(200, { exit: 0, report: { dryRun: false, ran: [{ step: 'record', ok: true, url: 'https://example.invalid/1#c' }, ...(body.option === 'resume' ? [{ step: 'resume', ok: true }] : [])] } });
+  wizard({ readOnly: false, items: latchedList.items });
+  expect(screen.getAllByRole('tab').map(t => t.getAttribute('aria-label'))[0]).toBe('latched');
+  const step = screen.getByRole('tabpanel', { name: 'latched' });
+  expect(within(step).getByText('Fleet latched')).toBeTruthy();
+  expect(radio('Resume (recommended)').checked).toBe(true);
+  expect(radio('Stay latched')).toBeTruthy();
+  expect(within(step).getByRole('textbox', { name: 'Note (required)' })).toBeTruthy();
+  expect(within(footer()).getByRole('button', { name: 'Preview' }).disabled).toBe(true);
+
+  // Another item applied, the latch not: Run cycle stays disabled.
+  fireEvent.click(screen.getByRole('tab', { name: 'P2.3 held' }));
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Preview' }));
+  await waitFor(() => expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(false));
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Apply' }));
+  await screen.findByRole('link', { name: 'https://example.invalid/1#c' });
+  fireEvent.click(screen.getByRole('tab', { name: 'Run cycle' }));
+  let final = screen.getByRole('tabpanel', { name: 'Run cycle' });
+  expect(within(final).getByText('the fleet is latched; resume it first')).toBeTruthy();
+  expect(within(final).getByRole('button', { name: 'Run cycle' }).disabled).toBe(true);
+
+  // Resume applied: Run cycle is enabled.
+  fireEvent.click(screen.getByRole('tab', { name: 'latched' }));
+  fireEvent.change(within(screen.getByRole('tabpanel', { name: 'latched' })).getByRole('textbox', { name: 'Note (required)' }), { target: { value: 'N3.4 decided' } });
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Preview' }));
+  await waitFor(() => expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(false));
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Apply' }));
+  await waitFor(() => expect(posts('apply').at(-1)).toEqual({ item: 'latched', option: 'resume', note: 'N3.4 decided' }));
+  await screen.findByText('Applied: record, resume.');
+  fireEvent.click(screen.getByRole('tab', { name: 'Run cycle' }));
+  final = screen.getByRole('tabpanel', { name: 'Run cycle' });
+  expect(within(final).queryByText('the fleet is latched; resume it first')).toBeNull();
+  expect(within(final).getByRole('button', { name: 'Run cycle' }).disabled).toBe(false);
 });

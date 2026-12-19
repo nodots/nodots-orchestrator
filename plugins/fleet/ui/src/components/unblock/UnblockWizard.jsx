@@ -33,9 +33,14 @@ import Loading from '../Loading.jsx';
 // `fleet unblock list` gives (gates first, then oldest), then Run cycle.
 // Each step shows the item's source, its header fields, its question, its
 // options as radio buttons with the recommended one preselected and labelled,
-// decide-by and cost-of-waiting, a note, Preview (the dry-run plan) and Apply.
-// Apply is enabled once a preview of the same choice succeeded. An ask whose
-// options were not parsed shows its raw text and takes a free-text decision.
+// decide-by and cost-of-waiting and a note. Preview (the dry-run plan) and
+// Apply sit in the dialog footer beside Back, Next and Close, so they are in
+// reach without scrolling. Apply is enabled once a preview of the same choice
+// succeeded. Next on a step that is not applied asks first, and the step is
+// then labelled skipped. An ask whose options were not parsed shows its raw
+// text and takes a free-text decision. When the fleet is latched, the latch
+// is the first item. Run cycle is disabled while nothing is applied, and while
+// the fleet is latched and the latch has not been resumed.
 // For a peer (data.readOnly) the wizard is a guide: Preview and Apply are
 // disabled with the reason, and there is no Run cycle.
 
@@ -44,12 +49,14 @@ export const NOTE_MAX = 2000;
 const FIELDS = [['bucket', 'Bucket'], ['kind', 'Kind'], ['reference', 'Reference'], ['owner', 'Owner'], ['unblocksWhen', 'Un-blocks when']];
 
 export function stepLabel(item) {
+  if (item.source === 'latch') return 'latched';
   if (item.source === 'blocker') return item.decisionId;
   if (item.source === 'alarm') return item.package ? `${item.package} ${item.alarm.code}` : item.alarm.code;
   return `${item.package} held`;
 }
 
 function sourceLabel(item) {
+  if (item.source === 'latch') return 'Fleet latched';
   if (item.source === 'blocker') return 'Parked BLOCKER.md ask';
   if (item.source === 'alarm') return `Decision alarm: ${item.alarm.code}`;
   return 'Held package';
@@ -107,8 +114,9 @@ function Result({ result }) {
   );
 }
 
-function ItemStep({ fleetId, item, items, readOnly, reason, state, setState, goTo }) {
-  const noteId = useId();
+// What a step's state means: the choice, its request body, and whether it can
+// be previewed, applied, or has been.
+function derive(item, state) {
   const choice = state.choice === undefined ? item.recommended : state.choice;
   const note = state.note || '';
   const option = item.options.find(o => o.key === choice) || null;
@@ -116,25 +124,19 @@ function ItemStep({ fleetId, item, items, readOnly, reason, state, setState, goT
   const ready = Boolean(option) && (!needsNote || note.trim() !== '') && note.length <= NOTE_MAX;
   const body = { item: item.id, option: choice, ...(note.trim() ? { note } : {}) };
   const key = JSON.stringify(body);
-  const previewed = state.preview && state.preview.status === 'done' && state.preview.key === key && state.preview.result.exit === 0;
-  const applied = state.apply && state.apply.status === 'done';
-  const busy = (state.preview && state.preview.status === 'running') || (state.apply && state.apply.status === 'running');
+  return {
+    choice, note, needsNote, ready, body, key,
+    previewed: Boolean(state.preview && state.preview.status === 'done' && state.preview.key === key && state.preview.result.exit === 0),
+    applied: Boolean(state.apply && state.apply.status === 'done'),
+    succeeded: Boolean(state.apply && state.apply.status === 'done' && state.apply.result.exit === 0),
+    busy: Boolean((state.preview && state.preview.status === 'running') || (state.apply && state.apply.status === 'running')),
+  };
+}
 
-  const change = patch => setState({ ...state, ...patch });
-  const preview = () => {
-    change({ preview: { status: 'running', key } });
-    runUnblock(fleetId, 'preview', body).then(
-      result => setState(s => ({ ...s, preview: { status: 'done', key, result } })),
-      error => setState(s => ({ ...s, preview: { status: 'error', key, error } })),
-    );
-  };
-  const apply = () => {
-    change({ apply: { status: 'running' } });
-    runUnblock(fleetId, 'apply', body).then(
-      result => setState(s => ({ ...s, apply: { status: 'done', result } })),
-      error => setState(s => ({ ...s, apply: { status: 'error', error } })),
-    );
-  };
+function ItemStep({ item, items, readOnly, reason, state, setState, goTo }) {
+  const noteId = useId();
+  const { choice, note, needsNote, applied } = derive(item, state);
+  const change = patch => setState(s => ({ ...s, ...patch }));
   const target = item.goto ? items.findIndex(i => i.id === item.goto) : -1;
   const plan = state.preview && state.preview.status === 'done' && state.preview.result.report && Array.isArray(state.preview.result.report.plan)
     ? state.preview.result.report.plan : null;
@@ -210,10 +212,6 @@ function ItemStep({ fleetId, item, items, readOnly, reason, state, setState, goT
             inputProps={{ maxLength: NOTE_MAX }}
             helperText="Recorded on the epic with the decision."
           />
-          <Stack direction="row" spacing={1}>
-            <Button variant="outlined" disabled={readOnly || !ready || busy || applied} onClick={preview}>Preview</Button>
-            <Button variant="contained" disabled={readOnly || !previewed || busy || applied} onClick={apply}>Apply</Button>
-          </Stack>
         </>
       )}
       {state.preview && state.preview.status === 'running' && <Loading label="previewing" rows={2} />}
@@ -225,7 +223,14 @@ function ItemStep({ fleetId, item, items, readOnly, reason, state, setState, goT
         <Box>
           <Alert severity="info">Dry run: nothing was written. Apply takes these steps, in order, and stops at the first that fails.</Alert>
           <List dense aria-label="Plan">
-            {plan.map((s, i) => <ListItem key={i}>{`${s.step}: ${s.detail}`}</ListItem>)}
+            {plan.map((s, i) => (
+              <ListItem key={i}>
+                <span>
+                  {`${s.step}: ${s.detail}`}
+                  {s.url && item.issue && <>{' '}<Link href={s.url} target="_blank" rel="noreferrer">{`#${item.issue}`}</Link></>}
+                </span>
+              </ListItem>
+            ))}
           </List>
         </Box>
       )}
@@ -238,14 +243,55 @@ function ItemStep({ fleetId, item, items, readOnly, reason, state, setState, goT
 
 export default function UnblockWizard({ open, fleetId, data, onClose }) {
   const titleId = useId();
+  const confirmId = useId();
   const items = data.items;
   const [active, setActive] = useState(0);
   const [states, setStates] = useState({});
+  const [confirming, setConfirming] = useState(false);
   const last = items.length;   // the Run cycle step
   const label = i => (i === last ? 'Run cycle' : stepLabel(items[i]));
   const setStateOf = id => next => setStates(all => ({ ...all, [id]: typeof next === 'function' ? next(all[id] || {}) : next }));
-  const appliedCount = items.filter(i => states[i.id] && states[i.id].apply && states[i.id].apply.status === 'done'
-    && states[i.id].apply.result.exit === 0).length;
+  const stateOf = i => states[items[i].id] || {};
+  const succeeded = items.filter((it, i) => derive(it, stateOf(i)).succeeded);
+  const appliedCount = succeeded.length;
+  const latch = items.find(i => i.source === 'latch');
+  const resumed = Boolean(latch) && succeeded.includes(latch) && states[latch.id].apply.result.report
+    && Array.isArray(states[latch.id].apply.result.report.ran) && states[latch.id].apply.result.report.ran.some(r => r.step === 'resume' && r.ok);
+  const latchedNow = Boolean(latch) && !resumed;
+  const cycleBlock = appliedCount === 0
+    ? 'Nothing is applied: a cycle now would meet the same blocks.'
+    : latchedNow ? 'the fleet is latched; resume it first' : null;
+
+  const onItem = active < last;
+  const item = onItem ? items[active] : null;
+  const current = onItem ? derive(item, stateOf(active)) : null;
+  const setCurrent = onItem ? setStateOf(item.id) : null;
+  const preview = () => {
+    const { body, key } = current;
+    setCurrent(s => ({ ...s, preview: { status: 'running', key } }));
+    runUnblock(fleetId, 'preview', body).then(
+      result => setCurrent(s => ({ ...s, preview: { status: 'done', key, result } })),
+      error => setCurrent(s => ({ ...s, preview: { status: 'error', key, error } })),
+    );
+  };
+  const apply = () => {
+    const { body } = current;
+    setCurrent(s => ({ ...s, apply: { status: 'running' } }));
+    runUnblock(fleetId, 'apply', body).then(
+      result => setCurrent(s => ({ ...s, apply: { status: 'done', result } })),
+      error => setCurrent(s => ({ ...s, apply: { status: 'error', error } })),
+    );
+  };
+  // Next on an item step not applied asks first; continuing marks it skipped.
+  const next = () => {
+    if (onItem && !data.readOnly && !current.succeeded) setConfirming(true);
+    else setActive(a => a + 1);
+  };
+  const skip = () => {
+    setCurrent(s => ({ ...s, skipped: true }));
+    setConfirming(false);
+    setActive(a => a + 1);
+  };
 
   return (
     <Dialog open={open} onClose={onClose} aria-labelledby={titleId} fullWidth maxWidth="md">
@@ -253,26 +299,34 @@ export default function UnblockWizard({ open, fleetId, data, onClose }) {
       <DialogContent>
         <Stepper nonLinear activeStep={active} alternativeLabel sx={{ mb: 3 }} role="tablist">
           {[...items.map((_, i) => i), last].map(i => {
-            const s = i < last ? states[items[i].id] : null;
+            const d = i < last ? derive(items[i], stateOf(i)) : null;
+            const skipped = Boolean(d && !d.succeeded && stateOf(i).skipped);
             return (
-              <Step key={i} completed={Boolean(s && s.apply && s.apply.status === 'done' && s.apply.result.exit === 0)}>
-                <StepButton role="tab" aria-label={label(i)} aria-selected={i === active} onClick={() => setActive(i)}>{label(i)}</StepButton>
+              <Step key={i} completed={Boolean(d && d.succeeded)}>
+                <StepButton
+                  role="tab"
+                  aria-label={label(i)}
+                  aria-selected={i === active}
+                  onClick={() => setActive(i)}
+                  optional={skipped ? <Typography variant="caption" color="warning.main">skipped</Typography> : undefined}
+                >
+                  {label(i)}
+                </StepButton>
               </Step>
             );
           })}
         </Stepper>
         <Box role="tabpanel" aria-label={label(active)}>
-          {active < last
+          {onItem
             ? (
               <ItemStep
-                key={items[active].id}
-                fleetId={fleetId}
-                item={items[active]}
+                key={item.id}
+                item={item}
                 items={items}
                 readOnly={data.readOnly}
                 reason={data.reason}
-                state={states[items[active].id] || {}}
-                setState={setStateOf(items[active].id)}
+                state={stateOf(active)}
+                setState={setCurrent}
                 goTo={setActive}
               />
             )
@@ -284,7 +338,8 @@ export default function UnblockWizard({ open, fleetId, data, onClose }) {
                   : (
                     <>
                       <Typography variant="body2">The next cycle acts on the decisions: it reaps an unparked package, re-dispatches on a REWORK, and launches what is ready.</Typography>
-                      <Box><ActionButton fleetId={fleetId} action="cycle" buttonProps={{ variant: 'contained' }} /></Box>
+                      {cycleBlock && <Alert severity="warning">{cycleBlock}</Alert>}
+                      <Box><ActionButton fleetId={fleetId} action="cycle" disabled={Boolean(cycleBlock)} buttonProps={{ variant: 'contained' }} /></Box>
                     </>
                   )}
               </Stack>
@@ -293,9 +348,25 @@ export default function UnblockWizard({ open, fleetId, data, onClose }) {
       </DialogContent>
       <DialogActions>
         <Button disabled={active === 0} onClick={() => setActive(a => a - 1)}>Back</Button>
-        <Button disabled={active === last} onClick={() => setActive(a => a + 1)}>Next</Button>
+        {onItem && item.options.length > 0 && (
+          <>
+            <Button variant="outlined" disabled={data.readOnly || !current.ready || current.busy || current.applied} onClick={preview}>Preview</Button>
+            <Button variant="contained" disabled={data.readOnly || !current.previewed || current.busy || current.applied} onClick={apply}>Apply</Button>
+          </>
+        )}
+        <Button disabled={active === last} onClick={next}>Next</Button>
         <Button onClick={onClose}>Close</Button>
       </DialogActions>
+      <Dialog open={confirming} onClose={() => setConfirming(false)} aria-labelledby={confirmId}>
+        <DialogTitle id={confirmId}>Continue without applying?</DialogTitle>
+        <DialogContent>
+          <Typography>{onItem ? `${label(active)} is not applied; continue without applying?` : ''}</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirming(false)}>Stay</Button>
+          <Button variant="contained" onClick={skip}>Continue</Button>
+        </DialogActions>
+      </Dialog>
     </Dialog>
   );
 }

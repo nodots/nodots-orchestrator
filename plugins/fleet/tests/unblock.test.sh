@@ -15,7 +15,9 @@
 #   D. config: escalation-cap "raise" sets maxEscalations one higher, keeps a
 #      backup, and records the decision.
 #   E. label: the held package's "ready" adds agent-ready; "hold" records only.
-#   F. resume: a latched fleet's "resume" clears the latch with the note as reason.
+#   F. the latch: an item whenever state.json is latched, listed first; Resume
+#      clears it with the note as reason, Stay latched records only.
+#   K. an option that asks for a lane change has a manual step, linked to the issue.
 #   G. stop on first failure: a rejected push stops the plan after record; the
 #      rework step is not run, and the report names what ran and what did not.
 #   H. usage: no --item, an unknown option, a free-text-only decision with no
@@ -123,30 +125,40 @@ assert_eq 0 "$RC" "ready exits 0"
 assert_eq "$(printf 'comment acme/host 1\nedit 6 +agent-ready')" "$(writes)" "ready: records, then adds agent-ready"
 assert_eq '[]' "$(fleet unblock list --json 2>/dev/null | js 'b.items.map(i => i.id)')" "ready: nothing is blocked any more"
 
-# --- F. resume ----------------------------------------------------------------------------------
+# --- F. the latch: an item whenever state.json is latched, listed first --------------------------
 fixture f || exit 1
 node -e "
 const fs = require('fs');
 const s = JSON.parse(fs.readFileSync('$FX/state/state.json', 'utf8'));
 s.latched = { at: '2026-12-18T08:00:00.000Z', streak: 3, reason: '3 consecutive cycles without movement' };
 fs.writeFileSync('$FX/state/state.json', JSON.stringify(s));
+"
+OUT=$(fleet unblock list --json 2>/dev/null)
+assert_eq 'latched' "$(printf '%s' "$OUT" | js 'b.items[0].id')" "latched: an item with no latched alarm in the newest cycle record, and listed first"
+assert_eq '["resume","stay"]|resume' "$(printf '%s' "$OUT" | js 'JSON.stringify(b.items[0].options.map(o => o.key)) + "|" + b.items[0].recommended')" "latched: Resume (recommended) or Stay latched"
+assert_eq 'Resume|Stay latched|true' "$(printf '%s' "$OUT" | js '[b.items[0].options[0].label, b.items[0].options[1].label, b.items[0].options[0].noteRequired].join("|")')" "latched: the option labels; Resume needs a note"
+assert_contains "$(printf '%s' "$OUT" | js 'b.items[0].question')" "3 consecutive cycles without movement" "latched: the latch reason is shown"
+# A latched alarm in the newest record is not a second item.
+node -e "
+const fs = require('fs');
 const f = '$FX/state/cycles/20261218T080000Z-0001.json';
 const r = JSON.parse(fs.readFileSync(f, 'utf8'));
 r.alarms.push({ code: 'latched', detail: 'stop condition fired after 3 cycles without movement' });
 fs.writeFileSync(f, JSON.stringify(r));
 "
-OUT=$(fleet unblock list --json 2>/dev/null)
-assert_eq '["resume","hold"]|resume' "$(printf '%s' "$OUT" | js 'JSON.stringify(b.items.find(i => i.id === "alarm:latched").options.map(o => o.key)) + "|" + b.items.find(i => i.id === "alarm:latched").recommended')" "latched: resume or hold; resume recommended"
-OUT=$(fleet unblock apply --item alarm:latched --option hold --note "not yet" --apply 2>/dev/null); RC=$?
-assert_eq 0 "$RC" "latched hold exits 0"
-assert_contains "$(fleet unblock list --json 2>/dev/null | js 'b.items.map(i => i.id).join(",")')" "alarm:latched" "latched hold: still listed (a hold does not decide it)"
+assert_eq '1' "$(fleet unblock list --json 2>/dev/null | js 'b.items.filter(i => /latch/.test(i.id)).length')" "latched: one item, whatever the cycle record holds"
+OUT=$(fleet unblock apply --item latched --option stay --note "not yet" --apply 2>/dev/null); RC=$?
+assert_eq 0 "$RC" "stay latched exits 0"
+assert_eq 'latched' "$(fleet unblock list --json 2>/dev/null | js 'b.items[0].id')" "stay latched: still listed (a hold does not decide it)"
 : > "$FX/gh/writes.log"
-OUT=$(fleet unblock apply --item alarm:latched --option resume --apply 2>"$TMP/f.err"); RC=$?
+OUT=$(fleet unblock apply --item latched --option resume --apply 2>"$TMP/f.err"); RC=$?
 assert_eq 64 "$RC" "resume without a note: 64"
 assert_empty "$(writes)" "resume without a note: nothing written"
-OUT=$(fleet unblock apply --item alarm:latched --option resume --note "N3.4 decided; work can move" --apply 2>/dev/null); RC=$?
+OUT=$(fleet unblock apply --item latched --option resume --note "N3.4 decided; work can move" --apply 2>/dev/null); RC=$?
 assert_eq 0 "$RC" "resume exits 0"
+assert_eq '["record","resume"]' "$(printf '%s' "$OUT" | js 'b.ran.map(s => s.step)')" "resume: records, then resumes"
 assert_eq 'null|N3.4 decided; work can move' "$(node -e "const s = require('$FX/state/state.json'); console.log(s.latched + '|' + s.resumes[s.resumes.length - 1].reason)")" "resume: the latch is cleared, the note its reason"
+assert_eq 'false' "$(fleet unblock list --json 2>/dev/null | js 'b.items.some(i => /latch/.test(i.id))')" "resume: no latch item once the state is not latched"
 
 # --- G. stop on the first failure -----------------------------------------------------------------
 fixture g || exit 1
@@ -155,7 +167,7 @@ chmod 755 "$FX/remote.git/hooks/pre-receive"
 BEFORE=$(git --git-dir "$FX/remote.git" rev-parse "$BRANCH")
 OUT=$(fleet unblock apply --item ask:N3.4-a --option a --apply 2>"$TMP/g.err"); RC=$?
 assert_eq 1 "$RC" "a rejected push: exit 1"
-assert_eq '["record:true","unpark:false"]' "$(printf '%s' "$OUT" | js 'b.ran.map(s => s.step + ":" + s.ok)')" "a rejected push: record ran, unpark failed, nothing after it ran"
+assert_eq '["record:true","manual:true","unpark:false"]' "$(printf '%s' "$OUT" | js 'b.ran.map(s => s.step + ":" + s.ok)')" "a rejected push: record (and option (a)'s manual re-cut step) ran, unpark failed, nothing after it ran"
 assert_eq '["rework"]' "$(printf '%s' "$OUT" | js 'b.notRun')" "a rejected push: the report names the step not run"
 assert_contains "$(printf '%s' "$OUT" | js 'b.failed.error')" "pushes are refused here" "a rejected push: the error carries git's message"
 assert_contains "$(cat "$TMP/g.err")" "not run: rework" "a rejected push: the summary names what did not run"
@@ -198,6 +210,22 @@ assert_file "$WT/$CELL" "two asks: BLOCKER.md is still there"
 OUT=$(fleet unblock list --json 2>/dev/null)
 assert_eq '["ask:N3.0-i"]' "$(printf '%s' "$OUT" | js 'b.items.filter(i => i.source === "blocker").map(i => i.id)')" "two asks: the decided one is no longer listed"
 assert_eq '["record","unpark","rework"]' "$(printf '%s' "$OUT" | js 'b.items.find(i => i.id === "ask:N3.0-i").options.find(o => o.key === "a").steps.map(s => s.kind)')" "two asks: the last open ask unparks"
+
+# --- K. an option that asks for a lane change has a manual step --------------------------------------
+fixture k || exit 1
+WT="$FX/worktrees/api-n3-4"
+cp "$FLEET_DIR/tests/fixtures/blockers/feat-n3-0-label-types.md" "$WT/$CELL"
+git -C "$WT" commit -qam "N3.4: two asks"
+OUT=$(fleet unblock list --json 2>/dev/null)
+ITEM='b.items.find(i => i.id === "ask:N3.0-i")'
+assert_eq '["record","manual"]' "$(printf '%s' "$OUT" | js "$ITEM.options.find(o => o.key === 'b').steps.map(s => s.kind)")" "manual: (b) widen the lane gets a manual step"
+assert_eq '["record"]' "$(printf '%s' "$OUT" | js "$ITEM.options.find(o => o.key === 'c').steps.map(s => s.kind)")" "manual: (c) asks for no lane change, no manual step"
+OUT=$(fleet unblock apply --item ask:N3.0-i --option b 2>/dev/null)
+assert_eq "manual|re-cut the lane in #4's \`### SCOPE.json\` before the next cycle; this wizard does not edit issue bodies|https://github.com/acme/host/issues/4" "$(printf '%s' "$OUT" | js '[b.plan[1].step, b.plan[1].detail, b.plan[1].url].join("|")')" "manual: the preview shows the step, linked to the issue"
+OUT=$(fleet unblock apply --item ask:N3.0-i --option b --apply 2>/dev/null); RC=$?
+assert_eq 0 "$RC" "manual: apply exits 0"
+assert_eq 'record:true,manual:true' "$(printf '%s' "$OUT" | js 'b.ran.map(s => s.step + ":" + s.ok).join(",")')" "manual: the step is reported, nothing is run for it"
+assert_eq "comment acme/host 1" "$(writes)" "manual: the only write is the record"
 
 # --- I. the UI routes ------------------------------------------------------------------------------------
 fixture i || exit 1

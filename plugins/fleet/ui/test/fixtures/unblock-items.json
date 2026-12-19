@@ -49,6 +49,9 @@
               "kind": "record"
             },
             {
+              "kind": "manual"
+            },
+            {
               "kind": "unpark"
             },
             {
@@ -140,6 +143,9 @@
           "steps": [
             {
               "kind": "record"
+            },
+            {
+              "kind": "manual"
             }
           ],
           "manual": "https://github.com/acme/host/issues/5"

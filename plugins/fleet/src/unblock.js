@@ -16,8 +16,9 @@
  *      parked session with no BLOCKER.md left is not an item: the next cycle's
  *      reap unparks it.
  *   2. a decision alarm in the newest cycle record: escalation-cap, no-progress,
- *      label-foreign-actor, blocker-overdue and latched (latched only while the
- *      state is latched), each with fixed options.
+ *      label-foreign-actor and blocker-overdue, each with fixed options.
+ *   0. the latch: while state.json is latched (what `fleet cycle` refuses on),
+ *      one item `latched`, listed first: Resume (note required) or Stay latched.
  *   3. a held package: an open package of the epic without agent-ready, not
  *      merged, and not already an item of another source.
  * An item is decided, and left out, when the epic carries a record of it (the
@@ -36,6 +37,9 @@
  *   config   set one key of fleet.config.json through config.saveConfigFile
  *            (validated, the old file kept as <file>.bak-<time>)
  *   resume   clear the stop latch, the reason the note (store.resumeLatch)
+ *   manual   for an option whose text asks for a lane change (allowedPaths,
+ *            SCOPE.json, re-cut, widen): re-cut the lane in the issue by hand;
+ *            reported with the issue's URL, nothing run
  * --apply runs under the cycle lock (EXIT.locked when a cycle holds it).
  *
  * Exit: 0 planned or applied · 1 a step failed, or no such item · 64 usage ·
@@ -102,25 +106,45 @@ function alarmOptions(code, ctx) {
     };
   }
   if (code === 'blocker-overdue') return { recommended: null, options: [], goto: ctx.askItem || null };
-  if (code === 'latched') {
-    return {
-      recommended: 'resume',
-      options: [
-        option('resume', 'fleet resume, the note as its reason', [record(), { kind: 'resume' }], { noteRequired: true }),
-        option('hold', 'Hold (stay latched)', [record()], { hold: true }),
-      ],
-    };
-  }
   return null;
+}
+
+// The latch item: the fleet's state is latched (state.latched, which `fleet
+// cycle` reads and refuses on), whatever the newest cycle record holds.
+function latchItem(latched) {
+  return {
+    id: 'latched', source: 'latch', decisionId: 'latched', issue: null, package: null, title: null, url: null,
+    gate: false, since: latched.at || null, latch: latched,
+    question: `The fleet is latched (since ${latched.at || 'an unknown time'}): ${latched.reason || 'no reason recorded'}. No cycle runs until it is resumed.`,
+    decideBy: null, costOfWaiting: 'every cycle exits 78 (latched) and does nothing',
+    optionsParsed: true, recommended: 'resume',
+    options: [
+      option('resume', 'Resume', [record(), { kind: 'resume' }], { noteRequired: true }),
+      option('stay', 'Stay latched', [record()], { hold: true }),
+    ],
+  };
+}
+
+// An option whose text asks for a lane change: its plan carries a manual step.
+const LANE_CHANGE = /allowedPaths|SCOPE\.json|\bre-?cut\b|\bwiden/i;
+function withManualSteps(item) {
+  if (!item.issue) return item;
+  for (const o of item.options) {
+    if (!LANE_CHANGE.test(o.label) || o.steps.some(st => st.kind === 'manual')) continue;
+    const at = o.steps.findIndex(st => st.kind === 'record') + 1;
+    o.steps = [...o.steps.slice(0, at), { kind: 'manual' }, ...o.steps.slice(at)];
+  }
+  return item;
 }
 
 // The decision alarms among the open alarms ({ code, issue, detail, firstSeen, at }),
 // as items. Pure, so a peer's alarms (a drop snapshot's) use it too.
-function alarmItems(open, { cfg, packages = new Map(), latched = true, askItemFor = () => null }) {
+function alarmItems(open, { cfg, packages = new Map(), askItemFor = () => null }) {
   const items = [];
   for (const a of open) {
     if (!DECISION_CODES.includes(a.code)) continue;
-    if (a.code === 'latched' && !latched) continue;
+    // The latch is the latch item's (latchItem), read from the state, not the record.
+    if (a.code === 'latched') continue;
     const pkg = a.issue === null || a.issue === undefined ? null : packages.get(a.issue) || null;
     const id = a.issue === null || a.issue === undefined ? `alarm:${a.code}` : `alarm:${a.code}#${a.issue}`;
     const url = cfg && a.issue ? issueUrl(cfg, a.issue) : null;
@@ -299,7 +323,7 @@ function list(cfg, { store, tracker }) {
   }
 
   const alarms = openAlarms(cfg.stateDir);
-  for (const it of alarmItems(alarms, { cfg, packages, latched: Boolean(state.latched), askItemFor: n => askFor.get(n) || null })) {
+  for (const it of alarmItems(alarms, { cfg, packages, askItemFor: n => askFor.get(n) || null })) {
     if (decidedAfter(decided, it)) continue;
     if (it.issue) covered.add(it.issue);
     items.push(it);
@@ -329,6 +353,12 @@ function list(cfg, { store, tracker }) {
     || ((x.since === null) - (y.since === null))
     || (x.since && y.since ? Date.parse(x.since) - Date.parse(y.since) : 0)
     || ((x.issue || 0) - (y.issue || 0)));
+  // The latch first: no decision moves while the fleet is latched.
+  if (state.latched) {
+    const it = latchItem(state.latched);
+    if (!decidedAfter(decided, it)) items.unshift(it);
+  }
+  items.forEach(withManualSteps);
   return { items };
 }
 
@@ -353,6 +383,7 @@ function plan(cfg, item, key, note, { tracker, now = () => Date.now() }) {
         : { kind: 'label', repo: cfg.repo, issue: item.issue, remove: s.remove, detail: `remove ${s.remove} from ${cfg.repo}#${item.issue}` };
     }
     if (s.kind === 'config') return { kind: 'config', key: s.key, from: s.from, to: s.to, detail: `set ${s.key} from ${s.from} to ${s.to} in the fleet config (backup kept)` };
+    if (s.kind === 'manual') return { kind: 'manual', url: issueUrl(cfg, item.issue), detail: `re-cut the lane in #${item.issue}'s \`### SCOPE.json\` before the next cycle; this wizard does not edit issue bodies` };
     if (s.kind === 'resume') return { kind: 'resume', reason: text, detail: `fleet resume --reason ${JSON.stringify(text)}` };
     throw new Error(`unknown step kind ${s.kind}`);
   });
@@ -402,6 +433,7 @@ function runStep(cfg, step, ctx) {
     try { return { ok: true, ...saveConfigFile(configFile, { ...raw, [step.key]: step.to }) }; }
     catch (e) { return { ok: false, error: e.message }; }
   }
+  if (step.kind === 'manual') return { ok: true, manual: true, url: step.url };
   if (step.kind === 'resume') {
     const state = store.load();
     const was = resumeLatch(state, step.reason);
@@ -429,7 +461,7 @@ function apply(cfg, { item: id, option: key, note, apply: doApply = false, confi
   }
   report.decisionId = item.decisionId;
   report.label = p.option.label;
-  report.plan = p.steps.map(s => ({ step: s.kind, detail: s.detail }));
+  report.plan = p.steps.map(s => ({ step: s.kind, detail: s.detail, ...(s.url ? { url: s.url } : {}) }));
   if (p.manual) report.manual = p.manual;
   if (!doApply) return done(EXIT.ok, `dry run: ${p.steps.length} step(s) for ${id} option ${key}; run with --apply to take them`);
 
@@ -455,4 +487,4 @@ function apply(cfg, { item: id, option: key, note, apply: doApply = false, confi
   }
 }
 
-module.exports = { list, plan, apply, alarmItems, alarmOptions, openAlarms, decisions, dependencyLine, EXIT, DECISION_CODES };
+module.exports = { list, plan, apply, alarmItems, latchItem, withManualSteps, LANE_CHANGE, alarmOptions, openAlarms, decisions, dependencyLine, EXIT, DECISION_CODES };

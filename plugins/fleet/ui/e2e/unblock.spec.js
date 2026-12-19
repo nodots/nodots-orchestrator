@@ -3,128 +3,45 @@
 // ask (the real N3.4 BLOCKER.md, PR #40 open), one escalation-cap and one held
 // package. The gh is tests/stubs/gh.js, the git remote a bare repo.
 //
-// This file starts its own fleet-ui. $FLEET_UI_FLEET_BIN is a recorder: it
-// appends each argv to a log, then runs the real bin/fleet.js with it, except
-// `cycle --apply`, which it answers with a report and does not run (a real
-// cycle would launch a worker). So preview and apply are the real
-// `fleet unblock apply`, and the spec checks both the recorded commands and
-// what they wrote.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
-import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
-import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { createInterface } from 'node:readline';
-import { build } from 'vite';
+// This file starts its own fleet-ui (e2e/unblock-fleet.js), whose
+// $FLEET_UI_FLEET_BIN records each run and runs the real bin/fleet.js, except
+// `cycle --apply`. So preview and apply are the real `fleet unblock apply`, and
+// the spec checks both the recorded commands and what they wrote.
+import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 import { test, expect } from '@playwright/test';
+import { startUnblockFleet } from './unblock-fleet.js';
 
-const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..');
-const fleetDir = join(uiDir, '..');
 const BRANCH = 'feat/n3-4-queues-admin-names';
 
-const RECORDER = `const fs = require('fs');
-const { spawnSync } = require('child_process');
-const argv = process.argv.slice(2);
-fs.appendFileSync(process.env.REC_CALLS, JSON.stringify(argv) + '\\n');
-if (argv[0] === 'cycle' && argv.includes('--apply')) {
-  process.stdout.write(JSON.stringify({ cycleId: '20261218T090000Z-e2e', dryRun: false, outcome: 'movement', alarms: [] }) + '\\n');
-  process.exit(0);
-}
-const r = spawnSync(process.execPath, [process.env.REC_FLEET, ...argv], { stdio: 'inherit' });
-process.exit(r.status === null ? 70 : r.status);
-`;
-
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const srv = createServer();
-    srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address();
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
-let work = null;
+let fleet = null;
 let fx = null;
-let server = null;
 let url = null;
-let callsFile = null;
-
-// The recorded runs, each its argv without the trailing --config <file>.
-function calls() {
-  if (!existsSync(callsFile)) return [];
-  return readFileSync(callsFile, 'utf8').split('\n').filter(Boolean).map(l => {
-    const argv = JSON.parse(l);
-    expect(argv.slice(-2)).toEqual(['--config', join(fx, 'fleet.config.json')]);
-    return argv.slice(0, -2);
-  });
-}
-const comments = key => (JSON.parse(readFileSync(join(fx, 'gh', 'comments.json'), 'utf8'))[key] || []).map(c => c.body);
+const calls = () => fleet.calls();
+const comments = key => fleet.comments(key);
 
 test.beforeAll(async () => {
   test.setTimeout(180_000);
-  work = mkdtempSync(join(tmpdir(), 'fleet-ui-unblock-'));
-  fx = join(work, 'fx');
-  const setup = spawnSync('bash', [join(fleetDir, 'tests', 'fixtures', 'ui-unblock', 'setup.sh'), fx], { encoding: 'utf8' });
-  if (setup.status !== 0) throw new Error(`fixtures/ui-unblock/setup.sh exited ${setup.status}: ${setup.stderr || setup.error}`);
-
-  const outDir = join(work, 'dist');
-  await build({ root: uiDir, logLevel: 'warn', build: { outDir, emptyOutDir: true } });
-
-  const recorder = join(work, 'fleet-rec.cjs');
-  writeFileSync(recorder, RECORDER);
-  callsFile = join(work, 'calls.jsonl');
-  const env = {
-    ...process.env,
-    GH_BIN: join(fx, 'bin', 'gh'),
-    GH_STUB_DIR: join(fx, 'gh'),
-    GH_STUB_REMOTE: join(fx, 'remote.git'),
-    FLEET_STUB_LOGIN: 'coordinator',
-    FLEET_UI_DIST: outDir,
-    FLEET_UI_FLEET_BIN: recorder,
-    REC_FLEET: join(fleetDir, 'bin', 'fleet.js'),
-    REC_CALLS: callsFile,
-  };
-  delete env.GH_TOKEN;
-  delete env.GITHUB_TOKEN;
-  delete env.FLEET_CONFIG;
-  const port = await freePort();
-  server = spawn(process.execPath, [join(fleetDir, 'bin', 'fleet-ui.js'), '--config', join(fx, 'fleet.config.json'), '--port', String(port)], {
-    env,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let stderr = '';
-  server.stderr.on('data', c => { stderr += c; });
-  url = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`fleet-ui printed no URL in 30 s; stderr:\n${stderr}`)), 30_000);
-    createInterface({ input: server.stdout }).on('line', line => {
-      if (/^http:\/\/127\.0\.0\.1:\d+\/#token=[0-9a-f]{64}$/.test(line)) { clearTimeout(timer); resolve(line); }
-    });
-    server.once('exit', code => { clearTimeout(timer); reject(new Error(`fleet-ui exited ${code} before printing a URL; stderr:\n${stderr}`)); });
-  });
+  fleet = await startUnblockFleet();
+  ({ fx, url } = fleet);
 });
 
 test.afterAll(async () => {
-  if (server && server.exitCode === null) {
-    const exited = new Promise(resolve => server.once('exit', resolve));
-    server.kill('SIGTERM');
-    await exited;
-  }
-  if (work) rmSync(work, { recursive: true, force: true });
+  if (fleet) await fleet.stop();
 });
 
 // One step: the choice, the note, Preview (the plan shown), Apply (the result shown).
 async function decide(page, stepName, { option, note, plan }) {
   const step = page.getByRole('tabpanel', { name: stepName });
+  const wizard = page.getByRole('dialog', { name: 'Unblock fleet' });
   if (option) await step.getByRole('radio', { name: option }).check();
   if (note) await step.getByRole('textbox', { name: /^Note/ }).fill(note);
-  await step.getByRole('button', { name: 'Preview' }).click();
+  await wizard.getByRole('button', { name: 'Preview' }).click();
   const planList = step.getByRole('list', { name: 'Plan' });
   await expect(planList).toBeVisible();
   await expect(planList.getByRole('listitem')).toHaveText(plan);
-  await step.getByRole('button', { name: 'Apply' }).click();
+  await wizard.getByRole('button', { name: 'Apply' }).click();
   await expect(step.getByText(/^Applied: /)).toBeVisible({ timeout: 30_000 });
   return step;
 }
