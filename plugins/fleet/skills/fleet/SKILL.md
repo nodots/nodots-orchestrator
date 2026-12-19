@@ -393,7 +393,11 @@ recommended one marked `*`. Then
 as a dry run, and the same with `--apply` takes it: the record on the epic, the
 `BLOCKER.md` removal with a commit and a plain push (on the blocker's last open
 ask), `REWORK: <login> @ <sha>` on the package's open PR, a label, a config key
-(backup kept), or `fleet resume`. An option that asks for a lane change shows a
+(backup kept), or `fleet resume`. An option that says to hold, wait, keep,
+defer or leave the package parked is a hold: it records the decision only and
+the ask stays listed. Exit 79 means a cycle held the lock and nothing was
+written: apply again once it ends (the wizard disables Apply while the lock is
+held and offers Retry). An option that asks for a lane change shows a
 `manual` step: re-cut the lane in the issue's `### SCOPE.json` yourself before
 the next cycle. The first failed step stops the plan; read the
 report's `ran`, `failed` and `notRun`, fix the cause, and decide again. An ask
