@@ -18,6 +18,9 @@
 #   F. the latch: an item whenever state.json is latched, listed first; Resume
 #      clears it with the note as reason, Stay latched records only.
 #   K. an option that asks for a lane change has a manual step, linked to the issue.
+#   L. a parsed option that says to hold, wait, keep, defer or leave the package
+#      parked is a hold (the real VN3 BLOCKER.md, nodots-tms #738): record only,
+#      no unpark, and the ask stays listed; the ask's other option unparks.
 #   G. stop on first failure: a rejected push stops the plan after record; the
 #      rework step is not run, and the report names what ran and what did not.
 #   H. usage: no --item, an unknown option, a free-text-only decision with no
@@ -69,6 +72,7 @@ assert_eq '["a","b","c","keep"]' "$(printf '%s' "$OUT" | js "$ASK.options.map(o 
 assert_eq 'b' "$(printf '%s' "$OUT" | js "$ASK.recommended")" "ask: the recommended option is the one the blocker names (split)"
 assert_eq '["record","unpark","rework"]' "$(printf '%s' "$OUT" | js "$ASK.options.find(o => o.key === 'b').steps.map(s => s.kind)")" "ask: deciding the only ask records, unparks, and posts REWORK on the open PR"
 assert_eq '["record"]' "$(printf '%s' "$OUT" | js "$ASK.options.find(o => o.key === 'keep').steps.map(s => s.kind)")" "ask: Keep parked records only"
+assert_eq '{"steps":["record"],"hold":true}' "$(printf '%s' "$OUT" | js "(o => ({ steps: o.steps.map(s => s.kind), hold: Boolean(o.hold) }))($ASK.options.find(o => o.key === 'a'))")" "ask: (a) wait for #878 and #871 is a hold: records only, no unpark, no manual step"
 assert_eq 'How does N3.4 proceed?|the next N3.4 dispatch|tracked-task|blocked on a merge' "$(printf '%s' "$OUT" | js "[$ASK.question, $ASK.decideBy, $ASK.blocker.fields.kind, $ASK.blocker.fields.bucket].join('|')")" "ask: question, decide-by and header fields"
 assert_eq '40' "$(printf '%s' "$OUT" | js "$ASK.pr.number")" "ask: the package's open PR"
 ESC='b.items.find(i => i.id === "alarm:escalation-cap#5")'
@@ -165,9 +169,9 @@ fixture g || exit 1
 printf '#!/bin/sh\necho "pre-receive: pushes are refused here" >&2\nexit 1\n' > "$FX/remote.git/hooks/pre-receive"
 chmod 755 "$FX/remote.git/hooks/pre-receive"
 BEFORE=$(git --git-dir "$FX/remote.git" rev-parse "$BRANCH")
-OUT=$(fleet unblock apply --item ask:N3.4-a --option a --apply 2>"$TMP/g.err"); RC=$?
+OUT=$(fleet unblock apply --item ask:N3.4-a --option c --apply 2>"$TMP/g.err"); RC=$?
 assert_eq 1 "$RC" "a rejected push: exit 1"
-assert_eq '["record:true","manual:true","unpark:false"]' "$(printf '%s' "$OUT" | js 'b.ran.map(s => s.step + ":" + s.ok)')" "a rejected push: record (and option (a)'s manual re-cut step) ran, unpark failed, nothing after it ran"
+assert_eq '["record:true","unpark:false"]' "$(printf '%s' "$OUT" | js 'b.ran.map(s => s.step + ":" + s.ok)')" "a rejected push: record ran, unpark failed, nothing after it ran"
 assert_eq '["rework"]' "$(printf '%s' "$OUT" | js 'b.notRun')" "a rejected push: the report names the step not run"
 assert_contains "$(printf '%s' "$OUT" | js 'b.failed.error')" "pushes are refused here" "a rejected push: the error carries git's message"
 assert_contains "$(cat "$TMP/g.err")" "not run: rework" "a rejected push: the summary names what did not run"
@@ -226,6 +230,34 @@ OUT=$(fleet unblock apply --item ask:N3.0-i --option b --apply 2>/dev/null); RC=
 assert_eq 0 "$RC" "manual: apply exits 0"
 assert_eq 'record:true,manual:true' "$(printf '%s' "$OUT" | js 'b.ran.map(s => s.step + ":" + s.ok).join(",")')" "manual: the step is reported, nothing is run for it"
 assert_eq "comment acme/host 1" "$(writes)" "manual: the only write is the record"
+
+# --- L. a hold option of a parked ask: record only, no unpark --------------------------------------
+fixture l || exit 1
+WT="$FX/worktrees/api-n3-4"
+cp "$FLEET_DIR/tests/fixtures/blockers/test-vn3-gate.md" "$WT/$CELL"
+git -C "$WT" commit -qam "N3.4: the VN3 blocker"
+git -C "$WT" push -q origin "$BRANCH"
+OUT=$(fleet unblock list --json 2>/dev/null)
+ITEM='b.items.find(i => i.id === "ask:VN3-1")'
+assert_eq '["a","b","keep"]|a' "$(printf '%s' "$OUT" | js "JSON.stringify($ITEM.options.map(o => o.key)) + '|' + $ITEM.recommended")" "hold: VN3-1's two options and Keep parked; (a) recommended"
+STEPS='(o => ({ steps: o.steps.map(s => s.kind), hold: Boolean(o.hold) }))'
+assert_eq '{"steps":["record"],"hold":true}' "$(printf '%s' "$OUT" | js "$STEPS($ITEM.options.find(o => o.key === 'a'))")" "hold: (a) hold VN3 until the five merges land records only"
+assert_eq '{"steps":["record","unpark","rework"],"hold":false}' "$(printf '%s' "$OUT" | js "$STEPS($ITEM.options.find(o => o.key === 'b'))")" "hold: (b) land the ratchet test now unparks"
+OUT=$(fleet unblock apply --item ask:VN3-1 --option a 2>/dev/null)
+assert_eq '["record"]' "$(printf '%s' "$OUT" | js 'b.plan.map(s => s.step)')" "hold: the dry-run plan of (a) is the record alone"
+BEFORE=$(git --git-dir "$FX/remote.git" rev-parse "$BRANCH")
+: > "$FX/gh/writes.log"
+OUT=$(fleet unblock apply --item ask:VN3-1 --option a --note "wait for N3.0-N3.4" --apply 2>/dev/null); RC=$?
+assert_eq 0 "$RC" "hold: apply (a) exits 0"
+assert_eq '["record:true"]' "$(printf '%s' "$OUT" | js 'b.ran.map(s => s.step + ":" + s.ok)')" "hold: apply (a) records and runs nothing else"
+assert_eq "comment acme/host 1" "$(writes)" "hold: the only write is the record"
+assert_file "$WT/$CELL" "hold: BLOCKER.md is still there"
+assert_eq "$BEFORE" "$(git --git-dir "$FX/remote.git" rev-parse "$BRANCH")" "hold: the remote branch is unchanged"
+assert_eq '["ask:VN3-1"]' "$(fleet unblock list --json 2>/dev/null | js 'b.items.filter(i => i.source === "blocker").map(i => i.id)')" "hold: the ask is still listed (a hold does not decide it)"
+OUT=$(fleet unblock apply --item ask:VN3-1 --option b --note "the issue is rewritten" --apply 2>/dev/null); RC=$?
+assert_eq 0 "$RC" "hold: apply (b) exits 0"
+assert_eq '["record","unpark","rework"]' "$(printf '%s' "$OUT" | js 'b.ran.map(s => s.step)')" "hold: (b) records, unparks and posts REWORK"
+assert_eq '[]' "$(fleet unblock list --json 2>/dev/null | js 'b.items.filter(i => i.source === "blocker").map(i => i.id)')" "hold: (b) decides the ask"
 
 # --- I. the UI routes ------------------------------------------------------------------------------------
 fixture i || exit 1
