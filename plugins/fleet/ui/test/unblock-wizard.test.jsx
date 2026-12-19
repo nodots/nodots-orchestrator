@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import UnblockButton from '../src/components/unblock/UnblockButton.jsx';
 import UnblockWizard from '../src/components/unblock/UnblockWizard.jsx';
 import listed from './fixtures/unblock-items.json';
+import listedVn3 from './fixtures/unblock-items-vn3.json';
 
 // The unblock wizard (UW): the header's Unblock entry with its count, and the
 // stepper over the blocked items. The items are `fleet unblock list --json` on
@@ -344,15 +345,17 @@ test('while a cycle holds the lock, Apply is disabled with the holder named; it 
   expect(screen.queryByText(LOCK_WAIT)).toBeNull();
 });
 
-test('an apply refused with exit 79 names the holder, says nothing was written, and offers Retry once the lock is free', async () => {
+test('an apply refused with exit 79 names the holder, says nothing was written, and offers Retry once the lock is free (VN3-1, the real refusal)', async () => {
   const replies = [
     () => json(200, { args: [], exit: 79, report: LOCKED_REPORT, stdoutTail: JSON.stringify(LOCKED_REPORT, null, 2), stderrTail: `fleet unblock: ${HOLDER}; nothing written\n` }),
     () => json(200, { exit: 0, report: { dryRun: false, ran: [{ step: 'record', ok: true, url: 'https://example.invalid/1#c' }] } }),
   ];
   answers.apply = () => replies.shift()();
-  const data = { readOnly: false, items: listed.items, lock: FREE };
+  // The VN3 BLOCKER.md fleet: its ask VN3-1 first, (a) the hold recommended.
+  const data = { readOnly: false, items: listedVn3.items, lock: FREE };
   const { rerender } = wizard(data);
-  const step = screen.getByRole('tabpanel', { name: 'N3.4-a' });
+  const step = screen.getByRole('tabpanel', { name: 'VN3-1' });
+  expect(radio('(a) hold VN3 until the five merges land (recommended)').checked).toBe(true);
   await previewed();
   fireEvent.click(within(footer()).getByRole('button', { name: 'Apply' }));
   expect(await within(step).findByText(`Not applied: ${HOLDER}; nothing written.`)).toBeTruthy();
@@ -362,13 +365,13 @@ test('an apply refused with exit 79 names the holder, says nothing was written, 
   expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(true);
   expect(within(step).getByText(LOCK_WAIT)).toBeTruthy();
   // The choice and note are not spent: the step is not applied.
-  expect(radio(/^\(b\) split/).disabled).toBe(false);
+  expect(radio(/^\(b\) land the ratchet test now/).disabled).toBe(false);
   rerender(<UnblockWizard open fleetId="fleet" data={data} lock={{ ...FREE }} onClose={() => {}} />);
   expect(within(step).getByRole('button', { name: 'Retry' }).disabled).toBe(false);
   fireEvent.click(within(step).getByRole('button', { name: 'Retry' }));
   expect(await within(step).findByText('Applied: record.')).toBeTruthy();
   expect(within(step).queryByText(`Not applied: ${HOLDER}; nothing written.`)).toBeNull();
-  expect(posts('apply')).toEqual([{ item: 'ask:N3.4-a', option: 'b' }, { item: 'ask:N3.4-a', option: 'b' }]);
+  expect(posts('apply')).toEqual([{ item: 'ask:VN3-1', option: 'a' }, { item: 'ask:VN3-1', option: 'a' }]);
 });
 
 test('the app passes the lock it polls with the packages to the wizard', async () => {
