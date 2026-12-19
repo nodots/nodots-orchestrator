@@ -308,3 +308,83 @@ test('the latch: listed first, Resume recommended with a note required; Run cycl
   expect(within(final).queryByText('the fleet is latched; resume it first')).toBeNull();
   expect(within(final).getByRole('button', { name: 'Run cycle' }).disabled).toBe(false);
 });
+
+// UW.2 (#439): an apply refused by the cycle lock (exit 79) is explained and
+// can be retried; while a cycle holds the lock, Apply is disabled with the
+// holder named. The refusal is the real one of nodots-tms #738 on 2026-12-19
+// (<stateDir>/ui-actions.jsonl, unblock-apply of ask:VN3-1 option a).
+
+const HOLDER = 'cycle 2795559@kenr-tt-ubuntu started 2026-12-19T19:58:49.770Z still holds the lock';
+const HELD = { held: true, holder: { pid: 2795559, host: 'kenr-tt-ubuntu', startedAt: '2026-12-19T19:58:49.770Z' }, reason: HOLDER };
+const FREE = { held: false };
+const LOCKED_REPORT = {
+  item: 'ask:VN3-1', option: 'a', dryRun: false, decisionId: 'VN3-1', label: 'hold VN3 until the five merges land',
+  plan: [
+    { step: 'record', detail: 'comment on nodots/nodots-tms#738: VN3-1 decided (coordinator nodots, 2026-12-19): hold VN3 until the five merges land.' },
+    { step: 'unpark', detail: 'git rm /srv/fleet-worktrees/nodots-tms/nodots-tms-vn3/.agentic/cells/test/vn3-gate/BLOCKER.md, commit it alone, plain push' },
+  ],
+  locked: HOLDER,
+};
+const LOCK_WAIT = `Apply waits: ${HOLDER}. It is enabled again when the lock is free.`;
+const previewed = async () => {
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Preview' }));
+  await screen.findByRole('list', { name: 'Plan' });
+};
+
+test('while a cycle holds the lock, Apply is disabled with the holder named; it is enabled again when the lock is free', async () => {
+  const data = { readOnly: false, items: listed.items, lock: HELD };
+  const { rerender } = wizard(data);
+  await previewed();
+  const apply = within(footer()).getByRole('button', { name: 'Apply' });
+  expect(apply.disabled).toBe(true);
+  expect(within(screen.getByRole('tabpanel', { name: 'N3.4-a' })).getByText(LOCK_WAIT)).toBeTruthy();
+  // The polled lock is free: Apply is enabled and the reason goes.
+  rerender(<UnblockWizard open fleetId="fleet" data={data} lock={FREE} onClose={() => {}} />);
+  expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(false);
+  expect(screen.queryByText(LOCK_WAIT)).toBeNull();
+});
+
+test('an apply refused with exit 79 names the holder, says nothing was written, and offers Retry once the lock is free', async () => {
+  const replies = [
+    () => json(200, { args: [], exit: 79, report: LOCKED_REPORT, stdoutTail: JSON.stringify(LOCKED_REPORT, null, 2), stderrTail: `fleet unblock: ${HOLDER}; nothing written\n` }),
+    () => json(200, { exit: 0, report: { dryRun: false, ran: [{ step: 'record', ok: true, url: 'https://example.invalid/1#c' }] } }),
+  ];
+  answers.apply = () => replies.shift()();
+  const data = { readOnly: false, items: listed.items, lock: FREE };
+  const { rerender } = wizard(data);
+  const step = screen.getByRole('tabpanel', { name: 'N3.4-a' });
+  await previewed();
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Apply' }));
+  expect(await within(step).findByText(`Not applied: ${HOLDER}; nothing written.`)).toBeTruthy();
+  // The refusal says the lock is held: Retry and Apply wait for a poll that says it is free.
+  const retry = within(step).getByRole('button', { name: 'Retry' });
+  expect(retry.disabled).toBe(true);
+  expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(true);
+  expect(within(step).getByText(LOCK_WAIT)).toBeTruthy();
+  // The choice and note are not spent: the step is not applied.
+  expect(radio(/^\(b\) split/).disabled).toBe(false);
+  rerender(<UnblockWizard open fleetId="fleet" data={data} lock={{ ...FREE }} onClose={() => {}} />);
+  expect(within(step).getByRole('button', { name: 'Retry' }).disabled).toBe(false);
+  fireEvent.click(within(step).getByRole('button', { name: 'Retry' }));
+  expect(await within(step).findByText('Applied: record.')).toBeTruthy();
+  expect(within(step).queryByText(`Not applied: ${HOLDER}; nothing written.`)).toBeNull();
+  expect(posts('apply')).toEqual([{ item: 'ask:N3.4-a', option: 'b' }, { item: 'ask:N3.4-a', option: 'b' }]);
+});
+
+test('the app passes the lock it polls with the packages to the wizard', async () => {
+  const { default: App } = await import('../src/App.jsx');
+  const base = fetchMock.getMockImplementation();
+  answers.list = () => json(200, { fleet: 'fleet', readOnly: false, items: listed.items, lock: FREE });
+  fetchMock.mockImplementation(async (path, init) => {
+    if (path === '/api/fleets') return json(200, { fleets: [{ id: 'fleet', repo: 'acme/host', epic: 1 }] });
+    if (path.startsWith('/api/fleet-status')) return json(200, { fleets: { fleet: { closed: false } } });
+    if (path === '/api/fleets/fleet/packages') return json(200, { fleet: 'fleet', fetchedAt: 'x', edges: [], packages: [], lock: HELD });
+    return base(path, init);
+  });
+  render(<App />);
+  fireEvent.click(await within(screen.getByRole('banner')).findByRole('button', { name: 'Unblock (3 blocked)' }));
+  await screen.findByRole('dialog', { name: 'Unblock fleet' });
+  await previewed();
+  expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(true);
+  expect(screen.getByText(LOCK_WAIT)).toBeTruthy();
+});

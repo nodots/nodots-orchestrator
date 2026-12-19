@@ -9,8 +9,9 @@ import UnblockWizard from './UnblockWizard.jsx';
 // item, with their count, and opening the wizard over them. A list that cannot
 // be read is a disabled entry naming the error, never "nothing blocked".
 // The list is read again when reload changes; onClosed() is called when the
-// wizard closes, so the caller can read the fleet again.
-export default function UnblockButton({ fleet, reload, onClosed, buttonProps }) {
+// wizard closes, so the caller can read the fleet again. lock is the cycle
+// lock the caller polls (the packages answer's), passed to the wizard.
+export default function UnblockButton({ fleet, reload, lock, onClosed, buttonProps }) {
   const [state, setState] = useState({ status: 'loading' });
   const [open, setOpen] = useState(false);
 
@@ -45,6 +46,7 @@ export default function UnblockButton({ fleet, reload, onClosed, buttonProps }) 
           open
           fleetId={fleet.id}
           data={state.data}
+          lock={lock}
           onClose={() => { setOpen(false); if (onClosed) onClosed(); }}
         />
       )}
