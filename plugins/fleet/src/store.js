@@ -108,4 +108,14 @@ class Store {
   writeCycle(report) { atomicWrite(this.cyclePath(report.cycleId), JSON.stringify(report, null, 2) + '\n'); }
 }
 
-module.exports = { Store, atomicWrite, bootId, EMPTY };
+// resumeLatch(state, reason) -> the latch it cleared, or null: `fleet resume`.
+// Clears the latch and the streak, and records the resume with its reason.
+// The caller saves the state.
+function resumeLatch(state, reason, now = Date.now()) {
+  const was = state.latched;
+  state.latched = null; state.streak = 0;
+  state.resumes = [...(state.resumes || []), { at: new Date(now).toISOString(), reason, was }];
+  return was;
+}
+
+module.exports = { Store, atomicWrite, bootId, resumeLatch, EMPTY };

@@ -31,12 +31,16 @@ function readExit(exitPath) {
   try { const t = fs.readFileSync(exitPath, 'utf8').trim(); return t === '' ? null : Number(t); } catch { return null; }
 }
 
-function blockerFor(session) {
-  const candidates = [
+// Where a session's BLOCKER.md may be: the worktree root, or its cell directory.
+function blockerCandidates(session) {
+  return [
     path.join(session.worktree, 'BLOCKER.md'),
     path.join(session.worktree, '.agentic', 'cells', ...String(session.branch).split('/'), 'BLOCKER.md'),
   ];
-  for (const p of candidates) {
+}
+
+function blockerFor(session) {
+  for (const p of blockerCandidates(session)) {
     if (!fs.existsSync(p)) continue;
     const text = fs.readFileSync(p, 'utf8');
     // Accepts "Kind: x", "**Kind:** x" and "**Kind**: x", as a line or a bullet.
@@ -228,4 +232,4 @@ function reap(cfg, state, pulls, now = Date.now(), blockerOnBranch = null) {
   return { live, reaped, requests };
 }
 
-module.exports = { reap, classify, blockerFor, prFor, readExit, groupAlive, KINDS };
+module.exports = { reap, classify, blockerFor, blockerCandidates, prFor, readExit, groupAlive, KINDS };

@@ -1,0 +1,253 @@
+#!/usr/bin/env bash
+# `fleet unblock list --json` and `fleet unblock apply` (UW), on the unblock
+# fixture fleet (tests/fixtures/ui-unblock/setup.sh) with the gh stub and a
+# bare git remote.
+#
+# What is proved:
+#   A. list: the parked ask (N3.4-a, from the real N3.4 BLOCKER.md), the
+#      escalation-cap alarm and the held package, oldest first; each with its
+#      options and the recommended one; a wip-cap alarm and a ready package are
+#      not items.
+#   B. apply without --apply prints the plan and writes nothing.
+#   C. apply --apply on the ask: record (epic comment), unpark (BLOCKER.md
+#      removed in a commit of its own, plain-pushed), rework (REWORK at the
+#      pushed head on the open PR); the ask is then no longer listed.
+#   D. config: escalation-cap "raise" sets maxEscalations one higher, keeps a
+#      backup, and records the decision.
+#   E. label: the held package's "ready" adds agent-ready; "hold" records only.
+#   F. resume: a latched fleet's "resume" clears the latch with the note as reason.
+#   G. stop on first failure: a rejected push stops the plan after record; the
+#      rework step is not run, and the report names what ran and what did not.
+#   H. usage: no --item, an unknown option, a free-text-only decision with no
+#      note: 64 and nothing written; an unknown item: 1; a held lock: 79.
+#   I. the UI: GET /api/fleets/:id/unblock lists the items (unblock.list in a
+#      read worker, no fleet command); POST .../unblock/preview and .../unblock/apply run it through
+#      the action runner (logged in ui-actions.jsonl); a peer gets 403 and
+#      nothing runs.
+set -uo pipefail
+cd "$(dirname "$0")"
+. ./lib.sh
+
+FLEET_DIR="$(cd .. && pwd -P)"
+FLEET="$FLEET_DIR/bin/fleet.js"
+SETUP="$FLEET_DIR/tests/fixtures/ui-unblock/setup.sh"
+
+TMP=$(mktemp -d)
+TMP=$(cd "$TMP" && pwd -P)
+PIDS=()
+cleanup() { for p in ${PIDS[@]+"${PIDS[@]}"}; do kill "$p" 2>/dev/null; done; rm -rf "$TMP"; }
+trap cleanup EXIT
+
+unset FLEET_CONFIG FLEET_UI_FLEET_BIN
+export FLEET_STUB_LOGIN=coordinator
+
+# fixture <name> -- a fresh fixture fleet in $TMP/<name>; sets FX and the stub env.
+fixture() {
+  FX="$TMP/$1"
+  bash "$SETUP" "$FX" > /dev/null || { _fail "setup.sh $1" "exited $?"; return 1; }
+  export GH_STUB_DIR="$FX/gh" GH_STUB_REMOTE="$FX/remote.git" GH_BIN="$FX/bin/gh"
+}
+fleet() { node "$FLEET" "$@" --config "$FX/fleet.config.json"; }
+# js <expression over b> -- parse stdin as JSON into b and print the expression.
+js() { node -e "let v; try { const b = JSON.parse(require('fs').readFileSync(0, 'utf8')); v = ($1); } catch (e) { v = 'js error: ' + e.message; } console.log(typeof v === 'string' ? v : JSON.stringify(v));"; }
+writes() { cat "$FX/gh/writes.log"; }
+comments() { node -e "const c = require('$FX/gh/comments.json')['$1'] || []; console.log(JSON.stringify(c.map(x => x.body)))"; }
+BRANCH=feat/n3-4-queues-admin-names
+CELL=".agentic/cells/$BRANCH/BLOCKER.md"
+TODAY=$(date -u +%Y-%m-%d)
+
+# --- A. list ------------------------------------------------------------------------------
+fixture a || exit 1
+OUT=$(fleet unblock list --json 2>"$TMP/a.err"); RC=$?
+assert_eq 0 "$RC" "list --json exits 0"
+assert_eq '["ask:N3.4-a","alarm:escalation-cap#5","held:6"]' "$(printf '%s' "$OUT" | js 'b.items.map(i => i.id)')" "list: the parked ask, the escalation-cap and the held package, oldest first"
+assert_eq '["blocker","alarm","held"]' "$(printf '%s' "$OUT" | js 'b.items.map(i => i.source)')" "list: each item's source"
+ASK='b.items.find(i => i.id === "ask:N3.4-a")'
+assert_eq '["a","b","c","keep"]' "$(printf '%s' "$OUT" | js "$ASK.options.map(o => o.key)")" "ask: the three parsed options and Keep parked"
+assert_eq 'b' "$(printf '%s' "$OUT" | js "$ASK.recommended")" "ask: the recommended option is the one the blocker names (split)"
+assert_eq '["record","unpark","rework"]' "$(printf '%s' "$OUT" | js "$ASK.options.find(o => o.key === 'b').steps.map(s => s.kind)")" "ask: deciding the only ask records, unparks, and posts REWORK on the open PR"
+assert_eq '["record"]' "$(printf '%s' "$OUT" | js "$ASK.options.find(o => o.key === 'keep').steps.map(s => s.kind)")" "ask: Keep parked records only"
+assert_eq 'How does N3.4 proceed?|the next N3.4 dispatch|tracked-task|blocked on a merge' "$(printf '%s' "$OUT" | js "[$ASK.question, $ASK.decideBy, $ASK.blocker.fields.kind, $ASK.blocker.fields.bucket].join('|')")" "ask: question, decide-by and header fields"
+assert_eq '40' "$(printf '%s' "$OUT" | js "$ASK.pr.number")" "ask: the package's open PR"
+ESC='b.items.find(i => i.id === "alarm:escalation-cap#5")'
+assert_eq '["raise","recut","hold"]|recut' "$(printf '%s' "$OUT" | js "$ESC.options.map(o => o.key).join(',') && JSON.stringify($ESC.options.map(o => o.key)) + '|' + $ESC.recommended")" "escalation-cap: raise, re-cut, hold; re-cut recommended"
+assert_eq '{"kind":"config","key":"maxEscalations","from":2,"to":3}' "$(printf '%s' "$OUT" | js "$ESC.options[0].steps[1]")" "escalation-cap: raise sets maxEscalations 2 -> 3"
+assert_eq 'https://github.com/acme/host/issues/5' "$(printf '%s' "$OUT" | js "$ESC.options.find(o => o.key === 'recut').manual")" "escalation-cap: re-cut links the issue (by hand)"
+HELD='b.items.find(i => i.id === "held:6")'
+assert_eq 'hold|Depends on: N3.4 (#4) merging first.|false' "$(printf '%s' "$OUT" | js "[$HELD.recommended, $HELD.held.dependencyLine, $HELD.held.depsMerged].join('|')")" "held: its dependency line; hold recommended while the dependency is unmerged"
+assert_eq '["record","label"]' "$(printf '%s' "$OUT" | js "$HELD.options[0].steps.map(s => s.kind)")" "held: ready records and labels"
+assert_empty "$(writes)" "list writes nothing"
+
+# --- B. dry run ----------------------------------------------------------------------------
+OUT=$(fleet unblock apply --item ask:N3.4-a --option b --note "six of eight need neither dependency" 2>"$TMP/b.err"); RC=$?
+assert_eq 0 "$RC" "apply dry run exits 0"
+assert_eq '["record","unpark","rework"]' "$(printf '%s' "$OUT" | js 'b.plan.map(s => s.step)')" "dry run: the plan's steps"
+assert_eq "comment on acme/host#1: N3.4-a decided (coordinator coordinator, $TODAY): split N3.4 now into N3.4a — the six independent locations, launchable today — and N3.4b — exceptions assignment and rti.conditions scope, after #871 and N3.0 merge. six of eight need neither dependency" "$(printf '%s' "$OUT" | js 'b.plan[0].detail')" "dry run: the record line"
+assert_contains "$(cat "$TMP/b.err")" "dry run" "dry run: says so on stderr"
+assert_empty "$(writes)" "dry run: no tracker write"
+assert_file "$FX/worktrees/api-n3-4/$CELL" "dry run: BLOCKER.md is still there"
+
+# --- C. apply the ask -----------------------------------------------------------------------
+BEFORE=$(git --git-dir "$FX/remote.git" rev-parse "$BRANCH")
+OUT=$(fleet unblock apply --item ask:N3.4-a --option b --note "six of eight need neither dependency" --apply 2>"$TMP/c.err"); RC=$?
+assert_eq 0 "$RC" "apply --apply exits 0"
+assert_eq '["record:true","unpark:true","rework:true"]' "$(printf '%s' "$OUT" | js 'b.ran.map(s => s.step + ":" + s.ok)')" "apply: every step ran"
+AFTER=$(git --git-dir "$FX/remote.git" rev-parse "$BRANCH")
+assert_ne "$BEFORE" "$AFTER" "apply: the branch moved on the remote"
+assert_eq "$BEFORE" "$(git --git-dir "$FX/remote.git" rev-parse "$AFTER^")" "apply: by one commit, a fast-forward (plain push)"
+assert_eq "D	$CELL" "$(git --git-dir "$FX/remote.git" diff --name-status "$AFTER^" "$AFTER")" "apply: the commit removes BLOCKER.md and nothing else"
+assert_eq "$AFTER" "$(printf '%s' "$OUT" | js 'b.ran[1].sha')" "apply: the report carries the commit sha"
+assert_eq "[\"N3.4-a decided (coordinator coordinator, $TODAY): split N3.4 now into N3.4a — the six independent locations, launchable today — and N3.4b — exceptions assignment and rti.conditions scope, after #871 and N3.0 merge. six of eight need neither dependency\"]" "$(comments 'acme/host#1')" "apply: one comment on the epic, the decision"
+assert_eq "[\"REWORK: coordinator @ $AFTER\"]" "$(comments 'acme/api#40')" "apply: REWORK at the pushed head on PR #40"
+assert_eq 'https://example.invalid/1#c|https://example.invalid/40#c' "$(printf '%s' "$OUT" | js 'b.ran[0].url + "|" + b.ran[2].url')" "apply: the report carries the comment and REWORK URLs"
+assert_eq '["alarm:escalation-cap#5","held:6"]' "$(fleet unblock list --json 2>/dev/null | js 'b.items.map(i => i.id)')" "after apply: the ask is no longer listed"
+
+# --- D. config ---------------------------------------------------------------------------------
+OUT=$(fleet unblock apply --item alarm:escalation-cap#5 --option raise --note "flaky runner, not the package" --apply 2>"$TMP/d.err"); RC=$?
+assert_eq 0 "$RC" "raise exits 0"
+assert_eq 3 "$(node -e "console.log(require('$FX/fleet.config.json').maxEscalations)")" "raise: maxEscalations is 3"
+BAK=$(ls "$FX"/fleet.config.json.bak-* 2>/dev/null | head -n 1)
+assert_nonempty "$BAK" "raise: a backup of the config is kept"
+[ -n "$BAK" ] && assert_eq 2 "$(node -e "console.log(JSON.parse(require('fs').readFileSync('$BAK', 'utf8')).maxEscalations)")" "raise: the backup holds the old value"
+assert_contains "$(comments 'acme/host#1')" "P2.2 escalation-cap decided (coordinator coordinator, $TODAY): Raise maxEscalations from 2 to 3. flaky runner, not the package" "raise: the decision is recorded"
+
+# --- E. label -----------------------------------------------------------------------------------
+: > "$FX/gh/writes.log"
+OUT=$(fleet unblock apply --item held:6 --option hold --apply 2>/dev/null); RC=$?
+assert_eq 0 "$RC" "hold exits 0"
+assert_eq "comment acme/host 1" "$(writes)" "hold: records the decision and changes nothing else"
+assert_eq '["held:6"]' "$(fleet unblock list --json 2>/dev/null | js 'b.items.map(i => i.id)')" "hold: the package is still listed (a hold does not decide it)"
+: > "$FX/gh/writes.log"
+OUT=$(fleet unblock apply --item held:6 --option ready --note "N3.4 is re-cut; P2.3 can start" --apply 2>/dev/null); RC=$?
+assert_eq 0 "$RC" "ready exits 0"
+assert_eq "$(printf 'comment acme/host 1\nedit 6 +agent-ready')" "$(writes)" "ready: records, then adds agent-ready"
+assert_eq '[]' "$(fleet unblock list --json 2>/dev/null | js 'b.items.map(i => i.id)')" "ready: nothing is blocked any more"
+
+# --- F. resume ----------------------------------------------------------------------------------
+fixture f || exit 1
+node -e "
+const fs = require('fs');
+const s = JSON.parse(fs.readFileSync('$FX/state/state.json', 'utf8'));
+s.latched = { at: '2026-12-18T08:00:00.000Z', streak: 3, reason: '3 consecutive cycles without movement' };
+fs.writeFileSync('$FX/state/state.json', JSON.stringify(s));
+const f = '$FX/state/cycles/20261218T080000Z-0001.json';
+const r = JSON.parse(fs.readFileSync(f, 'utf8'));
+r.alarms.push({ code: 'latched', detail: 'stop condition fired after 3 cycles without movement' });
+fs.writeFileSync(f, JSON.stringify(r));
+"
+OUT=$(fleet unblock list --json 2>/dev/null)
+assert_eq '["resume","hold"]|resume' "$(printf '%s' "$OUT" | js 'JSON.stringify(b.items.find(i => i.id === "alarm:latched").options.map(o => o.key)) + "|" + b.items.find(i => i.id === "alarm:latched").recommended')" "latched: resume or hold; resume recommended"
+OUT=$(fleet unblock apply --item alarm:latched --option hold --note "not yet" --apply 2>/dev/null); RC=$?
+assert_eq 0 "$RC" "latched hold exits 0"
+assert_contains "$(fleet unblock list --json 2>/dev/null | js 'b.items.map(i => i.id).join(",")')" "alarm:latched" "latched hold: still listed (a hold does not decide it)"
+: > "$FX/gh/writes.log"
+OUT=$(fleet unblock apply --item alarm:latched --option resume --apply 2>"$TMP/f.err"); RC=$?
+assert_eq 64 "$RC" "resume without a note: 64"
+assert_empty "$(writes)" "resume without a note: nothing written"
+OUT=$(fleet unblock apply --item alarm:latched --option resume --note "N3.4 decided; work can move" --apply 2>/dev/null); RC=$?
+assert_eq 0 "$RC" "resume exits 0"
+assert_eq 'null|N3.4 decided; work can move' "$(node -e "const s = require('$FX/state/state.json'); console.log(s.latched + '|' + s.resumes[s.resumes.length - 1].reason)")" "resume: the latch is cleared, the note its reason"
+
+# --- G. stop on the first failure -----------------------------------------------------------------
+fixture g || exit 1
+printf '#!/bin/sh\necho "pre-receive: pushes are refused here" >&2\nexit 1\n' > "$FX/remote.git/hooks/pre-receive"
+chmod 755 "$FX/remote.git/hooks/pre-receive"
+BEFORE=$(git --git-dir "$FX/remote.git" rev-parse "$BRANCH")
+OUT=$(fleet unblock apply --item ask:N3.4-a --option a --apply 2>"$TMP/g.err"); RC=$?
+assert_eq 1 "$RC" "a rejected push: exit 1"
+assert_eq '["record:true","unpark:false"]' "$(printf '%s' "$OUT" | js 'b.ran.map(s => s.step + ":" + s.ok)')" "a rejected push: record ran, unpark failed, nothing after it ran"
+assert_eq '["rework"]' "$(printf '%s' "$OUT" | js 'b.notRun')" "a rejected push: the report names the step not run"
+assert_contains "$(printf '%s' "$OUT" | js 'b.failed.error')" "pushes are refused here" "a rejected push: the error carries git's message"
+assert_contains "$(cat "$TMP/g.err")" "not run: rework" "a rejected push: the summary names what did not run"
+assert_eq "$BEFORE" "$(git --git-dir "$FX/remote.git" rev-parse "$BRANCH")" "a rejected push: the remote branch is unchanged"
+assert_eq '[]' "$(comments 'acme/api#40')" "a rejected push: no REWORK was posted"
+assert_eq "comment acme/host 1" "$(writes)" "a rejected push: the only tracker write is the record"
+
+# --- H. usage -----------------------------------------------------------------------------------------
+fixture h || exit 1
+fleet unblock apply --option a > /dev/null 2>&1; assert_eq 64 "$?" "apply without --item: 64"
+fleet unblock apply --item ask:N3.4-a > /dev/null 2>&1; assert_eq 64 "$?" "apply without --option: 64"
+fleet unblock apply --item ask:N3.4-a --option z --apply > /dev/null 2>&1; assert_eq 64 "$?" "an option the item does not have: 64"
+fleet unblock apply --item ask:N3.4-a --option a --bogus > /dev/null 2>&1; assert_eq 64 "$?" "an unknown flag: 64"
+fleet unblock frob > /dev/null 2>&1; assert_eq 64 "$?" "an unknown subcommand: 64"
+fleet unblock apply --item held:99 --option ready --apply > /dev/null 2>&1; assert_eq 1 "$?" "an unknown item: 1"
+printf '{"pid":%s,"host":"%s","bootId":"%s","startedAt":"%s"}' "$$" "$(hostname)" "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo x)" "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" > "$FX/state/cycle.lock"
+fleet unblock apply --item held:6 --option ready --apply > /dev/null 2>&1; assert_eq 79 "$?" "another cycle holds the lock: 79"
+rm -f "$FX/state/cycle.lock"
+assert_empty "$(writes)" "usage errors and the lock: nothing written"
+# An ask whose options were not parsed takes a free-text decision, and needs a note.
+WT="$FX/worktrees/api-n3-4"
+printf '# BLOCKER: N3.4 — x\n\n**Kind:** human-decision\n\n## The ask\n\nN3.4-z: copy the baselines, and paste the message : copy, and paste : decide-by next cycle : cost-of-waiting red\n' > "$WT/$CELL"
+git -C "$WT" commit -qam "N3.4: blocker rewritten"
+OUT=$(fleet unblock list --json 2>/dev/null)
+assert_eq 'false|["decide","keep"]|null' "$(printf '%s' "$OUT" | js '((i) => i.optionsParsed + "|" + JSON.stringify(i.options.map(o => o.key)) + "|" + i.recommended)(b.items.find(i => i.id === "ask:N3.4-z"))')" "options not parsed: a free-text decision and Keep parked, nothing preselected"
+assert_contains "$(printf '%s' "$OUT" | js 'b.items.find(i => i.id === "ask:N3.4-z").raw')" "N3.4-z: copy the baselines" "options not parsed: the raw ask is shown"
+fleet unblock apply --item ask:N3.4-z --option decide --apply > /dev/null 2>&1; assert_eq 64 "$?" "a free-text decision without a note: 64"
+assert_empty "$(writes)" "a free-text decision without a note: nothing written"
+
+# --- J. a blocker with two asks: only its last open ask unparks ---------------------------------------
+fixture j || exit 1
+WT="$FX/worktrees/api-n3-4"
+cp "$FLEET_DIR/tests/fixtures/blockers/feat-n3-0-label-types.md" "$WT/$CELL"
+git -C "$WT" commit -qam "N3.4: two asks"
+OUT=$(fleet unblock list --json 2>/dev/null)
+assert_eq '["ask:N3.0-h","ask:N3.0-i"]' "$(printf '%s' "$OUT" | js 'b.items.filter(i => i.source === "blocker").map(i => i.id)')" "two asks: two items"
+assert_eq '["record"]' "$(printf '%s' "$OUT" | js 'b.items.find(i => i.id === "ask:N3.0-h").options.find(o => o.key === "a").steps.map(s => s.kind)')" "two asks: deciding one only records; BLOCKER.md stays"
+fleet unblock apply --item ask:N3.0-h --option a --apply > /dev/null 2>&1; assert_eq 0 "$?" "two asks: the first decided"
+assert_file "$WT/$CELL" "two asks: BLOCKER.md is still there"
+OUT=$(fleet unblock list --json 2>/dev/null)
+assert_eq '["ask:N3.0-i"]' "$(printf '%s' "$OUT" | js 'b.items.filter(i => i.source === "blocker").map(i => i.id)')" "two asks: the decided one is no longer listed"
+assert_eq '["record","unpark","rework"]' "$(printf '%s' "$OUT" | js 'b.items.find(i => i.id === "ask:N3.0-i").options.find(o => o.key === "a").steps.map(s => s.kind)')" "two asks: the last open ask unparks"
+
+# --- I. the UI routes ------------------------------------------------------------------------------------
+fixture i || exit 1
+start_ui() {
+  (cd "$FX" && exec node "$FLEET_DIR/bin/fleet-ui.js" --port 0 "$@") > "$TMP/ui.out" 2> "$TMP/ui.err" &
+  PIDS+=("$!")
+  for _ in $(seq 1 100); do grep -q '^http://' "$TMP/ui.out" 2>/dev/null && break; sleep 0.1; done
+  URL=$(grep '^http://' "$TMP/ui.out" | head -n 1)
+  PORT=$(printf '%s' "$URL" | sed -E 's#^http://127\.0\.0\.1:([0-9]+)/.*#\1#'); TOKEN=${URL##*#token=}; BASE="http://127.0.0.1:$PORT"
+}
+export FLEET_UI_DIST="$TMP/no-dist"
+# A drop fleet (a peer read from a snapshot) whose newest cycle raised escalation-cap.
+mkdir -p "$TMP/drop"
+node -e "
+const fs = require('fs');
+const { alarmsOf } = require('$FLEET_DIR/src/snapshot');
+const s = JSON.parse(fs.readFileSync('$FLEET_DIR/tests/fixtures/ui-drop/valid/snapshot.json', 'utf8'));
+s.at = new Date().toISOString();
+const newest = s.cycles.slice().sort((a, b) => String(b.cycleId).localeCompare(String(a.cycleId)))[0];
+newest.alarms = [...(newest.alarms || []), { code: 'escalation-cap', detail: 'D1.2 has been re-dispatched 2 time(s); last: timeout. Holding.', issue: 12 }];
+s.alarms = alarmsOf(s.cycles);
+fs.writeFileSync('$TMP/drop/snapshot.json', JSON.stringify(s));
+"
+start_ui --config "$FX/fleet.config.json" --drop "$TMP/drop#lab"
+get() { curl -s -w '\n%{http_code}' -H "Authorization: Bearer $TOKEN" "$BASE$1"; }
+post() { curl -s -w '\n%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -H "Origin: $BASE" --data "$2" "$BASE$1"; }
+R=$(get /api/fleets/fleet/unblock)
+assert_eq 200 "$(printf '%s' "$R" | tail -n 1)" "GET unblock: 200"
+assert_eq '["ask:N3.4-a","alarm:escalation-cap#5","held:6"]|false' "$(printf '%s' "$R" | head -n -1 | js 'JSON.stringify(b.items.map(i => i.id)) + "|" + b.readOnly')" "GET unblock: the items, writable"
+R=$(post /api/fleets/fleet/unblock/preview '{"item":"held:6","option":"ready","note":"go"}')
+assert_eq 200 "$(printf '%s' "$R" | tail -n 1)" "POST preview: 200"
+assert_eq '["record","label"]|0' "$(printf '%s' "$R" | head -n -1 | js 'JSON.stringify(b.report.plan.map(s => s.step)) + "|" + b.exit')" "POST preview: the dry-run plan"
+assert_empty "$(writes)" "POST preview: nothing written"
+R=$(post /api/fleets/fleet/unblock/apply '{"item":"held:6","option":"ready","note":"go"}')
+assert_eq 200 "$(printf '%s' "$R" | tail -n 1)" "POST apply: 200"
+assert_eq '["record","label"]|0' "$(printf '%s' "$R" | head -n -1 | js 'JSON.stringify(b.report.ran.map(s => s.step)) + "|" + b.exit')" "POST apply: the steps ran"
+assert_contains "$(writes)" "edit 6 +agent-ready" "POST apply: agent-ready added"
+assert_eq '["unblock-preview","unblock-apply"]' "$(node -e "console.log(JSON.stringify(require('fs').readFileSync('$FX/state/ui-actions.jsonl', 'utf8').trim().split('\n').map(l => JSON.parse(l).action)))")" "preview and apply are logged by the action runner"
+assert_contains "$(node -e "console.log(JSON.stringify(require('fs').readFileSync('$FX/state/ui-actions.jsonl', 'utf8').trim().split('\n').map(l => JSON.parse(l).args)[1]))")" '"--apply"' "the apply's argv carries --apply"
+R=$(post /api/fleets/fleet/unblock/apply '{"item":"held:6"}')
+assert_eq 400 "$(printf '%s' "$R" | tail -n 1)" "POST apply without an option: 400"
+: > "$FX/gh/writes.log"
+R=$(get /api/fleets/drop-lab/unblock)
+assert_eq 200 "$(printf '%s' "$R" | tail -n 1)" "GET unblock on a peer: 200"
+assert_eq 'true|["alarm:escalation-cap#12"]|["raise","recut","hold"]' "$(printf '%s' "$R" | head -n -1 | js 'b.readOnly + "|" + JSON.stringify(b.items.map(i => i.id)) + "|" + JSON.stringify(b.items[0].options.map(o => o.key))')" "GET unblock on a peer: read-only, its decision alarms as a guide"
+assert_contains "$(printf '%s' "$R" | head -n -1 | js 'b.reason')" "peer" "GET unblock on a peer: the reason names the peer"
+for p in preview apply; do
+  R=$(post "/api/fleets/drop-lab/unblock/$p" '{"item":"alarm:escalation-cap#12","option":"hold"}')
+  assert_eq 403 "$(printf '%s' "$R" | tail -n 1)" "POST $p on a peer: 403"
+done
+assert_empty "$(writes)" "the peer's refused routes wrote nothing"
+
+finish

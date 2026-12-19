@@ -55,6 +55,8 @@ function routes(path) {
   const m = /^\/api\/fleets\/([^/]+)\/(.+)$/.exec(path);
   if (!m) return json(404, { error: 'not found' });
   const id = decodeURIComponent(m[1]);
+  // The unblock wizard's read (UW) answers a peer read-only; these have no decision alarm.
+  if (m[2] === 'unblock') return json(200, { fleet: id, readOnly: true, reason: `${id} is a peer`, items: [] });
   if (id === peer.id) {
     if (m[2] === 'packages') return json(200, { fleet: peer.id, fetchedAt: 'x', peer: true, edges: [], packages: [row('Q51', { worker: 'b' })], summary: null, summaryError: null, coordinators: ['x'] });
     return json(404, { error: `fleet ${id} is a peer` });

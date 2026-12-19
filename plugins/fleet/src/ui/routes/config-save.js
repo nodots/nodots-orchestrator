@@ -18,16 +18,11 @@
 //      model's tracker cache is dropped,
 //   7. doctor runs on the saved file; doctor is its result, as GET
 //      /api/fleets/:id/doctor answers it, or doctorError when it could not start.
-const fs = require('fs');
-const path = require('path');
-const { isDeepStrictEqual } = require('util');
-const { validate, loadConfig } = require('../../config');
-const { atomicWrite } = require('../../store');
+const { checkConfigChange, writeConfigFile, loadConfig } = require('../../config');
 const { model, httpError } = require('../model');
 const { runExclusive } = require('../actions');
 const { createDoctorRunner } = require('./config');
 
-const LOCKED = ['bins', 'pluginRoot'];
 const TAIL = 4096;
 
 // A save is a change, so doctor answers for the saved file: no window.
@@ -35,20 +30,9 @@ const doctor = createDoctorRunner({ windowMs: 0 });
 
 const isMap = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-function readRaw(file) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
-  catch (e) { throw httpError(422, `config ${file} cannot be read: ${e.message}`); }
-}
-
 function check(file, body) {
   if (!isMap(body)) throw httpError(400, 'the body must be the config as a JSON object, as GET /config returns it in raw');
-  const current = readRaw(file);
-  for (const k of LOCKED) {
-    if (!isDeepStrictEqual(body[k], current[k])) {
-      throw httpError(422, `${k} cannot be changed from the UI: it names the code fleet runs. Edit ${file} by hand to change it`);
-    }
-  }
-  try { validate(body, path.dirname(file)); }
+  try { checkConfigChange(file, body); }
   catch (e) {
     if (e && e.code === 'ECONFIG') throw httpError(422, e.message);
     throw e;
@@ -57,10 +41,8 @@ function check(file, body) {
 
 async function save(entry, body) {
   const { file } = entry;
-  const backup = `${file}.bak-${new Date().toISOString().replace(/[:.]/g, '-')}`;
-  // COPYFILE_EXCL: a backup is never overwritten, even by one of the same name.
-  fs.copyFileSync(file, backup, fs.constants.COPYFILE_EXCL);
-  atomicWrite(file, JSON.stringify(body, null, 2) + '\n', fs.statSync(backup).mode & 0o777);
+  // A backup is never overwritten, even by one of the same name.
+  const { backup } = writeConfigFile(file, body);
   // The server runs on the saved config from here on, as a restart would load it.
   entry.config = loadConfig(file);
   model.drop();

@@ -1,0 +1,211 @@
+{
+  "items": [
+    {
+      "source": "blocker",
+      "issue": 4,
+      "package": "N3.4",
+      "title": "N3.4 queues and admin show names",
+      "url": "https://github.com/acme/host/issues/4",
+      "gate": false,
+      "since": "2026-12-17T09:00:00.000Z",
+      "pr": {
+        "repo": "acme/api",
+        "number": 40,
+        "url": "https://example.invalid/acme/api/pull/40"
+      },
+      "id": "ask:N3.4-a",
+      "decisionId": "N3.4-a",
+      "blocker": {
+        "path": "/fixture/worktrees/api-n3-4/.agentic/cells/feat/n3-4-queues-admin-names/BLOCKER.md",
+        "package": "N3.4",
+        "headline": "both dependencies (N3.0 #872, row actions #871) are unmerged; the branch was cut from main without them",
+        "fields": {
+          "bucket": "blocked on a merge",
+          "kind": "tracked-task",
+          "reference": "issue #876; N3.0 issue #872 / PR #878 (branch `feat/n3-0-label-types`, itself under BLOCKER); PR #871 (branch `feat/row-actions`)",
+          "owner": "coordinator (nodots)",
+          "unblocksWhen": "`origin/feat/n3-0-label-types` and `origin/feat/row-actions` are merged to `main`, and this branch is re-cut (or rebased) on that `main`"
+        },
+        "notes": []
+      },
+      "ask": {
+        "id": "N3.4-a",
+        "parsed": true
+      },
+      "question": "How does N3.4 proceed?",
+      "recommendation": "split into N3.4a/N3.4b, since six of eight locations need neither dependency and N3.0 is itself blocked on a capability decision",
+      "decideBy": "the next N3.4 dispatch",
+      "costOfWaiting": "all eight walk locations stay `pending` in `uuid-inventory.json`, and VN3 (#877) cannot start",
+      "optionsParsed": true,
+      "raw": null,
+      "recommended": "b",
+      "otherAsks": [],
+      "options": [
+        {
+          "key": "a",
+          "label": "wait for #878 and #871 to merge, then re-cut this branch from `main` and relaunch",
+          "steps": [
+            {
+              "kind": "record"
+            },
+            {
+              "kind": "unpark"
+            },
+            {
+              "kind": "rework"
+            }
+          ]
+        },
+        {
+          "key": "b",
+          "label": "split N3.4 now into N3.4a — the six independent locations, launchable today — and N3.4b — exceptions assignment and rti.conditions scope, after #871 and N3.0 merge",
+          "steps": [
+            {
+              "kind": "record"
+            },
+            {
+              "kind": "unpark"
+            },
+            {
+              "kind": "rework"
+            }
+          ]
+        },
+        {
+          "key": "c",
+          "label": "relaunch on a branch based on both dependency branches, accepting a stacked PR",
+          "steps": [
+            {
+              "kind": "record"
+            },
+            {
+              "kind": "unpark"
+            },
+            {
+              "kind": "rework"
+            }
+          ]
+        },
+        {
+          "key": "keep",
+          "label": "Keep parked",
+          "steps": [
+            {
+              "kind": "record"
+            }
+          ],
+          "hold": true
+        }
+      ]
+    },
+    {
+      "id": "alarm:escalation-cap#5",
+      "source": "alarm",
+      "decisionId": "P2.2 escalation-cap",
+      "issue": 5,
+      "package": "P2.2",
+      "title": "P2.2 rate limiter",
+      "url": "https://github.com/acme/host/issues/5",
+      "gate": false,
+      "since": "2026-12-18T08:00:00.000Z",
+      "alarm": {
+        "code": "escalation-cap",
+        "detail": "P2.2 has been re-dispatched 2 time(s); last: review-failed: tests red. Holding.",
+        "firstSeen": "20261218T080000Z-0001"
+      },
+      "question": "P2.2 has been re-dispatched 2 time(s); last: review-failed: tests red. Holding.",
+      "decideBy": null,
+      "costOfWaiting": null,
+      "optionsParsed": true,
+      "recommended": "recut",
+      "options": [
+        {
+          "key": "raise",
+          "label": "Raise maxEscalations from 2 to 3",
+          "steps": [
+            {
+              "kind": "record"
+            },
+            {
+              "kind": "config",
+              "key": "maxEscalations",
+              "from": 2,
+              "to": 3
+            }
+          ]
+        },
+        {
+          "key": "recut",
+          "label": "Re-cut it as a new package (by hand, in the issue)",
+          "steps": [
+            {
+              "kind": "record"
+            }
+          ],
+          "manual": "https://github.com/acme/host/issues/5"
+        },
+        {
+          "key": "hold",
+          "label": "Hold",
+          "steps": [
+            {
+              "kind": "record"
+            }
+          ],
+          "hold": true
+        }
+      ]
+    },
+    {
+      "id": "held:6",
+      "source": "held",
+      "decisionId": "P2.3 hold",
+      "issue": 6,
+      "package": "P2.3",
+      "title": "P2.3 audit log",
+      "url": "https://github.com/acme/host/issues/6",
+      "gate": false,
+      "since": null,
+      "held": {
+        "dependsOn": [
+          {
+            "branch": "feat/n3-4-queues-admin-names",
+            "merged": false
+          }
+        ],
+        "dependencyLine": "Depends on: N3.4 (#4) merging first.",
+        "depsMerged": false
+      },
+      "question": "P2.3 is open without agent-ready.",
+      "decideBy": null,
+      "costOfWaiting": null,
+      "optionsParsed": true,
+      "recommended": "hold",
+      "options": [
+        {
+          "key": "ready",
+          "label": "Add agent-ready now",
+          "steps": [
+            {
+              "kind": "record"
+            },
+            {
+              "kind": "label",
+              "add": "agent-ready"
+            }
+          ]
+        },
+        {
+          "key": "hold",
+          "label": "Keep held",
+          "steps": [
+            {
+              "kind": "record"
+            }
+          ],
+          "hold": true
+        }
+      ]
+    }
+  ]
+}

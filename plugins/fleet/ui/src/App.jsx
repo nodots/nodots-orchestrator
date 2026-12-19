@@ -21,6 +21,7 @@ import { get } from './api.js';
 import { keepOnHistory, useUrlParams } from './urlState.js';
 import ActionButton from './components/actions/ActionButton.jsx';
 import CloseFleetButton from './components/actions/CloseFleetButton.jsx';
+import UnblockButton from './components/unblock/UnblockButton.jsx';
 import FleetGroup, { ALL_FLEETS, DropBadge } from './components/FleetGroup.jsx';
 import { countPackages } from './columns.js';
 import { views } from './views/index.js';
@@ -277,6 +278,17 @@ export default function App() {
               buttonProps={HEADER_BUTTON}
             />
           ))}
+          {/* UW: the unblock wizard, on a fleet with blocked items. A peer's
+              is a guide only; All fleets is no one fleet. */}
+          {!all && fleet && (
+            <UnblockButton
+              key={fleet.id}
+              fleet={fleet}
+              reload={reload}
+              onClosed={() => setReload(n => n + 1)}
+              buttonProps={HEADER_BUTTON}
+            />
+          )}
           {closedCount > 0 && (
             <FormControlLabel
               control={<Switch checked={showClosed} onChange={e => setShowClosed(e.target.checked)} color="default" />}

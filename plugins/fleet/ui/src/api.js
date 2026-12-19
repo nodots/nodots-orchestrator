@@ -82,3 +82,16 @@ export function runAction(fleetId, action, body = {}) {
   if (!ACTIONS.includes(action)) return Promise.reject(new ApiError(0, `no action route "${action}"`));
   return send('POST', `/api/fleets/${encodeURIComponent(fleetId)}/actions/${action}`, body);
 }
+
+// The unblock wizard (UW, src/ui/routes/unblock.js).
+// getUnblock(fleetId) -> { fleet, readOnly, reason?, items }.
+export function getUnblock(fleetId) {
+  return get(`/api/fleets/${encodeURIComponent(fleetId)}/unblock`);
+}
+
+// runUnblock(fleetId, 'preview' | 'apply', { item, option, note }) -> the run's
+// result, the command's JSON report in report.
+export function runUnblock(fleetId, kind, body) {
+  if (kind !== 'preview' && kind !== 'apply') return Promise.reject(new ApiError(0, `no unblock route "${kind}"`));
+  return send('POST', `/api/fleets/${encodeURIComponent(fleetId)}/unblock/${kind}`, body);
+}

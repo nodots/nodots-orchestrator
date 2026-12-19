@@ -23,6 +23,10 @@
  *   fleet ui [--config <file> ...] [--peer <spec> ...] [--drop <dir>[#<label>] ...] [--port <n>]
  *                                                       serve the fleet UI on 127.0.0.1; the arguments go to
  *                                                       bin/fleet-ui.js as given (fleet ui --help)
+ *   fleet unblock list [--json]                         the blocked items (parked asks, decision alarms, held
+ *                                                       packages), each with its options and the recommended one
+ *   fleet unblock apply --item <id> --option <key> [--note <text>] [--apply]
+ *                                                       the plan of one decision; dry run unless --apply
  *   fleet export [--config <file>] [--out <file> | --dry-run] [--host <label>]
  *                                                       one fleet-snapshot/1 of this fleet, local paths, pids and
  *                                                       tokens removed: --out writes it (0600), --dry-run prints it
@@ -55,7 +59,7 @@ function parse(argv) {
     if (a.startsWith('--')) {
       const k = a.slice(2);
       const next = argv[i + 1];
-      if (['config', 'reason', 'issue', 'interval', 'target', 'out', 'host'].includes(k)) { out.flags[k] = next; i++; if (k === 'config') out.configs.push(next); }
+      if (['config', 'reason', 'issue', 'interval', 'target', 'out', 'host', 'item', 'option', 'note'].includes(k)) { out.flags[k] = next; i++; if (k === 'config') out.configs.push(next); }
       else out.flags[k] = true;
     } else out._.push(a);
   }
@@ -318,6 +322,41 @@ function main() {
     process.exit(EXIT.ok);
   }
 
+  if (cmd === 'unblock') {
+    // src/unblock.js. An unknown flag is refused, never ignored: a mistyped
+    // --apply would otherwise be a silent dry run.
+    const sub = pos[1];
+    const allowed = sub === 'list' ? ['json', 'config'] : ['item', 'option', 'note', 'apply', 'config'];
+    const unknown = Object.keys(flags).filter(k => !allowed.includes(k));
+    const str = k => typeof flags[k] === 'string' && flags[k].trim() !== '' && !flags[k].includes('\0');
+    const USAGE = 'fleet unblock: usage: fleet unblock list [--json] | fleet unblock apply --item <id> --option <key> [--note <text>] [--apply]';
+    if (unknown.length) process.stderr.write(`fleet unblock: unknown option ${unknown.map(k => `--${k}`).join(', ')}\n`);
+    const badApply = sub === 'apply' && (!str('item') || !str('option') || ('note' in flags && (typeof flags.note !== 'string' || flags.note.includes('\0'))));
+    if (unknown.length || !['list', 'apply'].includes(sub) || pos.length !== 2 || badApply) { process.stderr.write(`${USAGE}\n`); process.exit(EXIT.usage); }
+    const cfg = config(flags);
+    const unblock = require('../src/unblock');
+    const deps = { store: new Store(cfg.stateDir), tracker: new Tracker(cfg.bins, cfg.forges) };
+    if (sub === 'list') {
+      let r;
+      try { r = unblock.list(cfg, deps); }
+      catch (e) { if (e.code !== 'EREAD') throw e; process.stderr.write(`fleet unblock: ${e.message}\n`); process.exit(EXIT.internal); }
+      if (flags.json) process.stdout.write(JSON.stringify(r, null, 2) + '\n');
+      else {
+        if (!r.items.length) process.stdout.write('nothing is blocked\n');
+        for (const i of r.items) {
+          process.stdout.write(`${i.id}  ${i.source}${i.package ? ` ${i.package}` : ''}${i.issue ? ` #${i.issue}` : ''}: ${i.question || i.raw || ''}\n`);
+          for (const o of i.options) process.stdout.write(`    ${o.key === i.recommended ? '*' : ' '} ${o.key}: ${o.label}\n`);
+        }
+      }
+      process.exit(EXIT.ok);
+    }
+    const file = path.resolve(flags.config || process.env.FLEET_CONFIG || 'fleet.config.json');
+    const r = unblock.apply(cfg, { item: flags.item, option: flags.option, note: flags.note, apply: Boolean(flags.apply), configFile: file }, deps);
+    process.stdout.write(JSON.stringify(r.report, null, 2) + '\n');
+    process.stderr.write(`fleet unblock: ${r.summary}\n`);
+    process.exit(r.exit);
+  }
+
   if (cmd === 'export') {
     exportSnapshot(pos, flags).catch(e => { process.stderr.write(`fleet export: ${e && e.stack || e}\n`); process.exit(EXIT.internal); });
     return;
@@ -342,9 +381,7 @@ function main() {
     const cfg = config(flags);
     const store = new Store(cfg.stateDir);
     const state = store.load();
-    const was = state.latched;
-    state.latched = null; state.streak = 0;
-    state.resumes = [...(state.resumes || []), { at: new Date().toISOString(), reason: flags.reason, was }];
+    const was = require('../src/store').resumeLatch(state, flags.reason);
     store.save(state);
     process.stdout.write(`latch cleared${was ? ` (was: ${was.reason} at ${was.at})` : ' (was not latched)'}; reason recorded.\n`);
     process.exit(EXIT.ok);
