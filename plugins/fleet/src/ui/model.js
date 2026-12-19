@@ -289,7 +289,10 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
     const state = new Store(cfg.stateDir).load();
     const stampMod = require(path.join(cfg.scriptsDir, 'stamp.js'));
     const { rows, edges } = rowsOf(data, { stampMod, ownedIds: cfg.ownedIds, sessions: state.sessions });
-    return { fleet: fleet.id, fetchedAt: data.at, packages: rows, edges };
+    // The cycle lock, read on every call (not cached with the tracker data):
+    // the unblock wizard disables Apply while a cycle holds it.
+    const lock = new Store(cfg.stateDir).peekLock(cfg.maxCycleMinutes * 60000);
+    return { fleet: fleet.id, fetchedAt: data.at, packages: rows, edges, lock };
   }
 
   // A peer's packages, as packages() answers them, with the newest summary

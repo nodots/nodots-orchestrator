@@ -4,13 +4,17 @@
 // a child through the action runner (src/ui/actions.js); the server runs no
 // git or gh write of its own here.
 //
-//   GET  /api/fleets/:id/unblock           -> { fleet, readOnly, reason?, items }
+//   GET  /api/fleets/:id/unblock           -> { fleet, readOnly, reason?, items, lock }
 //        a local fleet: unblock.list, the read `fleet unblock list --json`
 //        makes, run in a worker thread (offload.js) as the model's tracker
 //        reads are, so a page load starts no fleet command; a read that fails
-//        is a 502 naming it.
+//        is a 502 naming it. lock is the cycle lock as an apply would meet it
+//        (Store.peekLock, read only): { held: false } or { held: true, holder,
+//        reason }; GET /api/fleets/:id/packages, which the UI polls, carries
+//        the same field.
 //        A peer: readOnly true and the reason, its decision alarms as a guide
-//        (a drop fleet's, from its snapshot; a GitHub peer has none). Nothing runs.
+//        (a drop fleet's, from its snapshot; a GitHub peer has none), lock
+//        null. Nothing runs.
 //   POST /api/fleets/:id/unblock/preview   `fleet unblock apply ...` (a dry run)
 //   POST /api/fleets/:id/unblock/apply     `fleet unblock apply ... --apply`
 //        body { item, option, note? }: item and option non-blank strings of at
@@ -24,6 +28,7 @@ const { runExclusive, runFleet } = require('../actions');
 const peers = require('../peers');
 const { alarmItems, latchItem, withManualSteps } = require('../../unblock');
 const { offload } = require('../offload');
+const { Store } = require('../../store');
 
 const MAX_ID = 200;
 const MAX_NOTE = 2000;
@@ -57,6 +62,7 @@ function peerAnswer(fleet) {
       readOnly: true,
       reason: `${fleet.id} is a peer (a drop fleet, read from a snapshot in ${fleet.peer.dir}): the wizard is a guide only; its decisions are applied on its own machine`,
       items: [...(latched ? [latchItem(latched)] : []), ...alarmItems(open, { cfg: null })].map(withManualSteps),
+      lock: null,
     };
   }
   return {
@@ -64,13 +70,15 @@ function peerAnswer(fleet) {
     readOnly: true,
     reason: `${fleet.id} is a peer, read-only from GitHub (${fleet.peer.spec}): the wizard is a guide only; its decisions are applied on its own machine`,
     items: [],
+    lock: null,
   };
 }
 
 async function list(fleet) {
   if (peers.isPeer(fleet)) return peerAnswer(fleet);
   const { items } = await offload('unblock', fleet.config);
-  return { fleet: fleet.id, readOnly: false, items };
+  const cfg = fleet.config;
+  return { fleet: fleet.id, readOnly: false, items, lock: new Store(cfg.stateDir).peekLock(cfg.maxCycleMinutes * 60000) };
 }
 
 function action(name, extra) {
