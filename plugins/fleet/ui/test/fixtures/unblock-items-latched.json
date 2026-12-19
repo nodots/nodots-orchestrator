@@ -93,17 +93,9 @@
           "steps": [
             {
               "kind": "record"
-            },
-            {
-              "kind": "manual"
-            },
-            {
-              "kind": "unpark"
-            },
-            {
-              "kind": "rework"
             }
-          ]
+          ],
+          "hold": true
         },
         {
           "key": "b",
