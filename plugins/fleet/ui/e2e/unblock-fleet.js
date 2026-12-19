@@ -4,7 +4,9 @@
 // `cycle --apply`, which it answers with a report and does not run (a real
 // cycle would launch a worker). With { latched: true } the fleet's state.json
 // is latched before the server starts, as `fleet cycle` leaves it after the
-// stop condition fires.
+// stop condition fires. With { blocker: '<file>' } the parked package's
+// BLOCKER.md is tests/fixtures/blockers/<file> instead of the N3.4 one,
+// committed and pushed on the branch before the server starts.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -17,6 +19,8 @@ import { expect } from '@playwright/test';
 
 const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const fleetDir = join(uiDir, '..');
+// The parked package's branch in the fixture fleet.
+export const BRANCH = 'feat/n3-4-queues-admin-names';
 
 const RECORDER = `const fs = require('fs');
 const { spawnSync } = require('child_process');
@@ -41,11 +45,21 @@ async function freePort() {
   });
 }
 
-export async function startUnblockFleet({ latched = null } = {}) {
+export async function startUnblockFleet({ latched = null, blocker = null } = {}) {
   const work = mkdtempSync(join(tmpdir(), 'fleet-ui-unblock-'));
   const fx = join(work, 'fx');
   const setup = spawnSync('bash', [join(fleetDir, 'tests', 'fixtures', 'ui-unblock', 'setup.sh'), fx], { encoding: 'utf8' });
   if (setup.status !== 0) throw new Error(`fixtures/ui-unblock/setup.sh exited ${setup.status}: ${setup.stderr || setup.error}`);
+  if (blocker) {
+    const wt = join(fx, 'worktrees', 'api-n3-4');
+    const git = args => {
+      const r = spawnSync('git', ['-C', wt, ...args], { encoding: 'utf8' });
+      if (r.status !== 0) throw new Error(`git ${args.join(' ')} in ${wt} exited ${r.status}: ${r.stderr}`);
+    };
+    writeFileSync(join(wt, '.agentic', 'cells', BRANCH, 'BLOCKER.md'), readFileSync(join(fleetDir, 'tests', 'fixtures', 'blockers', blocker)));
+    git(['commit', '-q', '-am', `N3.4: BLOCKER.md from ${blocker}`]);
+    git(['push', '-q', 'origin', BRANCH]);
+  }
   if (latched) {
     const file = join(fx, 'state', 'state.json');
     writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), latched }));
