@@ -92,24 +92,6 @@ function stampText(stamp) {
   return stamp ? `stamp ${stamp.suite} @ ${String(stamp.sha).slice(0, 7)} (${stamp.current ? 'current' : 'stale'})` : 'no stamp';
 }
 
-// The PR head's check rollup: failing when any check fails, running while any
-// is pending, passing when all pass. Nothing when the forge reports none.
-const CI_LOOK = {
-  fail: { word: 'failing', color: 'error' },
-  pending: { word: 'running', color: 'warning' },
-  pass: { word: 'passing', color: 'success' },
-};
-export function ciSummary(ci) {
-  if (!ci) return null;
-  const total = ci.pass + ci.fail + ci.pending;
-  const key = ci.fail > 0 || ci.state === 'FAILURE' || ci.state === 'ERROR' ? 'fail'
-    : ci.pending > 0 || ci.state === 'PENDING' || ci.state === 'EXPECTED' ? 'pending' : 'pass';
-  const parts = [`${ci.pass} pass`];
-  if (ci.fail) parts.push(`${ci.fail} fail`);
-  if (ci.pending) parts.push(`${ci.pending} pending`);
-  return { ...CI_LOOK[key], key, label: `CI ${CI_LOOK[key].word}`, detail: `${parts.join(', ')} of ${total}` };
-}
-
 // PullRequest and Stamp are spans: they share one card line. When the line is
 // too narrow the PR is ellipsized first, so the stamp's state stays readable.
 function PullRequest({ pr }) {
@@ -119,18 +101,6 @@ function PullRequest({ pr }) {
     return <Link variant="body2" href={pr.url} target="_blank" rel="noreferrer">{prText(pr)}</Link>;
   }
   return <Typography variant="body2" component="span">{prText(pr)}</Typography>;
-}
-
-// The CI line of an open PR: a chip, its title and label carrying the check
-// counts. Its own line, so the PR · stamp line keeps its width.
-function CiChip({ pr }) {
-  const ci = pr && pr.state === 'OPEN' ? ciSummary(pr.ci) : null;
-  if (!ci) return null;
-  return (
-    <Box data-line="ci" sx={{ mt: 0.25 }}>
-      <Chip size="small" variant="outlined" color={ci.color} label={ci.label} title={ci.detail} aria-label={`${ci.label}: ${ci.detail}`} />
-    </Box>
-  );
 }
 
 function Stamp({ stamp }) {
@@ -204,7 +174,6 @@ function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet 
           <Box component="span" sx={{ flexShrink: 0 }}>{' · '}</Box>
           <Box component="span" sx={ELLIPSIS}><Stamp stamp={p.stamp} /></Box>
         </Typography>
-        <CiChip pr={p.pr} />
         {waits.length > 0 && <WaitsOn waits={waits} />}
         <DispatchButton fleet={fleet} p={p} />
       </CardContent>

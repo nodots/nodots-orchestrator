@@ -321,17 +321,13 @@ function buildPrompt(cfg, { issue, id, sc, workerId, target, attempt, reason, ha
   return lines.join('\n');
 }
 
-// target: its workerAllow rules go last, as --allowedTools (a list flag, so
-// nothing may follow it).
-function buildArgs(cfg, { prompt, tier, sessionId, target }) {
+function buildArgs(cfg, { prompt, tier, sessionId }) {
   const args = ['-p', prompt, '--output-format', 'json',
     '--permission-mode', cfg.permissionMode, '--permission-prompts', cfg.permissionPrompts,
     '--max-budget-usd', String(cfg.maxBudgetUsd), '--session-id', sessionId];
   const model = cfg.models[tier || 'default'];
   if (model) args.push('--model', model);
   if (cfg.isolateWorkers) args.push('--setting-sources', 'project,local');
-  const allow = (target && target.workerAllow) || [];
-  if (allow.length) args.push('--allowedTools', ...allow);
   return args;
 }
 
@@ -495,7 +491,7 @@ function launch(cfg, tracker, store, req, persist) {
   const handoffPresent = fs.existsSync(path.join(prep.worktree, 'HANDOFF.md'))
     || fs.existsSync(path.join(prep.worktree, '.agentic', 'cells', ...req.sc.branch.split('/'), 'HANDOFF.md'));
   const prompt = buildPrompt(cfg, { issue: req.issue, id: req.id, sc: req.sc, workerId: req.workerId, target, attempt, reason: req.reason, handoffPresent, worktree: prep.worktree, standards: worktreeStandards });
-  const args = buildArgs(cfg, { prompt, tier: req.tier, sessionId, target });
+  const args = buildArgs(cfg, { prompt, tier: req.tier, sessionId });
 
   const record = {
     issue: req.issue.number, id: req.id, worker: req.workerId, mode, target: target.repo,

@@ -223,7 +223,7 @@ export default function App() {
         <SummaryTiles packages={{ packages: loaded.flatMap(e => e.data.packages) }} />
         {/* A view that shows every fleet itself takes them all; any other is shown once per fleet. */}
         {View.allFleets
-          ? <View key={`${ALL_FLEETS}/${view.id}/${reload}`} all={current.entries} onView={setViewId} />
+          ? <View key={`${ALL_FLEETS}/${view.id}/${reload}`} all={current.entries} />
           : current.entries.map(entry => (
             <FleetGroup key={`${entry.fleet.id}/${view.id}/${reload}`} entry={entry}>
               {data => <View fleet={entry.fleet} packages={data} />}
@@ -236,7 +236,7 @@ export default function App() {
       <>
         <SummaryTiles packages={current.data} />
         {/* A finished action remounts the view, so it reads its own data again. */}
-        <View key={`${fleet.id}/${view.id}/${reload}`} fleet={fleet} packages={current.data} onView={setViewId} />
+        <View key={`${fleet.id}/${view.id}/${reload}`} fleet={fleet} packages={current.data} />
       </>
     );
   } else body = <Loading label="loading" variant="board" />;

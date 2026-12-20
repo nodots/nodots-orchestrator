@@ -88,9 +88,7 @@ const calls = () => fetchMock.mock.calls.map(c => [c[0], (c[1] && c[1].method) |
 const posts = () => calls().filter(([, method]) => method !== 'GET');
 const workerDetails = () => calls().filter(([p]) => /\/workers\//.test(p));
 
-// Now is the default view; these tests start on the Board.
 async function open(view) {
-  window.history.replaceState(null, '', '#view=board');
   render(<App />);
   await screen.findByRole('heading', { name: 'Board', level: 2 });
   if (view !== 'Board') {
