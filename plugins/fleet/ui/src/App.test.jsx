@@ -25,6 +25,11 @@ function routes(path) {
   const m = /^\/api\/fleets\/([^/]+)\/(packages|sessions)$/.exec(path);
   if (m && m[2] === 'packages') return json(200, packagesOf[m[1]]);
   if (m) return json(200, { sessions: [], dispatches: {} });
+  // Now, the default view, reads these too.
+  if (/^\/api\/fleets\/[^/]+\/alarms$/.test(path)) return json(200, { open: [], resolved: [] });
+  if (/^\/api\/fleets\/[^/]+\/cycles$/.test(path)) return json(200, { cycles: [] });
+  if (/^\/api\/fleets\/[^/]+\/config$/.test(path)) return json(200, { loaded: { noMovementLimit: 3 } });
+  if (/^\/api\/fleets\/[^/]+\/packages\/\d+\/blocker$/.test(path)) return json(200, { exists: false, blocker: null });
   return json(404, { error: 'not found' });
 }
 beforeEach(() => {
@@ -101,7 +106,7 @@ test('switching fleets never shows the old fleet\'s packages under the new fleet
 
 // B0.8: the fleet and the view come from the URL fragment.
 test('a fleet parameter naming the second fleet opens it', async () => {
-  window.history.replaceState(null, '', '#fleet=two');
+  window.history.replaceState(null, '', '#fleet=two&view=board');
   render(<App />);
   await screen.findByRole('region', { name: 'Merged' });
   expect(screen.getByRole('combobox', { name: 'Fleet' }).value).toBe('two');
@@ -109,12 +114,12 @@ test('a fleet parameter naming the second fleet opens it', async () => {
   expect(fetchMock.mock.calls.map(([p]) => p)).not.toContain('/api/fleets/one/packages');
 });
 
-test('an unknown view and a fleet not in the list fall back to the Board of the first fleet, with no error shown', async () => {
+test('an unknown view and a fleet not in the list fall back to Now for the first fleet, with no error shown', async () => {
   window.history.replaceState(null, '', '#view=nope&fleet=gone');
   const errors = vi.spyOn(console, 'error');
   render(<App />);
-  await screen.findByRole('region', { name: 'Queued' });
-  expect(screen.getByRole('heading', { name: 'Board', level: 2 })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Now', level: 2 })).toBeTruthy();
+  await screen.findByRole('heading', { name: /^Needs attention/ });
   expect(screen.getByRole('combobox', { name: 'Fleet' }).value).toBe('one');
   expect(within(tile('Packages')).getByTestId('tile-value').textContent).toBe('6');
   expect(screen.queryByRole('alert')).toBeNull();

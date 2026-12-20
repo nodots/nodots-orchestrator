@@ -91,15 +91,15 @@ test('a view or fleet change is a history entry; a toggle replaces the entry', a
   expect(params().nav).toBeUndefined();
 });
 
-test('Back after Board to Cycles shows the Board; Forward shows Cycles', async () => {
+test('Back after Now to Cycles shows Now; Forward shows Cycles', async () => {
   render(<App />);
-  await screen.findByRole('region', { name: 'Queued' });
+  await screen.findByRole('heading', { name: 'Now', level: 2 });
   fireEvent.click(within(nav()).getByRole('button', { name: 'Cycles' }));
   expect(await screen.findByRole('heading', { name: 'Cycles', level: 2 })).toBeTruthy();
   const popped = () => new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }));
   let p = popped();
   await act(async () => { window.history.back(); await p; });
-  expect(await screen.findByRole('heading', { name: 'Board', level: 2 })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Now', level: 2 })).toBeTruthy();
   p = popped();
   await act(async () => { window.history.forward(); await p; });
   expect(await screen.findByRole('heading', { name: 'Cycles', level: 2 })).toBeTruthy();
@@ -107,7 +107,7 @@ test('Back after Board to Cycles shows the Board; Forward shows Cycles', async (
 
 test('Back and Forward keep the nav rail and Show closed fleets as they are', async () => {
   render(<App />);
-  await screen.findByRole('region', { name: 'Queued' });
+  await screen.findByRole('heading', { name: 'Now', level: 2 });
   fireEvent.click(within(nav()).getByRole('button', { name: 'Cycles' }));
   await screen.findByRole('heading', { name: 'Cycles', level: 2 });
   fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }));
@@ -115,7 +115,7 @@ test('Back and Forward keep the nav rail and Show closed fleets as they are', as
   const popped = () => new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }));
   let p = popped();
   await act(async () => { window.history.back(); await p; });
-  expect(await screen.findByRole('heading', { name: 'Board', level: 2 })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Now', level: 2 })).toBeTruthy();
   expect(nav().getAttribute('data-collapsed')).toBe('true');
   expect(screen.getByRole('checkbox', { name: 'Show closed fleets (1)' }).checked).toBe(true);
   expect(params()).toEqual({ nav: 'rail', closed: '1' });

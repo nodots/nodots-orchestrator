@@ -114,7 +114,7 @@ assert_eq "merge" "$(tail -n 1 "$LOG" | js 'b.action')" "the merge is logged"
 node -e "require('fs').writeFileSync('$WEB/runs.json', JSON.stringify({ ['$(node -e "console.log(require('$WEB/prs.json').find(p=>p.number===202).headRefOid)")']: [{ databaseId: 71, conclusion: 'failure', name: 'ci' }, { databaseId: 72, conclusion: 'success', name: 'lint' }, { databaseId: 73, conclusion: 'timed_out', name: 'e2e' }] }))"
 R=$(post /api/fleets/fleet/actions/rerun-checks '{"issue":18}')
 assert_eq "200 0" "$(status "$R") $(body "$R" | js 'b.exit')" "rerun-checks: 200, exit 0"
-assert_eq "rerun acme/web 71 --failed|rerun acme/web 73 --failed" "$(writes | grep '^rerun' | paste -sd '|')" "the failed and timed-out runs are rerun, the passed one is not"
+assert_eq "rerun acme/web 71 --failed|rerun acme/web 73 --failed" "$(writes | grep '^rerun' | paste -sd '|' -)" "the failed and timed-out runs are rerun, the passed one is not"
 assert_contains "$(body "$R" | js 'b.stdoutTail')" "e2e (run 73): rerun requested" "the result names each run"
 node -e "const f='$WEB/runs.json',fs=require('fs');const r=JSON.parse(fs.readFileSync(f,'utf8'));for(const k of Object.keys(r))r[k]=r[k].filter(x=>x.conclusion==='success');fs.writeFileSync(f,JSON.stringify(r))"
 R=$(post /api/fleets/fleet/actions/rerun-checks '{"issue":18}')

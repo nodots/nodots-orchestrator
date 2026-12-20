@@ -121,11 +121,16 @@ function PullRequest({ pr }) {
   return <Typography variant="body2" component="span">{prText(pr)}</Typography>;
 }
 
-// The CI chip of an open PR; its title and label carry the check counts.
+// The CI line of an open PR: a chip, its title and label carrying the check
+// counts. Its own line, so the PR · stamp line keeps its width.
 function CiChip({ pr }) {
   const ci = pr && pr.state === 'OPEN' ? ciSummary(pr.ci) : null;
   if (!ci) return null;
-  return <Chip size="small" variant="outlined" color={ci.color} label={ci.label} title={ci.detail} aria-label={`${ci.label}: ${ci.detail}`} sx={{ ml: 0.5, flexShrink: 0 }} />;
+  return (
+    <Box data-line="ci" sx={{ mt: 0.25 }}>
+      <Chip size="small" variant="outlined" color={ci.color} label={ci.label} title={ci.detail} aria-label={`${ci.label}: ${ci.detail}`} />
+    </Box>
+  );
 }
 
 function Stamp({ stamp }) {
@@ -196,10 +201,10 @@ function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet 
         <Typography data-line="run" variant="body2" noWrap title={run}>{run}</Typography>
         <Typography data-line="pr" variant="body2" component="div" title={prLine} sx={{ display: 'flex', whiteSpace: 'pre' }}>
           <Box component="span" sx={{ ...ELLIPSIS, flexShrink: 1000 }}><PullRequest pr={p.pr} /></Box>
-          <CiChip pr={p.pr} />
           <Box component="span" sx={{ flexShrink: 0 }}>{' · '}</Box>
           <Box component="span" sx={ELLIPSIS}><Stamp stamp={p.stamp} /></Box>
         </Typography>
+        <CiChip pr={p.pr} />
         {waits.length > 0 && <WaitsOn waits={waits} />}
         <DispatchButton fleet={fleet} p={p} />
       </CardContent>

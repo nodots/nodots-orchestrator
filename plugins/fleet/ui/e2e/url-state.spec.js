@@ -80,7 +80,7 @@ test('on Cycles, the nav collapsed and closed fleets shown, a reload shows the s
     for (const id of Object.keys(body.fleets)) body.fleets[id] = { ...body.fleets[id], closed: true };
     await route.fulfill({ response, json: body });
   });
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   const toggle = page.getByRole('checkbox', { name: /^Show closed fleets/ });
   await expect(page.getByText(/^Every fleet here is closed/)).toBeVisible();
   await toggle.check();
@@ -102,7 +102,7 @@ test('on Cycles, the nav collapsed and closed fleets shown, a reload shows the s
 
 test('Back after Board to Cycles returns to the Board; Forward returns to Cycles', async ({ page }) => {
   const { errors } = watch(page);
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   await expect(page.getByRole('region', { name: 'Queued' })).toBeVisible();
   await nav(page).getByRole('button', { name: 'Cycles' }).click();
   await expect(page.getByRole('heading', { name: 'Cycles', level: 2 })).toBeVisible();
