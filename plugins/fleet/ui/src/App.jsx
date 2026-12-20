@@ -285,6 +285,7 @@ export default function App() {
               key={fleet.id}
               fleet={fleet}
               reload={reload}
+              lock={current.status === 'ok' && current.data ? current.data.lock : undefined}
               onClosed={() => setReload(n => n + 1)}
               buttonProps={HEADER_BUTTON}
             />

@@ -13,8 +13,11 @@
  *      (src/blocker-parse.js), read from the worktree at the paths reap.js reads
  *      (the root, or .agentic/cells/<branch>/). An ask whose options cannot be
  *      parsed offers a free-text decision only, never an invented option. A
- *      parked session with no BLOCKER.md left is not an item: the next cycle's
- *      reap unparks it.
+ *      parsed option whose text says to hold the package (HOLD_OPTION: it starts
+ *      with hold, wait or defer, or with keep or leave and names it parked,
+ *      blocked or held) is a hold: it records the decision and unparks nothing.
+ *      A parked session with no BLOCKER.md left is not an item: the next
+ *      cycle's reap unparks it.
  *   2. a decision alarm in the newest cycle record: escalation-cap, no-progress,
  *      label-foreign-actor and blocker-overdue, each with fixed options.
  *   0. the latch: while state.json is latched (what `fleet cycle` refuses on),
@@ -22,8 +25,9 @@
  *   3. a held package: an open package of the epic without agent-ready, not
  *      merged, and not already an item of another source.
  * An item is decided, and left out, when the epic carries a record of it (the
- * record step's comment) with an option other than a hold, posted after the
- * item arose. Gates (execution.pattern gate-verify) come first, then the
+ * record step's comment) with an option other than a hold (Keep parked, Stay
+ * latched, Keep held, an alarm's Hold, or an ask's own hold option), posted
+ * after the item arose. Gates (execution.pattern gate-verify) come first, then the
  * oldest; an item with no known start comes last, by issue number.
  *
  * A plan is a list of steps, run in order by apply; the first that fails stops
@@ -126,16 +130,24 @@ function latchItem(latched) {
 }
 
 // An option whose text asks for a lane change: its plan carries a manual step.
+// A hold changes nothing now, so it carries none.
 const LANE_CHANGE = /allowedPaths|SCOPE\.json|\bre-?cut\b|\bwiden/i;
 function withManualSteps(item) {
   if (!item.issue) return item;
   for (const o of item.options) {
-    if (!LANE_CHANGE.test(o.label) || o.steps.some(st => st.kind === 'manual')) continue;
+    if (o.hold || !LANE_CHANGE.test(o.label) || o.steps.some(st => st.kind === 'manual')) continue;
     const at = o.steps.findIndex(st => st.kind === 'record') + 1;
     o.steps = [...o.steps.slice(0, at), { kind: 'manual' }, ...o.steps.slice(at)];
   }
   return item;
 }
+
+// A parsed ask option that holds the package parked: its text starts with
+// hold, wait or defer ("hold VN3 until the five merges land", "wait for #878
+// and #871 to merge, then ..."), or with keep or leave and names the package
+// parked, blocked or held ("keep N3.4 parked"). Only the start of the text
+// counts: an option that acts now and waits later is not a hold.
+const HOLD_OPTION = /^(?:(?:hold|wait|defer)\b|(?:keep|leave)\b.*\b(?:parked|blocked|held|on hold)\b)/i;
 
 // The decision alarms among the open alarms ({ code, issue, detail, firstSeen, at }),
 // as items. Pure, so a peer's alarms (a drop snapshot's) use it too.
@@ -216,9 +228,10 @@ function decisions(comments) {
 }
 
 // Decided: a record of the item, with an option other than one of its holds,
-// posted after since.
+// posted after since. A hold's label is compared as the record step writes it
+// (plan(): trailing periods and spaces dropped).
 function decidedAfter(byId, item) {
-  const holds = item.options.filter(o => o.hold).map(o => o.label);
+  const holds = item.options.filter(o => o.hold).map(o => o.label.replace(/[.\s]+$/, ''));
   return (byId.get(item.decisionId) || []).some(d => !holds.some(h => d.option === `${h}.` || d.option.startsWith(`${h}. `))
     && (!item.since || !d.at || Date.parse(d.at) >= Date.parse(item.since)));
 }
@@ -281,8 +294,10 @@ function list(cfg, { store, tracker }) {
     const b = parseBlocker(file.text);
     const blocker = { path: file.path, package: b.package, headline: b.headline, fields: b.fields, notes: b.notes };
     const asks = b.asks.map((a, n) => ({ a, decisionId: a.id || `${base.package} ask ${n + 1}` }));
-    const askHolds = [option('keep', 'Keep parked', [record()], { hold: true })];
-    const open = asks.filter(x => !decidedAfter(decided, { decisionId: x.decisionId, since: base.since, options: askHolds }));
+    const keep = option('keep', 'Keep parked', [record()], { hold: true });
+    // An ask's holds: Keep parked, and each parsed option that holds it.
+    const askHolds = a => [keep, ...(a.parsed && a.options ? a.options.filter(o => HOLD_OPTION.test(o.text)).map(o => option(o.key, o.text, [record()], { hold: true })) : [])];
+    const open = asks.filter(x => !decidedAfter(decided, { decisionId: x.decisionId, since: base.since, options: askHolds(x.a) }));
     if (!open.length) {
       items.push({
         ...base, id: `unpark:${s.issue}`, decisionId: `${base.package} unpark`, blocker,
@@ -314,7 +329,7 @@ function list(cfg, { store, tracker }) {
         otherAsks: open.filter(x => x.decisionId !== decisionId).map(x => x.decisionId),
         options: [
           ...(listed
-            ? a.options.map(o => option(o.key, o.text, steps))
+            ? a.options.map(o => (HOLD_OPTION.test(o.text) ? option(o.key, o.text, [record()], { hold: true }) : option(o.key, o.text, steps)))
             : [option('decide', 'Free-text decision (options not parsed)', steps, { freeText: true, noteRequired: true })]),
           option('keep', 'Keep parked', [record()], { hold: true }),
         ],
@@ -487,4 +502,4 @@ function apply(cfg, { item: id, option: key, note, apply: doApply = false, confi
   }
 }
 
-module.exports = { list, plan, apply, alarmItems, latchItem, withManualSteps, LANE_CHANGE, alarmOptions, openAlarms, decisions, dependencyLine, EXIT, DECISION_CODES };
+module.exports = { list, plan, apply, alarmItems, latchItem, withManualSteps, LANE_CHANGE, HOLD_OPTION, alarmOptions, openAlarms, decisions, dependencyLine, EXIT, DECISION_CODES };

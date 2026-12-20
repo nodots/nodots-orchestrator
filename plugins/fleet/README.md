@@ -245,12 +245,12 @@ node "$PLUGIN/bin/fleet.js" unblock apply --item ask:N3.4-a --option b --note "w
 | Source | Item id | Options |
 | --- | --- | --- |
 | The fleet's state is latched (`state.json` `latched`, what `fleet cycle` refuses on), whether or not the newest cycle record holds a `latched` alarm | `latched` | **Resume** (`fleet resume`, the note its reason, required; recommended), **Stay latched**. |
-| A parked session's `BLOCKER.md` (the worktree root, or `.agentic/cells/<branch>/`), one item per ask under `## The ask` | `ask:<ask id>` | the ask's own `(a) … (b) …` or `(options: x \| y)`, then **Keep parked**. The recommendation names its option (`(b)`, or the option it starts with); it is preselected. An ask whose options cannot be parsed shows its raw text, says "options not parsed", and takes a free-text decision in the note; no option is invented. |
+| A parked session's `BLOCKER.md` (the worktree root, or `.agentic/cells/<branch>/`), one item per ask under `## The ask` | `ask:<ask id>` | the ask's own `(a) … (b) …` or `(options: x \| y)`, then **Keep parked**. An option whose text starts with hold, wait or defer, or with keep or leave and names the package parked, blocked or held ("hold VN3 until the five merges land", "wait for #878 and #871 to merge, then …"), is a hold. The recommendation names its option (`(b)`, or the option it starts with); it is preselected. An ask whose options cannot be parsed shows its raw text, says "options not parsed", and takes a free-text decision in the note; no option is invented. |
 | A decision alarm in the newest cycle record | `alarm:<code>#<issue>` | `escalation-cap`: raise `maxEscalations` by one, re-cut as a new package (by hand; the issue is linked), hold; re-cut recommended. `no-progress`: re-add `agent-ready` (the cause in the note), hold. `label-foreign-actor`: re-apply the label from this account, or remove it; remove recommended. `blocker-overdue`: go to the package's ask. A `latched` alarm is the `latched` item's. |
 | A held package: open, in the epic, without `agent-ready`, not merged, and no other item's | `held:<issue>` | add `agent-ready` now, keep held. Its dependency line and `dependsOn` branches are shown; add is recommended once every dependency has merged. |
 
 An item is left out once the epic carries its record with an option that is
-not a hold. A parked session whose `BLOCKER.md` is gone is not an item: the
+not a hold; a recorded hold leaves it listed. A parked session whose `BLOCKER.md` is gone is not an item: the
 next cycle unparks it.
 
 **Steps.** `apply` prints the plan as JSON and writes nothing; `--apply` takes
@@ -261,7 +261,8 @@ by another method.
 
 - **record**, always: one comment on the epic,
   `<id> decided (coordinator <login>, <date>): <option>. <note>`.
-- **unpark**, on deciding a blocker's last open ask: `git rm` the `BLOCKER.md`
+- **unpark**, on deciding a blocker's last open ask with an option that is not
+  a hold: `git rm` the `BLOCKER.md`
   in the package worktree, a commit of that path alone, and a plain push of the
   branch (no `--force`, no `--no-verify`).
 - **rework**, after the push, when the package has an open PR:
@@ -276,9 +277,13 @@ by another method.
   #<issue>'s `### SCOPE.json` before the next cycle; this wizard does not edit
   issue bodies", with the issue's URL. Nothing is run for it.
 
-A hold (**Keep parked**, **Hold**, **Keep held**, **Stay latched**) records the decision and
-changes nothing else. Exit: 0, 1 a step failed or no such item, 64 usage
-(an unknown option, a note missing where one is required), 70 a read failed.
+A hold (**Keep parked**, **Hold**, **Keep held**, **Stay latched**, or an ask's
+own hold option) records the decision and changes nothing else: no unpark, no
+manual step. Exit: 0, 1 a step failed or no such item, 64 usage
+(an unknown option, a note missing where one is required), 70 a read failed,
+79 a cycle holds the lock: the report's `locked` names the holder
+(`cycle <pid>@<host> started <time> still holds the lock`), and nothing is
+written.
 
 **The wizard.** The fleet UI's app bar shows **Unblock**, with the count, on a
 fleet with blocked items. It opens a stepper with one step per item, then
@@ -291,7 +296,14 @@ URL, the commit and the REWORK URL. **Next** on a step not applied asks
 "<id> is not applied; continue without applying?"; continuing labels the step
 *skipped*. **Run cycle** is disabled while no item is applied, and while the
 fleet is latched and the latch has not been resumed ("the fleet is latched;
-resume it first"). The list is read in the
+resume it first"). While a cycle holds the lock, **Apply** is disabled and the
+step says "Apply waits: <holder>. It is enabled again when the lock is free."
+An apply refused with exit 79 shows "Not applied: <holder>; nothing written."
+with **Retry**, which is enabled with Apply once the lock reads free. The lock
+is read, without taking it, by `GET /api/fleets/:id/unblock` and by
+`GET /api/fleets/:id/packages`, which the UI polls every 30 s: `lock` is
+`{ held: false }` or `{ held: true, holder, reason }` (`null` for a peer's
+unblock list). The list is read in the
 server (`GET /api/fleets/:id/unblock`); preview and apply are
 `fleet unblock apply` run by the action runner (`POST .../unblock/preview`,
 `.../unblock/apply`), logged in `ui-actions.jsonl`. For a peer the wizard is a

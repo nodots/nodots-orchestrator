@@ -43,8 +43,16 @@ import Loading from '../Loading.jsx';
 // the fleet is latched and the latch has not been resumed.
 // For a peer (data.readOnly) the wizard is a guide: Preview and Apply are
 // disabled with the reason, and there is no Run cycle.
+// The cycle lock (UW.2): an apply runs under it. lock is the newest one read,
+// the packages poll's (the lock prop, from App) or else the list's (data.lock):
+// { held: false } or { held: true, holder, reason }. While it is held, Apply
+// is disabled with the holder named. An apply refused with exit 79 (another
+// cycle held the lock) writes nothing: the step shows the holder, "nothing
+// written" and Retry, and counts the lock held until the next lock read.
 
 export const NOTE_MAX = 2000;
+// `fleet unblock apply` exits 79 when another cycle holds the lock (src/unblock.js EXIT.locked).
+export const EXIT_LOCKED = 79;
 
 const FIELDS = [['bucket', 'Bucket'], ['kind', 'Kind'], ['reference', 'Reference'], ['owner', 'Owner'], ['unblocksWhen', 'Un-blocks when']];
 
@@ -116,6 +124,13 @@ function Result({ result }) {
 
 // What a step's state means: the choice, its request body, and whether it can
 // be previewed, applied, or has been.
+// The report of an apply refused by the cycle lock, or null.
+function lockRefusal(apply) {
+  if (!apply || apply.status !== 'done' || apply.result.exit !== EXIT_LOCKED) return null;
+  const report = apply.result.report;
+  return report && typeof report === 'object' && typeof report.locked === 'string' ? report : null;
+}
+
 function derive(item, state) {
   const choice = state.choice === undefined ? item.recommended : state.choice;
   const note = state.note || '';
@@ -127,15 +142,17 @@ function derive(item, state) {
   return {
     choice, note, needsNote, ready, body, key,
     previewed: Boolean(state.preview && state.preview.status === 'done' && state.preview.key === key && state.preview.result.exit === 0),
-    applied: Boolean(state.apply && state.apply.status === 'done'),
+    // A refusal by the lock wrote nothing: the step is not applied, and can be retried.
+    refused: lockRefusal(state.apply),
+    applied: Boolean(state.apply && state.apply.status === 'done' && !lockRefusal(state.apply)),
     succeeded: Boolean(state.apply && state.apply.status === 'done' && state.apply.result.exit === 0),
     busy: Boolean((state.preview && state.preview.status === 'running') || (state.apply && state.apply.status === 'running')),
   };
 }
 
-function ItemStep({ item, items, readOnly, reason, state, setState, goTo }) {
+function ItemStep({ item, items, readOnly, reason, state, setState, goTo, lock, retry }) {
   const noteId = useId();
-  const { choice, note, needsNote, applied } = derive(item, state);
+  const { choice, note, needsNote, applied, refused, previewed, busy } = derive(item, state);
   const change = patch => setState(s => ({ ...s, ...patch }));
   const target = item.goto ? items.findIndex(i => i.id === item.goto) : -1;
   const plan = state.preview && state.preview.status === 'done' && state.preview.result.report && Array.isArray(state.preview.result.report.plan)
@@ -234,6 +251,15 @@ function ItemStep({ item, items, readOnly, reason, state, setState, goTo }) {
           </List>
         </Box>
       )}
+      {!readOnly && !applied && lock.held && <Alert severity="warning">{`Apply waits: ${lock.reason}. It is enabled again when the lock is free.`}</Alert>}
+      {refused && (
+        <Alert
+          severity="warning"
+          action={<Button color="inherit" size="small" disabled={lock.held || busy || !previewed} onClick={retry}>Retry</Button>}
+        >
+          {`Not applied: ${refused.locked}; nothing written.`}
+        </Alert>
+      )}
       {state.apply && state.apply.status === 'running' && <Loading label="applying" rows={2} />}
       {state.apply && state.apply.status === 'error' && <Alert severity="error">{state.apply.error.message}</Alert>}
       {applied && <Result result={state.apply.result} />}
@@ -241,10 +267,17 @@ function ItemStep({ item, items, readOnly, reason, state, setState, goTo }) {
   );
 }
 
-export default function UnblockWizard({ open, fleetId, data, onClose }) {
+const FREE = { held: false };
+
+export default function UnblockWizard({ open, fleetId, data, lock: polled, onClose }) {
   const titleId = useId();
   const confirmId = useId();
   const items = data.items;
+  // The newest lock read: the poll's, else the list's; a peer's is null (free here).
+  const read = polled || data.lock || FREE;
+  // A refusal (exit 79) counts the lock held until the next read replaces this one.
+  const [refusal, setRefusal] = useState(null);
+  const lock = refusal && refusal.against === read ? refusal.lock : read;
   const [active, setActive] = useState(0);
   const [states, setStates] = useState({});
   const [confirming, setConfirming] = useState(false);
@@ -278,7 +311,11 @@ export default function UnblockWizard({ open, fleetId, data, onClose }) {
     const { body } = current;
     setCurrent(s => ({ ...s, apply: { status: 'running' } }));
     runUnblock(fleetId, 'apply', body).then(
-      result => setCurrent(s => ({ ...s, apply: { status: 'done', result } })),
+      result => {
+        const refused = lockRefusal({ status: 'done', result });
+        if (refused) setRefusal({ against: read, lock: { held: true, reason: refused.locked } });
+        setCurrent(s => ({ ...s, apply: { status: 'done', result } }));
+      },
       error => setCurrent(s => ({ ...s, apply: { status: 'error', error } })),
     );
   };
@@ -328,6 +365,8 @@ export default function UnblockWizard({ open, fleetId, data, onClose }) {
                 state={stateOf(active)}
                 setState={setCurrent}
                 goTo={setActive}
+                lock={lock}
+                retry={apply}
               />
             )
             : (
@@ -351,7 +390,7 @@ export default function UnblockWizard({ open, fleetId, data, onClose }) {
         {onItem && item.options.length > 0 && (
           <>
             <Button variant="outlined" disabled={data.readOnly || !current.ready || current.busy || current.applied} onClick={preview}>Preview</Button>
-            <Button variant="contained" disabled={data.readOnly || !current.previewed || current.busy || current.applied} onClick={apply}>Apply</Button>
+            <Button variant="contained" disabled={data.readOnly || !current.previewed || current.busy || current.applied || lock.held} onClick={apply}>Apply</Button>
           </>
         )}
         <Button disabled={active === last} onClick={next}>Next</Button>

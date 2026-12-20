@@ -44,6 +44,19 @@ function atomicWrite(file, text, mode = 0o600) {
   fs.renameSync(tmp, file);
 }
 
+// A lock file's holder is stale (lock() takes it over) when unreadable, from
+// another boot of this host, a dead pid on this host, or older than maxAgeMs.
+function isStale(holder, mine, maxAgeMs) {
+  const age = holder.startedAt ? Date.now() - Date.parse(holder.startedAt) : Infinity;
+  const sameHost = holder.host === mine.host;
+  return Boolean(holder.unreadable
+    || (sameHost && holder.bootId !== mine.bootId)
+    || (sameHost && !isAlive(holder.pid))
+    || age > maxAgeMs);
+}
+
+const lockReason = holder => `cycle ${holder.pid}@${holder.host} started ${holder.startedAt} still holds the lock`;
+
 class Store {
   constructor(stateDir) {
     this.dir = stateDir;
@@ -80,18 +93,28 @@ class Store {
       }
       let holder = null;
       try { holder = JSON.parse(fs.readFileSync(this.lockFile, 'utf8')); } catch { holder = { unreadable: true }; }
-      const age = holder.startedAt ? Date.now() - Date.parse(holder.startedAt) : Infinity;
-      const sameHost = holder.host === mine.host;
-      const stale = holder.unreadable
-        || (sameHost && holder.bootId !== mine.bootId)
-        || (sameHost && !isAlive(holder.pid))
-        || age > maxAgeMs;
-      if (!stale) return { ok: false, holder, reason: `cycle ${holder.pid}@${holder.host} started ${holder.startedAt} still holds the lock` };
+      const stale = isStale(holder, mine, maxAgeMs);
+      if (!stale) return { ok: false, holder, reason: lockReason(holder) };
       const stamp = new Date().toISOString().replace(/[:.]/g, '-');
       try { fs.renameSync(this.lockFile, `${this.lockFile}.stale-${stamp}`); } catch { /* raced; loop once more */ }
+      const sameHost = holder.host === mine.host;
       this.staleTakeover = { holder, reason: holder.unreadable ? 'unreadable' : (sameHost && holder.bootId !== mine.bootId) ? 'different boot' : (sameHost && !isAlive(holder.pid)) ? 'pid dead' : 'too old' };
     }
     return { ok: false, holder: null, reason: 'could not acquire the lock after a stale takeover' };
+  }
+
+  // peekLock(maxAgeMs) -> { held: false } | { held: true, holder: { pid, host, startedAt }, reason }
+  // What lock() would meet now, read only: the file is neither taken nor
+  // moved. A lock lock() would take over as stale is free here.
+  peekLock(maxAgeMs) {
+    let holder;
+    try { holder = JSON.parse(fs.readFileSync(this.lockFile, 'utf8')); }
+    catch (e) {
+      if (e.code === 'ENOENT') return { held: false };
+      holder = { unreadable: true };
+    }
+    if (isStale(holder, { host: os.hostname(), bootId: bootId() }, maxAgeMs)) return { held: false };
+    return { held: true, holder: { pid: holder.pid, host: holder.host, startedAt: holder.startedAt }, reason: lockReason(holder) };
   }
 
   unlock() {
