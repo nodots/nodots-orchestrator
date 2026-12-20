@@ -4,7 +4,6 @@
 // icon names the view's glyph in components/ViewIcon.jsx, shown in the
 // collapsed nav rail.
 // Each view has its own file. A view package replaces that file, not this one.
-import Now from './Now.jsx';
 import Board from './Board.jsx';
 import Dependencies from './Dependencies.jsx';
 import Workers from './Workers.jsx';
@@ -13,7 +12,6 @@ import Cycles from './Cycles.jsx';
 import Config from './Config.jsx';
 
 export const views = [
-  { id: 'now', label: 'Now', icon: 'now', Component: Now },
   { id: 'board', label: 'Board', icon: 'board', Component: Board },
   { id: 'dependencies', label: 'Dependencies', icon: 'dependencies', Component: Dependencies },
   { id: 'workers', label: 'Workers', icon: 'workers', Component: Workers },

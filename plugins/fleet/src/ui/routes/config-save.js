@@ -18,7 +18,6 @@
 //      model's tracker cache is dropped,
 //   7. doctor runs on the saved file; doctor is its result, as GET
 //      /api/fleets/:id/doctor answers it, or doctorError when it could not start.
-const fs = require('fs');
 const { checkConfigChange, writeConfigFile, loadConfig } = require('../../config');
 const { model, httpError } = require('../model');
 const { runExclusive } = require('../actions');
@@ -30,12 +29,6 @@ const TAIL = 4096;
 const doctor = createDoctorRunner({ windowMs: 0 });
 
 const isMap = v => v !== null && typeof v === 'object' && !Array.isArray(v);
-
-// The config file's own JSON, for a route that edits one field and saves it.
-function readRaw(file) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
-  catch (e) { throw httpError(422, `config ${file} cannot be read: ${e.message}`); }
-}
 
 function check(file, body) {
   if (!isMap(body)) throw httpError(400, 'the body must be the config as a JSON object, as GET /config returns it in raw');
@@ -74,7 +67,3 @@ module.exports = [
     },
   },
 ];
-// For another route that changes the config: the same checks and the same save.
-module.exports.check = check;
-module.exports.save = save;
-module.exports.readRaw = readRaw;

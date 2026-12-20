@@ -31,8 +31,6 @@ let fetchMock;
 const calls = path => fetchMock.mock.calls.filter(c => c[0] === path).length;
 
 beforeEach(() => {
-  // Now is the default view; these tests read the Board.
-  window.history.replaceState(null, '', '#view=board');
   vi.useFakeTimers({ shouldAdvanceTime: true });
   rows = [row('P1'), row('N1', { status: null, package: false })];
   packagesStatus = 200;
