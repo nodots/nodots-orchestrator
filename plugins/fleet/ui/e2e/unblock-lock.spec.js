@@ -15,8 +15,9 @@
 // The page's clock is Playwright's, so the 30 s packages poll is fast-forwarded,
 // not waited for. The lock file names this test process (alive, this host and
 // boot), as a running cycle's does.
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { test, expect } from '@playwright/test';
@@ -37,7 +38,8 @@ test.afterAll(async () => {
 });
 
 const lockFile = () => join(fleet.fx, 'state', 'cycle.lock');
-const bootId = () => { try { return readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(); } catch { return 'x'; } };
+// The boot id as the lock's reader computes it: Linux boot_id, macOS kern.boottime.
+const { bootId } = createRequire(import.meta.url)('../../src/store.js');
 const remoteHead = () => execFileSync('git', ['--git-dir', join(fleet.fx, 'remote.git'), 'rev-parse', BRANCH], { encoding: 'utf8' }).trim();
 
 test('VN3-1: the hold previews the record alone; a 79 refusal names the holder and offers Retry; Apply waits for the lock', async ({ page }) => {

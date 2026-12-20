@@ -30,6 +30,14 @@ PLUGIN="$(cd ../../agentic-work-packages && pwd -P)"
 
 TMP=$(mktemp -d)
 TMP=$(cd "$TMP" && pwd -P)
+# setsid(1) is util-linux; macOS has none. This one calls POSIX setsid and
+# execs the command, so the command keeps the pid and leads its own group.
+if ! command -v setsid > /dev/null 2>&1; then
+  mkdir -p "$TMP/bin"
+  printf '%s\n' '#!/usr/bin/perl' 'use POSIX (); POSIX::setsid() or die "setsid: $!\n"; exec { $ARGV[0] } @ARGV or die "exec $ARGV[0]: $!\n";' > "$TMP/bin/setsid"
+  chmod +x "$TMP/bin/setsid"
+  PATH="$TMP/bin:$PATH"
+fi
 PIDS=()
 GROUPS_TO_KILL=()
 cleanup() {

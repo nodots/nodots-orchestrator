@@ -185,7 +185,7 @@ assert_empty "$(doctor_lines | grep '^FAIL')" "G: after the install lands, docto
 for h in require-handoff enforce-scope; do
   git -C "$TMP/clone" mv ".claude/hooks/$h.cjs" ".claude/hooks/$h.js"
 done
-sed -i 's#require-handoff\.cjs#require-handoff.js#; s#enforce-scope\.cjs#enforce-scope.js#g' "$TMP/clone/.claude/settings.json"
+sed -i.bak 's#require-handoff\.cjs#require-handoff.js#; s#enforce-scope\.cjs#enforce-scope.js#g' "$TMP/clone/.claude/settings.json" && rm "$TMP/clone/.claude/settings.json.bak"
 git -C "$TMP/clone" commit -qam "earlier release" && git -C "$TMP/clone" push -q origin main
 L=$(doctor_lines)
 assert_contains "$(printf '%s\n' "$L" | grep 'legacy worker file .claude/hooks/require-handoff.js ')" "FAIL" "J: doctor fails the legacy .js copy"

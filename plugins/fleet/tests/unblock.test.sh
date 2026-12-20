@@ -37,6 +37,8 @@ cd "$(dirname "$0")"
 
 FLEET_DIR="$(cd .. && pwd -P)"
 FLEET="$FLEET_DIR/bin/fleet.js"
+# This machine's boot id as store.js reads it (Linux boot_id, macOS kern.boottime).
+BOOT_ID=$(node -e "console.log(require('$FLEET_DIR/src/store.js').bootId())")
 SETUP="$FLEET_DIR/tests/fixtures/ui-unblock/setup.sh"
 
 TMP=$(mktemp -d)
@@ -189,7 +191,7 @@ fleet unblock apply --item ask:N3.4-a --option z --apply > /dev/null 2>&1; asser
 fleet unblock apply --item ask:N3.4-a --option a --bogus > /dev/null 2>&1; assert_eq 64 "$?" "an unknown flag: 64"
 fleet unblock frob > /dev/null 2>&1; assert_eq 64 "$?" "an unknown subcommand: 64"
 fleet unblock apply --item held:99 --option ready --apply > /dev/null 2>&1; assert_eq 1 "$?" "an unknown item: 1"
-printf '{"pid":%s,"host":"%s","bootId":"%s","startedAt":"%s"}' "$$" "$(hostname)" "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo x)" "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" > "$FX/state/cycle.lock"
+printf '{"pid":%s,"host":"%s","bootId":"%s","startedAt":"%s"}' "$$" "$(hostname)" "$BOOT_ID" "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" > "$FX/state/cycle.lock"
 OUT=$(fleet unblock apply --item held:6 --option ready --apply 2>"$TMP/h.err"); RC=$?
 assert_eq 79 "$RC" "another cycle holds the lock: 79"
 assert_eq "cycle $$@$(hostname) started" "$(printf '%s' "$OUT" | js 'b.locked.replace(/ started .*/, " started")')" "the lock: the report names the holder"
@@ -291,24 +293,24 @@ get() { curl -s -w '\n%{http_code}' -H "Authorization: Bearer $TOKEN" "$BASE$1";
 post() { curl -s -w '\n%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -H "Origin: $BASE" --data "$2" "$BASE$1"; }
 R=$(get /api/fleets/fleet/unblock)
 assert_eq 200 "$(printf '%s' "$R" | tail -n 1)" "GET unblock: 200"
-assert_eq '["ask:N3.4-a","alarm:escalation-cap#5","held:6"]|false' "$(printf '%s' "$R" | head -n -1 | js 'JSON.stringify(b.items.map(i => i.id)) + "|" + b.readOnly')" "GET unblock: the items, writable"
-assert_eq '{"held":false}' "$(printf '%s' "$R" | head -n -1 | js 'b.lock')" "GET unblock: the cycle lock is free"
-assert_eq '{"held":false}' "$(get /api/fleets/fleet/packages | head -n -1 | js 'b.lock')" "GET packages: the cycle lock is free"
+assert_eq '["ask:N3.4-a","alarm:escalation-cap#5","held:6"]|false' "$(printf '%s' "$R" | sed '$d' | js 'JSON.stringify(b.items.map(i => i.id)) + "|" + b.readOnly')" "GET unblock: the items, writable"
+assert_eq '{"held":false}' "$(printf '%s' "$R" | sed '$d' | js 'b.lock')" "GET unblock: the cycle lock is free"
+assert_eq '{"held":false}' "$(get /api/fleets/fleet/packages | sed '$d' | js 'b.lock')" "GET packages: the cycle lock is free"
 LOCKED_AT=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
-printf '{"pid":%s,"host":"%s","bootId":"%s","startedAt":"%s"}' "$$" "$(hostname)" "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo x)" "$LOCKED_AT" > "$FX/state/cycle.lock"
+printf '{"pid":%s,"host":"%s","bootId":"%s","startedAt":"%s"}' "$$" "$(hostname)" "$BOOT_ID" "$LOCKED_AT" > "$FX/state/cycle.lock"
 HOLDER="{\"held\":true,\"holder\":{\"pid\":$$,\"host\":\"$(hostname)\",\"startedAt\":\"$LOCKED_AT\"},\"reason\":\"cycle $$@$(hostname) started $LOCKED_AT still holds the lock\"}"
-assert_eq "$HOLDER" "$(get /api/fleets/fleet/unblock | head -n -1 | js 'b.lock')" "GET unblock: a live cycle holds the lock, named"
-assert_eq "$HOLDER" "$(get /api/fleets/fleet/packages | head -n -1 | js 'b.lock')" "GET packages: a live cycle holds the lock, named (read on every poll, not cached)"
+assert_eq "$HOLDER" "$(get /api/fleets/fleet/unblock | sed '$d' | js 'b.lock')" "GET unblock: a live cycle holds the lock, named"
+assert_eq "$HOLDER" "$(get /api/fleets/fleet/packages | sed '$d' | js 'b.lock')" "GET packages: a live cycle holds the lock, named (read on every poll, not cached)"
 assert_file "$FX/state/cycle.lock" "reading the lock does not take it or move it"
 rm -f "$FX/state/cycle.lock"
-assert_eq '{"held":false}' "$(get /api/fleets/fleet/packages | head -n -1 | js 'b.lock')" "GET packages: free again once the lock is gone"
+assert_eq '{"held":false}' "$(get /api/fleets/fleet/packages | sed '$d' | js 'b.lock')" "GET packages: free again once the lock is gone"
 R=$(post /api/fleets/fleet/unblock/preview '{"item":"held:6","option":"ready","note":"go"}')
 assert_eq 200 "$(printf '%s' "$R" | tail -n 1)" "POST preview: 200"
-assert_eq '["record","label"]|0' "$(printf '%s' "$R" | head -n -1 | js 'JSON.stringify(b.report.plan.map(s => s.step)) + "|" + b.exit')" "POST preview: the dry-run plan"
+assert_eq '["record","label"]|0' "$(printf '%s' "$R" | sed '$d' | js 'JSON.stringify(b.report.plan.map(s => s.step)) + "|" + b.exit')" "POST preview: the dry-run plan"
 assert_empty "$(writes)" "POST preview: nothing written"
 R=$(post /api/fleets/fleet/unblock/apply '{"item":"held:6","option":"ready","note":"go"}')
 assert_eq 200 "$(printf '%s' "$R" | tail -n 1)" "POST apply: 200"
-assert_eq '["record","label"]|0' "$(printf '%s' "$R" | head -n -1 | js 'JSON.stringify(b.report.ran.map(s => s.step)) + "|" + b.exit')" "POST apply: the steps ran"
+assert_eq '["record","label"]|0' "$(printf '%s' "$R" | sed '$d' | js 'JSON.stringify(b.report.ran.map(s => s.step)) + "|" + b.exit')" "POST apply: the steps ran"
 assert_contains "$(writes)" "edit 6 +agent-ready" "POST apply: agent-ready added"
 assert_eq '["unblock-preview","unblock-apply"]' "$(node -e "console.log(JSON.stringify(require('fs').readFileSync('$FX/state/ui-actions.jsonl', 'utf8').trim().split('\n').map(l => JSON.parse(l).action)))")" "preview and apply are logged by the action runner"
 assert_contains "$(node -e "console.log(JSON.stringify(require('fs').readFileSync('$FX/state/ui-actions.jsonl', 'utf8').trim().split('\n').map(l => JSON.parse(l).args)[1]))")" '"--apply"' "the apply's argv carries --apply"
@@ -317,9 +319,9 @@ assert_eq 400 "$(printf '%s' "$R" | tail -n 1)" "POST apply without an option: 4
 : > "$FX/gh/writes.log"
 R=$(get /api/fleets/drop-lab/unblock)
 assert_eq 200 "$(printf '%s' "$R" | tail -n 1)" "GET unblock on a peer: 200"
-assert_eq 'true|["alarm:escalation-cap#12"]|["raise","recut","hold"]' "$(printf '%s' "$R" | head -n -1 | js 'b.readOnly + "|" + JSON.stringify(b.items.map(i => i.id)) + "|" + JSON.stringify(b.items[0].options.map(o => o.key))')" "GET unblock on a peer: read-only, its decision alarms as a guide"
-assert_contains "$(printf '%s' "$R" | head -n -1 | js 'b.reason')" "peer" "GET unblock on a peer: the reason names the peer"
-assert_eq 'null' "$(printf '%s' "$R" | head -n -1 | js 'b.lock')" "GET unblock on a peer: no lock (it is on the peer's machine)"
+assert_eq 'true|["alarm:escalation-cap#12"]|["raise","recut","hold"]' "$(printf '%s' "$R" | sed '$d' | js 'b.readOnly + "|" + JSON.stringify(b.items.map(i => i.id)) + "|" + JSON.stringify(b.items[0].options.map(o => o.key))')" "GET unblock on a peer: read-only, its decision alarms as a guide"
+assert_contains "$(printf '%s' "$R" | sed '$d' | js 'b.reason')" "peer" "GET unblock on a peer: the reason names the peer"
+assert_eq 'null' "$(printf '%s' "$R" | sed '$d' | js 'b.lock')" "GET unblock on a peer: no lock (it is on the peer's machine)"
 for p in preview apply; do
   R=$(post "/api/fleets/drop-lab/unblock/$p" '{"item":"alarm:escalation-cap#12","option":"hold"}')
   assert_eq 403 "$(printf '%s' "$R" | tail -n 1)" "POST $p on a peer: 403"
