@@ -4,7 +4,8 @@ import Typography from '@mui/material/Typography';
 
 // One run's result, as U2.1's runner answers it. A cycle with a report shows
 // its outcome; a run with no report shows its output and its stderr tail. The
-// exit code is always shown.
+// exit code is always shown. A report's refusals (relaunch, coordinate, lane:
+// "refused, nothing written") are shown as the reason the action did nothing.
 
 function Tail({ label, text }) {
   if (!text) return null;
@@ -22,6 +23,7 @@ export default function ActionResult({ result }) {
   const report = result.report && typeof result.report === 'object' ? result.report : null;
   const outcome = report && typeof report.outcome === 'string' ? report.outcome : null;
   const alarms = report && Array.isArray(report.alarms) ? report.alarms : [];
+  const refusals = report && Array.isArray(report.refusals) ? report.refusals.filter(r => typeof r === 'string') : [];
   return (
     <Box component="section" aria-label="Result">
       {outcome && <Typography variant="h6" component="p">{`Outcome: ${outcome.toUpperCase()}`}</Typography>}
@@ -32,6 +34,7 @@ export default function ActionResult({ result }) {
       {alarms.length > 0 && (
         <Typography variant="body2">{`Alarms: ${alarms.map(a => (a.issue === undefined || a.issue === null ? a.code : `${a.code} #${a.issue}`)).join(', ')}`}</Typography>
       )}
+      {refusals.map(r => <Alert key={r} severity="error" sx={{ mt: 1 }}>{`Refused, nothing written: ${r}`}</Alert>)}
       {result.timedOut && <Alert severity="warning" sx={{ mt: 1 }}>The run passed maxCycleMinutes and was killed.</Alert>}
       {result.truncated && <Alert severity="warning" sx={{ mt: 1 }}>The output passed 1 MB and was cut.</Alert>}
       {result.logError && <Alert severity="warning" sx={{ mt: 1 }}>{`Not logged: ${result.logError}`}</Alert>}

@@ -35,7 +35,7 @@ const fixturePackages = issues
 // The Board shows no closed issue unless it merged (P1.11 is closed and queued).
 const boardPackages = fixturePackages.filter(p => p.state !== 'CLOSED' || p.cell === 'cell:merged');
 
-const VIEWS = ['Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config'];
+const VIEWS = ['Now', 'Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config'];
 
 async function freePort() {
   return new Promise((resolve, reject) => {
@@ -97,6 +97,8 @@ test('the token leaves the address bar, and every API call carries it', async ({
   const errors = watchErrors(page);
 
   await page.goto(url);
+
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
   await expect(page.getByRole('region', { name: 'Merged' }).getByRole('article', { name: 'P1.1' })).toBeVisible();
 
   expect(page.url()).not.toContain('token');
@@ -109,6 +111,7 @@ test('the token leaves the address bar, and every API call carries it', async ({
 test('the Board shows each fixture package in the column of its cell label, with worker, PR and stamp', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(url);
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
 
   for (const p of boardPackages) {
     const card = page.getByRole('region', { name: p.column }).getByRole('article', { name: p.id, exact: true });
@@ -146,7 +149,7 @@ test('the Board shows each fixture package in the column of its cell label, with
 
 test('the first Board column is Backlog, empty on the fixture fleet', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   await expect(page.getByRole('region', { name: 'Queued' })).toBeVisible();
   const headings = page.getByRole('heading', { level: 3 });
   await expect(headings.first()).toHaveText('Backlog (0)');
@@ -159,7 +162,7 @@ test('the first Board column is Backlog, empty on the fixture fleet', async ({ p
 test('at 1920x1080 with the nav expanded, no card is taller than 200 px, not counting the Dispatch button', async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   await expect(page.getByRole('navigation', { name: 'Views' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Awaiting review' }).getByRole('article', { name: 'P1.3', exact: true }))
     .toContainText('attempt 2 · tier strongest');
@@ -200,7 +203,7 @@ test('at 1920x1080 with the nav expanded, no card is taller than 200 px, not cou
 
 test('a waits-on line expands to one entry per line with its details toggle', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   const reports = page.getByRole('region', { name: 'Queued' }).getByRole('article', { name: 'P1.5', exact: true });
   const toggle = reports.getByRole('button', { name: 'details' });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -211,9 +214,10 @@ test('a waits-on line expands to one entry per line with its details toggle', as
   expect(errors).toEqual([]);
 });
 
-test('the nav lists six views, and each renders without error', async ({ page }) => {
+test('the nav lists seven views, and each renders without error', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(url);
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
   const nav = page.getByRole('navigation', { name: 'Views' });
   await expect(nav.getByRole('button')).toHaveText(VIEWS);
   await expect(page.getByRole('region', { name: 'Queued' })).toBeVisible();
@@ -229,6 +233,7 @@ test('the nav lists six views, and each renders without error', async ({ page })
 test('the MUI theme applies under the server Content-Security-Policy', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(url);
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
   const bar = page.locator('header').first();
   await expect(bar).toBeVisible();
   // The theme's primary color, #1f4e79, on the app bar.

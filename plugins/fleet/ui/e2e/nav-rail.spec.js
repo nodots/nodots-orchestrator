@@ -13,7 +13,7 @@ import { createInterface } from 'node:readline';
 import { test, expect } from '@playwright/test';
 
 const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..');
-const VIEWS = ['Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config'];
+const VIEWS = ['Now', 'Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config'];
 
 async function freePort() {
   return new Promise((resolve, reject) => {
@@ -64,7 +64,7 @@ test('collapsed, the nav is a rail at most 64 px wide and main gains at least 13
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   await expect(page.getByRole('region', { name: 'Queued' })).toBeVisible();
 
   const bar = page.getByRole('banner');

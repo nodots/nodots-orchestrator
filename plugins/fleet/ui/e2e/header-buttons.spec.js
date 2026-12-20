@@ -99,7 +99,7 @@ async function ratios(page) {
 }
 
 async function openFleet(page) {
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   await expect(page.getByRole('region', { name: 'Queued' })).toBeVisible();
 }
 

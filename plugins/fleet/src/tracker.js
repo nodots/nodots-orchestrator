@@ -29,7 +29,10 @@ const PAGE_LIMIT = Number(process.env.FLEET_PAGE_LIMIT || 1000);
 // text. A branch with more than PRS_PER_HEAD PRs is an error, not a cut list.
 const HEADS_PER_QUERY = 50;
 const PRS_PER_HEAD = 20;
-const PR_FIELDS = 'number title body state headRefName headRefOid isDraft url baseRefName';
+// The head commit's check rollup rides along for the UI cards (ui/model.js ciOf):
+// its state and the count of check runs and commit statuses in each state.
+const PR_FIELDS = 'number title body state headRefName headRefOid isDraft url baseRefName '
+  + 'commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:1){checkRunCountsByState{state count} statusContextCountsByState{state count}}}}}}';
 const COMMENT_PRS_PER_QUERY = 50;
 const COMMENTS_PER_PR = 100;
 
@@ -121,7 +124,7 @@ function timelineEvents(text) {
 // Gitea (forges[repo].type), each goes to forge/gitea.js instead of gh.
 const REPO_METHODS = ['listIssues', 'viewIssue', 'listPulls', 'listOpenPullsForReview', 'addPrLabel', 'removePrLabel',
   'listComments', 'labelActors', 'addLabel', 'removeLabel', 'comment', 'prComment', 'editPrTitle', 'viewPull',
-  'prChecks', 'mergePr', 'ciStatus', 'closeIssue', 'reopenIssue'];
+  'prChecks', 'mergePr', 'ciStatus', 'closeIssue', 'reopenIssue', 'editIssueBody'];
 
 class Tracker {
   // forges: { <repo>: { type, url, bases } } from the config (forge/config.js);
@@ -290,6 +293,12 @@ class Tracker {
   comment(repo, number, body) {
     const r = run(this.gh, ['issue', 'comment', String(number), '--repo', repo, '--body-file', '-'], { input: body });
     return r.status === 0 ? { ok: true, url: r.stdout.trim() } : { ok: false, error: r.error || r.stderr.trim() };
+  }
+
+  // A package issue's new body: fleet fix-scope.
+  editIssueBody(repo, number, body) {
+    const r = run(this.gh, ['issue', 'edit', String(number), '--repo', repo, '--body-file', '-'], { input: body });
+    return r.status === 0 ? { ok: true } : { ok: false, error: r.error || r.stderr.trim() };
   }
 
   // Close or reopen an issue: fleet close and fleet reopen, on the epic.
