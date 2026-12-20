@@ -1,0 +1,49 @@
+{
+  "feature": "lv0-drop-peer-gate",
+  "project": "nodots-orchestrator",
+  "branch": "test/lv0-drop-peer-gate",
+  "baseBranch": "development",
+  "allowedPaths": [
+    "plugins/fleet/tests/gate-lv0-drop.test.sh",
+    "plugins/fleet/ui/e2e/gate-lv0-drop.spec.js"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/drop/**",
+    "plugins/fleet/DROP.md",
+    "plugins/fleet/README.md",
+    "plugins/fleet/ui/src/**",
+    "plugins/fleet/ui/e2e/server.js",
+    "plugins/fleet/ui/playwright.config.js",
+    "plugins/fleet/tests/fixtures/**",
+    "plugins/fleet/tests/stubs/**",
+    "plugins/fleet/skills/**",
+    "plugins/fleet/tests/fixtures/ui/**",
+    "plugins/fleet/ui/package.json",
+    "plugins/fleet/ui/package-lock.json",
+    "plugins/fleet/ui/dist/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**"
+  ],
+  "dependsOn": [
+    "feat/l0-1-fleet-export",
+    "feat/l0-2-snapshot-ship",
+    "feat/l0-3-drop-peer-reader",
+    "feat/l0-4-ui-drop-fleet",
+    "feat/l0-4b-ui-drop-e2e"
+  ],
+  "estimatedScope": "one shell gate, one E2E gate",
+  "execution": {
+    "model": "strongest",
+    "pattern": "gate-verify",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}
