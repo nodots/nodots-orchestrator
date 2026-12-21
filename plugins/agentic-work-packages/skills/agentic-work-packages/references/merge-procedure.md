@@ -207,7 +207,11 @@ gh pr close <PR-number>
 ```
 
 **10. Record it** in the epic's progress log (`coordination.md` §The logs). See
-§Record keeping.
+§Record keeping. Under the `fleet` runtime, the next `fleet cycle --apply`
+checks the package's `- [ ] #N · <ID> <title>` line once it is `cell:merged`
+and appends a progress line for the merge between the
+`<!-- fleet:progress -->` markers. The entry in §Record keeping stays yours,
+written outside the markers.
 
 ## Handling merge failures
 
@@ -245,7 +249,10 @@ gives up control of the order, which dependency-aware merging needs.
 
 ## Record keeping
 
-After each merge, add an entry to the epic's progress log:
+After each merge, add an entry to the epic's progress log, outside the
+`<!-- fleet:progress -->` markers. Under the `fleet` runtime, fleet's own
+one-line record of the merge goes between them; this entry carries what fleet
+does not know (the checks run, what is ready next):
 
 ```markdown
 Merge #<n> — <timestamp>

@@ -39,7 +39,13 @@ checkboxes become filed packages with `SCOPE.json` blocks.
 7. **Out of scope** — with a link to whatever inherits each excluded item. This
    is the fence that stops an agent expanding; an epic without one will grow.
 8. **Workstreams & packages** — phases, each a checkbox list of packages ending
-   in its gate. This list is the progress display; keep it ticked.
+   in its gate. This list is the progress display. Write each package line as
+   `- [ ] #N · <ID> <title>`: that is the format fleet checks. Under
+   `fleet cycle --apply`, fleet turns `- [ ] #N ·` into `- [x] #N ·` once
+   package `#N` of this epic is `cell:merged`, and it never unchecks a line. A
+   line in any other format is left alone, and ticking it stays the
+   coordinator's. Without fleet, keep the list ticked by hand. A package
+   dropped or folded into another is still ticked (or struck) by a person.
 9. **References** — pattern epics, the package template, related work, key paths.
 10. **Decisions log** — dated, append-only. Every choice that constrains later
     packages, with its reason. Without this, a later agent re-litigates the
@@ -65,6 +71,25 @@ checkboxes become filed packages with `SCOPE.json` blocks.
 
     Three consecutive `exhausted` entries with no movement is the stopping
     condition: stop and report, do not open a fourth cycle.
+
+    **Fleet's lines and a person's entries.** Under `fleet cycle --apply`,
+    fleet appends its own lines between the whole-line markers
+    `<!-- fleet:progress -->` and `<!-- /fleet:progress -->`, in its own
+    format, one line per cycle with movement, per latch and per resume:
+
+    ```markdown
+    - <YYYY-MM-DD HH:MMZ> · <cycle id or resume@<time>> · <one-line text>
+    ```
+
+    The entry shape above applies to entries a person writes, outside the
+    markers: the plan's approval, scope-downs, escalations, integration
+    requirements, anything fleet cannot see. Never write between the markers:
+    fleet owns those lines, and it never rewrites one it wrote. Fleet never
+    inserts the markers; a region without them is skipped with the note
+    `epic-region-missing:progress`. The settings markers
+    `<!-- fleet:settings -->` and `<!-- /fleet:settings -->` in the Execution
+    model work the same way: fleet replaces what is between them with the
+    config's settings each cycle.
 
 ## Validating the plan
 
@@ -163,6 +188,13 @@ The gaps this epic closes:
   alarm. After **3** consecutive cycles with no movement, the coordinator stops
   and reports. After any compaction it re-derives wave state from the tracker
   and the PRs before acting.
+- **Settings (fleet-owned).** `fleet cycle --apply` renders the config between
+  these markers: `wipCap`, `noMovementLimit`, the workers, each target's
+  `integrationBranch` and `autoMerge`, and the names of the notify channels.
+  Leave them empty and do not edit between them.
+
+<!-- fleet:settings -->
+<!-- /fleet:settings -->
 
 ## Definition of done (every package)
 
@@ -175,7 +207,7 @@ The gaps this epic closes:
 
 - [ ] <observable outcome>
 - [ ] <observable outcome>
-- [ ] <existing behaviour X remains unaffected>
+- [ ] <existing behavior X remains unaffected>
 
 ## Out of scope
 
@@ -207,6 +239,10 @@ The gaps this epic closes:
 
 ## Progress log (live)
 
-_(empty — updated by the coordinator each cycle: what moved and the artifact
-proving it, or the exhaustion counts, or an alarm)_
+Entries above the markers are the coordinator's: what moved and the artifact
+proving it, or the exhaustion counts, or an alarm. Fleet appends its own lines
+between the markers.
+
+<!-- fleet:progress -->
+<!-- /fleet:progress -->
 ````

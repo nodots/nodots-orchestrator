@@ -23,7 +23,14 @@ It:
 - sequences merges when packages touch adjacent code;
 - resolves `BLOCKER.md` escalations, usually by filing a new package;
 - resolves each package's execution profile at dispatch (§Execution profiles);
-- maintains the epic's checkbox list and progress log.
+- maintains the epic's checkbox list and progress log. Under the `fleet`
+  runtime, `fleet cycle --apply` checks each merged package's
+  `- [ ] #N · <ID> <title>` line and appends its own progress lines between the
+  `<!-- fleet:progress -->` markers (`epic.md`, items 8 and 11). What stays the
+  coordinator's: lines fleet does not check (another format, a package dropped
+  or folded), and the progress entries fleet cannot see (approvals,
+  scope-downs, escalations, cross-package requirements), written outside the
+  markers.
 
 A coordinator that starts implementing loses track of the fleet, and the logs
 stop being written. That is how a run silently degrades into one agent doing
@@ -311,6 +318,12 @@ unvalidated input" is a fact no agent can derive from reading its own lane.
 
 Append only. Never rewrite either log; the value is the trail.
 
+Under the `fleet` runtime the progress log has two writers. Fleet appends one
+line per cycle with movement, per latch and per resume between the whole-line
+markers `<!-- fleet:progress -->` and `<!-- /fleet:progress -->`; the
+coordinator writes everything else outside them. Do not edit between the
+markers (`epic.md` item 11).
+
 ## Closing package issues
 
 A package PR carries `Closes #N`. GitHub closes the issue from that keyword only
@@ -327,7 +340,9 @@ So under a two-level merge:
 - **The epic's package checkboxes are ticked when the merge is reported.** The
   coordinator ticks a package's box in the cycle that reports its merge, the
   same cycle that records it in the progress log. It does not wait for the
-  issue to close.
+  issue to close. Under the `fleet` runtime, `fleet cycle --apply` does both
+  for a `- [ ] #N · <ID> <title>` line once the package is `cell:merged`, and
+  never unchecks one; the coordinator ticks any other line by hand.
 - **Package issues close when the integration branch reaches the default
   branch.** The package PRs' own `Closes #N` lines do not carry forward: the
   level-1 merge commit holds the PR title, not its body. So the integration PR
