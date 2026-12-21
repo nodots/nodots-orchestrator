@@ -61,9 +61,11 @@ function blockerFor(session) {
 
 // A PR belongs to a package only when its head branch equals the package
 // branch. A title or closing keyword is not evidence: a throwaway PR carrying
-// the package id would otherwise be recorded as the package's PR.
+// the package id would otherwise be recorded as the package's PR. A closed,
+// unmerged PR does not count either, as in sync-cells (#265): a relaunch reuses
+// the SCOPE.json branch, so an old closed PR there is not this run's outcome.
 function prFor(session, pulls) {
-  return (pulls || []).find(p => p.headRefName === session.branch) || null;
+  return (pulls || []).find(p => p.headRefName === session.branch && String(p.state).toUpperCase() !== 'CLOSED') || null;
 }
 
 // classify(session, facts) -> { outcome, detail, next }
@@ -160,7 +162,7 @@ function reap(cfg, state, pulls, now = Date.now(), blockerOnBranch = null) {
     if (session.status === 'parked') {
       const onBranch = blockerOnBranch ? blockerOnBranch(session) : false;
       if (!blockerFor(session) && !onBranch) {
-        // A package that already has a PR, in any state, is not relaunched.
+        // A package that already has an open or merged PR is not relaunched.
         const pr = prFor(session, pulls);
         if (pr) {
           const c = classify(session, { pr });
