@@ -1,0 +1,33 @@
+{
+  "feature": "t0-4-epic-body",
+  "project": "nodots-orchestrator",
+  "branch": "feat/t0-4-epic-body",
+  "allowedPaths": [
+    "plugins/fleet/src/epic-body.js",
+    "plugins/fleet/tests/epic-body.test.sh",
+    "plugins/fleet/tests/fixtures/epic-body/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/cycle.js",
+    "plugins/fleet/src/tracker.js",
+    "plugins/fleet/src/config.js",
+    "plugins/fleet/src/report.js",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/ui/**",
+    "plugins/fleet/tests/stubs/**",
+    "plugins/agentic-work-packages/**",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [],
+  "estimatedScope": "one pure module and its tests",
+  "execution": {
+    "model": "strongest",
+    "pattern": "implement+test",
+    "window": "autocompact default",
+    "agents": []
+  }
+}

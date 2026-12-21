@@ -1,0 +1,22 @@
+{
+  "wipCap": 4,
+  "noMovementLimit": 3,
+  "workers": {
+    "a": { "mode": "local", "terminal": "tmux" },
+    "b": { "mode": "cloud" }
+  },
+  "targets": [
+    { "repo": "acme/app", "localPath": "/tmp/acme-app", "defaultBranch": "main", "integrationBranch": "integration", "autoMerge": true },
+    { "repo": "acme/lib", "localPath": "/tmp/acme-lib", "defaultBranch": "main", "autoMerge": false }
+  ],
+  "notify": {
+    "desktop": true,
+    "uiUrl": "https://sentinel-ui-url.example/fleet",
+    "fleetId": "main",
+    "ntfy": {
+      "server": "https://sentinel-ntfy-server.example",
+      "topic": "sentinel_ntfy_topic",
+      "tokenEnv": "SENTINEL_TOKEN_ENV"
+    }
+  }
+}
