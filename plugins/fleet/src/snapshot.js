@@ -32,7 +32,7 @@ const CYCLE_LIMIT = 20;
 
 // L-D3: removed wherever they appear. Taken from the session records
 // (tests/fixtures/ui/fleet/state/state.json) and review records (src/review.js).
-const REMOVED = ['pid', 'worktree', 'stateDir', 'log', 'logFile', 'logPath', 'exitPath', 'out', 'before', 'sessionId', 'transcript', 'env', 'token'];
+const REMOVED = ['pid', 'worktree', 'stateDir', 'log', 'logFile', 'logPath', 'exitPath', 'out', 'before', 'sessionId', 'transcript', 'env', 'token', 'terminal'];
 const REMOVED_SET = new Set(REMOVED);
 
 const IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;

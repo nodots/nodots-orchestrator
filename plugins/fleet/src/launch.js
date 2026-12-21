@@ -16,7 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { run, spawnDetached, processStart } = require('./exec');
+const { run, spawnDetached, spawnTmux, processStart } = require('./exec');
 const scope = require('./scope');
 const trust = require('./trust');
 
@@ -321,19 +321,31 @@ function buildPrompt(cfg, { issue, id, sc, workerId, target, attempt, reason, ha
   return lines.join('\n');
 }
 
-function buildArgs(cfg, { prompt, tier, sessionId }) {
-  const args = ['-p', prompt, '--output-format', 'json',
-    '--permission-mode', cfg.permissionMode, '--permission-prompts', cfg.permissionPrompts,
-    '--max-budget-usd', String(cfg.maxBudgetUsd), '--session-id', sessionId];
+// A tmux worker (cfg.workerTerminal) takes its prompt as the first stream-json
+// user message from the relay, never on argv. stream-json in needs stream-json
+// out, and under -p that needs --verbose (N-D7 a, recorded by N0.2). The
+// permission, budget, session and model flags are the same for both.
+// terminal is passed, not read from cfg: fleet claim (claim.js) always starts
+// a detached worker, whatever workerTerminal says.
+function buildArgs(cfg, { prompt, tier, sessionId, terminal = 'detached' }) {
+  const args = terminal === 'tmux'
+    ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose']
+    : ['-p', prompt, '--output-format', 'json'];
+  args.push('--permission-mode', cfg.permissionMode, '--permission-prompts', cfg.permissionPrompts,
+    '--max-budget-usd', String(cfg.maxBudgetUsd), '--session-id', sessionId);
   const model = cfg.models[tier || 'default'];
   if (model) args.push('--model', model);
   if (cfg.isolateWorkers) args.push('--setting-sources', 'project,local');
   return args;
 }
 
-function workerEnv({ workerId, issue, id }) {
+// cfg: the ntfy token variable notify.ntfy.tokenEnv names is fleet's, never
+// the worker's, in either terminal.
+function workerEnv({ workerId, issue, id }, cfg) {
   const env = { ...process.env };
   delete env.CLAUDECODE;        // a nested-session guard in Claude Code; the worker is its own session
+  const tokenEnv = cfg && cfg.notify && cfg.notify.ntfy && cfg.notify.ntfy.tokenEnv;
+  if (tokenEnv) delete env[tokenEnv];
   env.FLEET_WORKER_ID = workerId;
   env.FLEET_ISSUE = String(issue.number);
   env.FLEET_PACKAGE = id;
@@ -451,6 +463,34 @@ function checkoutWorktree(cfg, { target, id, sc }) {
   return { ok: true, worktree, headSha: h.stdout.trim(), reused };
 }
 
+// The relay a tmux window runs (bin/fleet-worker-tty.js, N-D3), as argv.
+const RELAY = path.join(__dirname, '..', 'bin', 'fleet-worker-tty.js');
+
+// The tmux session for a config: the default stateDir basename is .fleet for
+// every config, so the session is named for a hash of the whole path (N-D5).
+function tmuxSession(stateDir) {
+  return `fleet-${crypto.createHash('sha256').update(stateDir).digest('hex').slice(0, 10)}`;
+}
+
+// spawnInTmux -> { pid, target, socket }; throws when the files cannot be
+// written or tmux fails. The prompt and the worker's environment go to the
+// relay in 0600 files beside the log, never on argv, in -e or in a shell
+// string. The relay deletes the env file once read.
+function spawnInTmux(cfg, req, record, args, prompt) {
+  const base = path.join(path.dirname(record.logPath), `${req.issue.number}-${record.attempt}`);
+  const promptFile = `${base}.prompt`;
+  const envFile = `${base}.env.json`;
+  const write = (file, text) => {
+    fs.rmSync(file, { force: true });   // a stale file of a wider mode is not reused
+    fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' });
+  };
+  write(promptFile, prompt);
+  write(envFile, JSON.stringify(workerEnv(req, cfg)));
+  const argv = [process.execPath, RELAY, '--log', record.logPath, '--exit', record.exitPath,
+    '--prompt-file', promptFile, '--env-file', envFile, '--cwd', record.worktree, '--', cfg.bins.claude, ...args];
+  return spawnTmux({ tmux: cfg.bins.tmux, socket: process.env.FLEET_TMUX_SOCKET || 'fleet', session: tmuxSession(cfg.stateDir), window: req.id, argv });
+}
+
 // launch(cfg, tracker, store, req, persist) -> { ok, session } | { ok:false, stage, error }
 // req: { issue, id, sc, workerId, attempt, tier, reason, dryRun }
 // persist(record) is called with status 'launching' before the spawn and
@@ -491,7 +531,7 @@ function launch(cfg, tracker, store, req, persist) {
   const handoffPresent = fs.existsSync(path.join(prep.worktree, 'HANDOFF.md'))
     || fs.existsSync(path.join(prep.worktree, '.agentic', 'cells', ...req.sc.branch.split('/'), 'HANDOFF.md'));
   const prompt = buildPrompt(cfg, { issue: req.issue, id: req.id, sc: req.sc, workerId: req.workerId, target, attempt, reason: req.reason, handoffPresent, worktree: prep.worktree, standards: worktreeStandards });
-  const args = buildArgs(cfg, { prompt, tier: req.tier, sessionId });
+  const args = buildArgs(cfg, { prompt, tier: req.tier, sessionId, terminal: cfg.workerTerminal });
 
   const record = {
     issue: req.issue.number, id: req.id, worker: req.workerId, mode, target: target.repo,
@@ -505,7 +545,22 @@ function launch(cfg, tracker, store, req, persist) {
   persist(record);
   crashPoint('after-persist');
 
-  const { pid } = spawnDetached(cfg.bins.claude, args, { cwd: prep.worktree, env: workerEnv(req), logPath: record.logPath, exitPath: record.exitPath });
+  let pid;
+  if (cfg.workerTerminal === 'tmux') {
+    let t;
+    try { t = spawnInTmux(cfg, req, record, args, prompt); }
+    catch (e) {
+      // The record stays 'launching' with no pid, as after a crash between the
+      // persist and the spawn, and the next cycle reaps it as one.
+      try { fs.appendFileSync(record.logPath, `fleet: ${e.message}\n`, { mode: 0o600 }); } catch { /* the alarm still carries it */ }
+      return { ok: false, stage: 'tmux', error: e.message };
+    }
+    pid = t.pid;
+    record.terminal = { kind: 'tmux', socket: t.socket, target: t.target };
+  } else {
+    pid = spawnDetached(cfg.bins.claude, args, { cwd: prep.worktree, env: workerEnv(req, cfg), logPath: record.logPath, exitPath: record.exitPath }).pid;
+    record.terminal = { kind: 'detached' };
+  }
   record.pid = pid;
   record.procStart = processStart(pid);
   record.status = 'running';
@@ -586,4 +641,4 @@ function localWorktreeOnBranch(cfg, target, id, branch) {
   return r.status === 0 && r.stdout.trim() === branch ? wt : null;
 }
 
-module.exports = { localWorktreeOnBranch, launch, preflight, baseRef, baseBranch, laneScope, baseRefExists, createIntegrationCommand, prepareWorktree, checkoutWorktree, readIdentity, buildPrompt, buildArgs, workerEnv, declaredRepo, targetFor, tierUp, TIERS, pathsOverlap, applicableRules, instructionFilesFrom, HOOKS_PLUGIN };
+module.exports = { localWorktreeOnBranch, launch, preflight, baseRef, baseBranch, laneScope, baseRefExists, createIntegrationCommand, prepareWorktree, checkoutWorktree, readIdentity, buildPrompt, buildArgs, workerEnv, tmuxSession, declaredRepo, targetFor, tierUp, TIERS, pathsOverlap, applicableRules, instructionFilesFrom, HOOKS_PLUGIN };

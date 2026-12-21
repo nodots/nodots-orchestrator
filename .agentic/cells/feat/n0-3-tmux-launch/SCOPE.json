@@ -1,0 +1,45 @@
+{
+  "feature": "n0-3-tmux-launch",
+  "project": "nodots-orchestrator",
+  "branch": "feat/n0-3-tmux-launch",
+  "allowedPaths": [
+    "plugins/fleet/src/launch.js",
+    "plugins/fleet/src/exec.js",
+    "plugins/fleet/src/config.js",
+    "plugins/fleet/src/snapshot.js",
+    "plugins/fleet/fleet.config.example.json",
+    "plugins/fleet/tests/launch-tmux.test.sh",
+    "plugins/fleet/tests/fixtures/tmux/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/stop.js",
+    "plugins/fleet/src/reap.js",
+    "plugins/fleet/src/claim.js",
+    "plugins/fleet/src/review.js",
+    "plugins/fleet/src/cycle.js",
+    "plugins/fleet/src/notify.js",
+    "plugins/fleet/src/ui/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/ui/**",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/fleet/tests/stubs/**",
+    "plugins/agentic-work-packages/**",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [
+    "feat/n0-1-notices",
+    "feat/n0-2-worker-tty"
+  ],
+  "estimatedScope": "spawnTmux in exec.js, tmux branch in launch/buildArgs/workerEnv, one config key, one snapshot key; one test file",
+  "execution": {
+    "model": "strongest",
+    "pattern": "implement+test",
+    "window": "autocompact default",
+    "agents": []
+  }
+}

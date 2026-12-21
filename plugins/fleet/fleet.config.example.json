@@ -22,6 +22,7 @@
   "maxEscalations": 2,
   "noMovementLimit": 3,
   "maxCycleMinutes": 30,
+  "workerTerminal": "detached",
   "models": { "cheapest": "haiku", "default": null, "strongest": "opus" },
   "notify": {
     "desktop": true,
