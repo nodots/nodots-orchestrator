@@ -18,6 +18,12 @@
 #    outer run already covers the UI.
 # 7. Every eval test (evals/tests/*.test.js, evals/gates/*.test.js) passes under node.
 #    A glob that matches nothing fails. These tests stub the model; none may call one.
+# 8. No test leaves a process or a tmux socket behind (T0.2). Stages 5-7 run under a
+#    per-run root, /tmp/fts.XXXXXX, every run nested or not making its own, with
+#    TMUX_TMPDIR=<root>/tmux and FLEET_TEST_PIDDIR=<root>/pids exported. After
+#    each test, a registered pid still alive or a file under <root>/tmux is named
+#    (`FAIL  <test> left process <pid> running: <command>`, `FAIL  <test> left
+#    tmux socket <path>`), killed, and fails the run. The root is removed on exit.
 #
 # REPO_ROOT overrides the tree under test; scripts/tests/test-sh.test.sh uses it.
 # TEST_SH_STOP_AFTER=static runs stages 1-4 only, then prints ALL PASS or FAILED and
@@ -128,6 +134,74 @@ if [ "$stop_after" = static ]; then
   exit $status
 fi
 
+# --- the per-run root and the leak check (T0.2) ---
+# One root per run, nested runs included, under /tmp so a tmux socket path in it
+# stays inside the 104-byte macOS limit. Every test's tmux socket lands in
+# <root>/tmux (TMUX_TMPDIR). A test registers each process it starts as a file
+# <root>/pids/<pid> holding `ps -o lstart= -p <pid>`, so a reused pid is not
+# taken for it. After every test the check names, kills and fails on each
+# registered process still alive and each file left under <root>/tmux. It
+# matches nothing outside the root: no other run's processes, no live fleet's.
+RUN_ROOT=$(mktemp -d /tmp/fts.XXXXXX) || { echo "FAIL  cannot create the run root under /tmp"; exit 1; }
+mkdir -p "$RUN_ROOT/tmux" "$RUN_ROOT/pids" || { echo "FAIL  cannot populate the run root $RUN_ROOT"; rm -rf "$RUN_ROOT"; exit 1; }
+export TMUX_TMPDIR="$RUN_ROOT/tmux" FLEET_TEST_PIDDIR="$RUN_ROOT/pids"
+echo "run root: $RUN_ROOT"
+
+# registered_live <pid file> — its pid runs, is not a zombie, and started when registered.
+registered_live() {
+  local pid=${1##*/} want st
+  st=$(ps -o stat= -p "$pid" 2> /dev/null)
+  st=${st// /}
+  [ -n "$st" ] && [ "${st:0:1}" != Z ] || return 1
+  want=$(cat "$1" 2> /dev/null)
+  [ -z "$want" ] || [ "$(ps -o lstart= -p "$pid" 2> /dev/null)" = "$want" ]
+}
+
+# leak_check <label> — after a test: fail on, name and kill what it left.
+leak_check() {
+  local label=$1 f pid i live=() sock
+  for f in "$FLEET_TEST_PIDDIR"/*; do
+    pid=${f##*/}
+    case $pid in ''|*[!0-9]*) rm -f "$f"; continue ;; esac
+    if registered_live "$f"; then live+=("$f"); else rm -f "$f"; fi
+  done
+  # A process the test ended may still be on its way out: settle for up to 2 s.
+  i=0
+  while [ ${#live[@]} -gt 0 ] && [ $i -lt 20 ]; do
+    sleep 0.1; i=$((i + 1))
+    local still=()
+    for f in "${live[@]}"; do if registered_live "$f"; then still+=("$f"); else rm -f "$f"; fi; done
+    live=(${still[@]+"${still[@]}"})
+  done
+  for f in ${live[@]+"${live[@]}"}; do
+    pid=${f##*/}
+    echo "FAIL  $label left process $pid running: $(ps -o command= -p "$pid" 2> /dev/null)"
+    kill -TERM "$pid" 2> /dev/null
+    status=1
+  done
+  i=0
+  while [ ${#live[@]} -gt 0 ] && [ $i -lt 30 ]; do
+    local still=()
+    for f in "${live[@]}"; do if registered_live "$f"; then still+=("$f"); else rm -f "$f"; fi; done
+    live=(${still[@]+"${still[@]}"})
+    [ ${#live[@]} -gt 0 ] && sleep 0.1
+    i=$((i + 1))
+  done
+  for f in ${live[@]+"${live[@]}"}; do
+    echo "      process ${f##*/} outlived SIGTERM by 3 s; sending SIGKILL"
+    kill -KILL "${f##*/}" 2> /dev/null
+    rm -f "$f"
+  done
+  while IFS= read -r sock; do
+    echo "FAIL  $label left tmux socket $sock"
+    command -v tmux > /dev/null 2>&1 && env -u TMUX tmux -S "$sock" kill-server > /dev/null 2>&1
+    rm -f "$sock"
+    status=1
+  done < <(find "$TMUX_TMPDIR" -mindepth 1 ! -type d 2> /dev/null)
+}
+# On any exit, interrupted or not, reap what is left and remove the root.
+trap 'leak_check "the run" > /dev/null; rm -rf "$RUN_ROOT"' EXIT
+
 echo "=== fixture tests ==="
 tests=("$ASSETS"/tests/*.test.sh plugins/fleet/tests/*.test.sh scripts/tests/*.test.sh)
 if [ ${#tests[@]} -eq 0 ]; then
@@ -145,6 +219,7 @@ for t in "${tests[@]}"; do
     printf '%s\n' "$out" | sed 's/^/      /'
     status=1
   fi
+  leak_check "$t"
 done
 
 echo "=== ui (plugins/fleet/ui: npm ci, lint, unit tests, build, e2e) ==="
@@ -182,6 +257,7 @@ else
     ui_step e2e run e2e
   fi
   rm -rf "$ui_out_dir"
+  leak_check "ui"
 fi
 
 echo "=== eval tests (node, no model calls) ==="
@@ -203,6 +279,7 @@ for dir in evals/tests evals/gates; do
       printf '%s\n' "$out" | sed 's/^/      /'
       status=1
     fi
+    leak_check "$t"
   done
 done
 

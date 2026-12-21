@@ -34,6 +34,10 @@
 #      too, and the stub's), in no worker environment, and in no file under
 #      stateDir or the worktrees.
 #
+# The ntfy server, each tmux server, each pane's relay and each stub are
+# registered in $FLEET_TEST_PIDDIR; cleanup reaps them, kills the server and
+# removes its socket (T0.2).
+#
 # Needs tmux. Without it: SKIP, and a failure when CI is set (N-D6).
 set -uo pipefail
 cd "$(dirname "$0")"
@@ -57,10 +61,44 @@ TMP=$(mktemp -d)
 TMP=$(cd "$TMP" && pwd -P)
 SOCK="fleet-nv0-test-$$"
 export FLEET_TMUX_SOCKET="$SOCK"
-SERVER_PID=
+
+# --- reaping (T0.2) ------------------------------------------------------------
+# Every process this test starts (the ntfy server, the tmux server, each pane's
+# relay) is registered in $FLEET_TEST_PIDDIR as a file <pid> holding its
+# `ps -o lstart=`; the stub registers itself. scripts/test.sh sets the
+# directory and fails the run on a registered process left alive or a socket
+# left in TMUX_TMPDIR. Run alone, the test registers under its own $TMP.
+[ -n "${FLEET_TEST_PIDDIR:-}" ] || export FLEET_TEST_PIDDIR="$TMP/pids"
+mkdir -p "$FLEET_TEST_PIDDIR"
+register_pid() { # <pid>
+  case "${1:-}" in '' | *[!0-9]*) return 0 ;; esac
+  ps -o lstart= -p "$1" > "$FLEET_TEST_PIDDIR/$1" 2> /dev/null || rm -f "$FLEET_TEST_PIDDIR/$1"
+}
+# registered_live <pid file> — alive, not a zombie, and the process that registered.
+registered_live() {
+  local pid=${1##*/} st want
+  st=$(ps -o stat= -p "$pid" 2> /dev/null); st=${st// /}
+  [ -n "$st" ] && [ "${st:0:1}" != Z ] || return 1
+  want=$(cat "$1" 2> /dev/null)
+  [ -z "$want" ] || [ "$(ps -o lstart= -p "$pid" 2> /dev/null)" = "$want" ]
+}
+# reap_registered — SIGTERM each registered process alive, wait up to 5 s, SIGKILL the rest.
+reap_registered() {
+  local f i=0 live=() still
+  for f in "$FLEET_TEST_PIDDIR"/*; do [ -f "$f" ] && registered_live "$f" && live+=("$f"); done
+  for f in ${live[@]+"${live[@]}"}; do kill -TERM "${f##*/}" 2> /dev/null; done
+  while [ ${#live[@]} -gt 0 ] && [ $i -lt 50 ]; do
+    sleep 0.1; i=$((i + 1))
+    still=()
+    for f in "${live[@]}"; do registered_live "$f" && still+=("$f"); done
+    live=(${still[@]+"${still[@]}"})
+  done
+  for f in ${live[@]+"${live[@]}"}; do kill -KILL "${f##*/}" 2> /dev/null; done
+}
 cleanup() {
-  [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null
-  "$REAL_TMUX" -f /dev/null -L "$SOCK" kill-server 2>/dev/null
+  reap_registered
+  env -u TMUX "$REAL_TMUX" -f /dev/null -L "$SOCK" kill-server 2> /dev/null
+  rm -f "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$SOCK"
   rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -97,6 +135,7 @@ TOKEN=$(printf '%s_%s.%s-%s' tk nv0 notreal "$$")
 export FLEET_NV0_TOKEN="$TOKEN"
 
 node "$HERE/stubs/ntfy-server.js" "$NTFY" & SERVER_PID=$!
+register_pid "$SERVER_PID"
 wait_for_file "$NTFY/port" 10 || _fail "the stub ntfy server listens" "no port file"
 PORT=$(cat "$NTFY/port")
 
@@ -174,6 +213,8 @@ wait_for_file "$REC/T1.2.json" || _fail "T1.2's stub started" "$(cat "$TMP/cycle
 assert_eq "T1.1,T1.2" "$(wins)" "one window per package, named for it, on the test socket"
 assert_eq "$SESSION" "$(tx list-sessions -F '#{session_name}' 2>&1)" "one session, named for the stateDir"
 T11=$(session 11 's.terminal.target'); T12=$(session 12 's.terminal.target')
+register_pid "$(tx display-message -p '#{pid}' 2> /dev/null)"
+register_pid "$(session 11 's.pid')"; register_pid "$(session 12 's.pid')"
 for p in "11 T1.1 $T11" "12 T1.2 $T12"; do
   set -- $p
   A=$(fleet attach "$2" --print 2>&1); RC=$?
@@ -214,6 +255,8 @@ cycle
 assert_eq "11:1:escalate:exit 0 with no PR and no BLOCKER.md" "$(out 'r.reaped.filter(x=>x.issue===11).map(x=>x.issue+":"+x.attempt+":"+x.outcome+":"+x.detail).join()')" "reap records T1.1's exit 0"
 assert_eq "stopped 143" "$(session 12 's.outcome+" "+s.exitCode')" "reap records T1.2 stopped, with the exit file's 143"
 assert_eq "T1.1:2" "$(out 'r.launched.map(l=>l.id+":"+l.attempt).join(",")')" "T1.1 is relaunched at attempt 2; the stopped T1.2 is not"
+register_pid "$(tx display-message -p '#{pid}' 2> /dev/null)"
+register_pid "$(session 11 's.pid')"
 wait_for_file "$ST/logs/11-2.exit" 30 || _fail "T1.1's second attempt exits" "$(cat "$TMP/cycle-$N.err")"
 assert_file "$(session 11 's.worktree')/BLOCKER.md" "the second attempt writes BLOCKER.md"
 assert_eq 0 "$(posts)" "no notice before anything is parked"

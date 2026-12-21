@@ -300,4 +300,96 @@ for a in workflows/standards-checks.yml scripts/run-checks.js scripts/check-stan
   assert_contains "$OUT" "FAIL  Missing asset: $ASSETS/$a" "missing asset $a is named"
 done
 
+# --- the leak check (T0.2): a per-run root, registered pids, tmux sockets ---
+# live <pid> — the pid runs and is not a zombie.
+live() { local s; s=$(ps -o stat= -p "$1" 2> /dev/null); s=${s// /}; [ -n "$s" ] && [ "${s:0:1}" != Z ]; }
+# gone_within <pid> — poll up to 3 s for the pid to end.
+gone_within() { local i=0; while live "$1"; do [ $i -ge 30 ] && return 1; sleep 0.1; i=$((i + 1)); done; }
+# stop_pid <pid> — the seeded case cleans up after itself.
+stop_pid() { [ -n "$1" ] && live "$1" && { kill -KILL "$1" 2> /dev/null; gone_within "$1"; }; return 0; }
+# root_of — the run root scripts/test.sh printed in $OUT.
+root_of() { printf '%s\n' "$OUT" | sed -n 's/^run root: //p' | head -n 1; }
+
+# A seeded test that registers a process and leaves it running.
+T=$(fixture leak-process)
+cat > "$T/plugins/fleet/tests/leak.test.sh" <<'EOF'
+#!/usr/bin/env bash
+: "${FLEET_TEST_PIDDIR:?no per-run pid directory}"
+sleep 300 > /dev/null 2>&1 &
+p=$!
+ps -o lstart= -p "$p" > "$FLEET_TEST_PIDDIR/$p"
+echo "$p" > "$(dirname "$0")/leaked.pid"
+echo "  --- 1 checks, 0 failed"
+EOF
+sleep 300 > /dev/null 2>&1 &
+OUTSIDE=$!
+run_in "$T"
+LEAKED=$(cat "$T/plugins/fleet/tests/leaked.pid" 2> /dev/null)
+ROOT=$(root_of)
+assert_ne "0" "$RC" "a test that leaves a registered process fails the run"
+assert_nonempty "$LEAKED" "the seeded test started its process"
+assert_contains "$OUT" "FAIL  plugins/fleet/tests/leak.test.sh left process $LEAKED running" "the leaked process is named, with its test"
+gone_within "${LEAKED:-0}" && _pass "the leaked process is killed" || _fail "the leaked process is killed" "pid $LEAKED is alive"
+live "$OUTSIDE" && _pass "an unregistered process started outside the root is untouched" || _fail "an unregistered process started outside the root is untouched" "pid $OUTSIDE is gone"
+assert_nonempty "$ROOT" "the run prints its root"
+# Under scripts/test.sh this file runs with the outer run's root exported.
+assert_ne "${FLEET_TEST_PIDDIR:-unset}" "$ROOT/pids" "a nested run makes its own root, not the outer run's"
+assert_eq "no" "$([ -n "$ROOT" ] && [ -e "$ROOT" ] && echo yes || echo no)" "the run removes its root"
+stop_pid "$OUTSIDE"; wait "$OUTSIDE" 2> /dev/null
+stop_pid "$LEAKED"
+
+# A seeded socket left in <root>/tmux: a real tmux server when tmux is installed,
+# else a plain file where one would be.
+T=$(fixture leak-socket)
+cat > "$T/plugins/fleet/tests/sock.test.sh" <<'EOF'
+#!/usr/bin/env bash
+: "${TMUX_TMPDIR:?no per-run tmux directory}"
+if command -v tmux > /dev/null 2>&1; then
+  env -u TMUX tmux -f /dev/null -L seeded-sock new-session -d -s s 'sleep 300'
+  env -u TMUX tmux -f /dev/null -L seeded-sock display-message -p '#{pid}' > "$(dirname "$0")/server.pid"
+else
+  mkdir -p "$TMUX_TMPDIR/tmux-$(id -u)" && : > "$TMUX_TMPDIR/tmux-$(id -u)/seeded-sock"
+fi
+echo "  --- 1 checks, 0 failed"
+EOF
+run_in "$T"
+SERVER=$(cat "$T/plugins/fleet/tests/server.pid" 2> /dev/null)
+ROOT=$(root_of)
+assert_ne "0" "$RC" "a socket left in the run's tmux directory fails the run"
+assert_contains "$OUT" "FAIL  plugins/fleet/tests/sock.test.sh left tmux socket" "the leftover socket is named, with its test"
+assert_contains "$OUT" "seeded-sock" "the socket's name is printed"
+if [ -n "$SERVER" ]; then
+  gone_within "$SERVER" && _pass "the leftover socket's server is killed" || _fail "the leftover socket's server is killed" "pid $SERVER is alive"
+fi
+assert_eq "no" "$([ -n "$ROOT" ] && [ -e "$ROOT" ] && echo yes || echo no)" "the run removes its root, socket and all"
+stop_pid "$SERVER"
+
+# Two runs at once: one leaks, the other holds a registered process across the
+# first one's check. Neither run touches the other's processes.
+T1=$(fixture concurrent-holds)
+cat > "$T1/plugins/fleet/tests/hold.test.sh" <<'EOF'
+#!/usr/bin/env bash
+: "${FLEET_TEST_PIDDIR:?no per-run pid directory}"
+sleep 300 > /dev/null 2>&1 &
+p=$!
+ps -o lstart= -p "$p" > "$FLEET_TEST_PIDDIR/$p"
+echo "$p" > "$(dirname "$0")/held.pid"
+sleep 4
+if kill -0 "$p" 2> /dev/null; then kill "$p"; wait "$p" 2> /dev/null; echo "  --- 1 checks, 0 failed"; exit 0; fi
+echo "  --- 1 checks, 1 failed"; exit 1
+EOF
+T2=$(fixture concurrent-leaks)
+cp "$TMP/leak-process/plugins/fleet/tests/leak.test.sh" "$T2/plugins/fleet/tests/leak.test.sh"
+(REPO_ROOT="$T1" bash "$SCRIPT" > "$TMP/c1.out" 2>&1; echo $? > "$TMP/c1.rc") &
+C1=$!
+sleep 1
+(REPO_ROOT="$T2" bash "$SCRIPT" > "$TMP/c2.out" 2>&1; echo $? > "$TMP/c2.rc") &
+C2=$!
+wait "$C1" "$C2"
+assert_eq "0" "$(cat "$TMP/c1.rc" 2> /dev/null)" "a run whose test holds a registered process passes while another run leaks"
+assert_ne "0" "$(cat "$TMP/c2.rc" 2> /dev/null)" "the leaking run fails"
+assert_not_contains "$(cat "$TMP/c2.out")" "$(cat "$T1/plugins/fleet/tests/held.pid" 2> /dev/null || echo no-pid)" "the leaking run names none of the other run's processes"
+stop_pid "$(cat "$T1/plugins/fleet/tests/held.pid" 2> /dev/null)"
+stop_pid "$(cat "$T2/plugins/fleet/tests/leaked.pid" 2> /dev/null)"
+
 finish

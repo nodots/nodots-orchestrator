@@ -21,6 +21,10 @@
 #   S. `fleet stop --apply` ends relay and stub, the group is gone, the window
 #      is gone, and the next cycle's reap records the exit file's code.
 #
+# The tmux server, each pane's relay and each stub are registered in
+# $FLEET_TEST_PIDDIR; cleanup reaps them, kills the server and removes its
+# socket (T0.2).
+#
 # Needs tmux. Without it: SKIP, and a failure when CI is set (N-D6).
 set -uo pipefail
 cd "$(dirname "$0")"
@@ -35,8 +39,46 @@ TMP=$(mktemp -d)
 TMP=$(cd "$TMP" && pwd -P)
 SOCK="fleet-test-$$"
 export FLEET_TMUX_SOCKET="$SOCK"
+
+# --- reaping (T0.2) ------------------------------------------------------------
+# Every process this test starts (the tmux server, each pane's relay) is
+# registered in $FLEET_TEST_PIDDIR as a file <pid> holding its `ps -o lstart=`;
+# the stub registers itself. scripts/test.sh sets the directory and fails the
+# run on a registered process left alive or a socket left in TMUX_TMPDIR. Run
+# alone, the test registers under its own $TMP.
+[ -n "${FLEET_TEST_PIDDIR:-}" ] || export FLEET_TEST_PIDDIR="$TMP/pids"
+mkdir -p "$FLEET_TEST_PIDDIR"
+register_pid() { # <pid>
+  case "${1:-}" in '' | *[!0-9]*) return 0 ;; esac
+  ps -o lstart= -p "$1" > "$FLEET_TEST_PIDDIR/$1" 2> /dev/null || rm -f "$FLEET_TEST_PIDDIR/$1"
+}
+# registered_live <pid file> — alive, not a zombie, and the process that registered.
+registered_live() {
+  local pid=${1##*/} st want
+  st=$(ps -o stat= -p "$pid" 2> /dev/null); st=${st// /}
+  [ -n "$st" ] && [ "${st:0:1}" != Z ] || return 1
+  want=$(cat "$1" 2> /dev/null)
+  [ -z "$want" ] || [ "$(ps -o lstart= -p "$pid" 2> /dev/null)" = "$want" ]
+}
+# reap_registered — SIGTERM each registered process alive, wait up to 5 s, SIGKILL the rest.
+reap_registered() {
+  local f i=0 live=() still
+  for f in "$FLEET_TEST_PIDDIR"/*; do [ -f "$f" ] && registered_live "$f" && live+=("$f"); done
+  for f in ${live[@]+"${live[@]}"}; do kill -TERM "${f##*/}" 2> /dev/null; done
+  while [ ${#live[@]} -gt 0 ] && [ $i -lt 50 ]; do
+    sleep 0.1; i=$((i + 1))
+    still=()
+    for f in "${live[@]}"; do registered_live "$f" && still+=("$f"); done
+    live=(${still[@]+"${still[@]}"})
+  done
+  for f in ${live[@]+"${live[@]}"}; do kill -KILL "${f##*/}" 2> /dev/null; done
+}
 cleanup() {
-  command -v tmux > /dev/null 2>&1 && tmux -f /dev/null -L "$SOCK" kill-server 2>/dev/null
+  reap_registered
+  if command -v tmux > /dev/null 2>&1; then
+    env -u TMUX tmux -f /dev/null -L "$SOCK" kill-server 2> /dev/null
+    rm -f "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$SOCK"
+  fi
   rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -146,6 +188,8 @@ wait_for_file "$REC/T1.3.json" || _fail "the stub worker started" "no $REC/T1.3.
 assert_eq "$SESSION" "$(tx list-sessions -F '#{session_name}' 2>&1)" "one session, named for the stateDir, on the test socket"
 assert_eq "T1.3" "$(tx list-windows -t "$SESSION:" -F '#{window_name}' 2>&1)" "one window, named for the package"
 WPID=$(session 12 's.pid')
+register_pid "$(tx display-message -p '#{pid}' 2> /dev/null)"
+register_pid "$WPID"
 assert_eq "$(tx list-panes -t "$SESSION:" -F '#{pane_pid}' 2>&1)" "$WPID" "pid is the pane pid"
 assert_nonempty "$(session 12 's.procStart || ""')" "procStart is set"
 assert_eq "tmux $SOCK" "$(session 12 's.terminal && s.terminal.kind+" "+s.terminal.socket')" "terminal records tmux and the test socket"
@@ -183,6 +227,7 @@ assert_eq "$HOME_X_BEFORE" "$([ -e "$HOME/x" ] && echo yes || echo no)" "x is no
 for l in agent-ready cell:queued worker:a; do "$STUB/gh" issue edit 13 --add-label "$l" > /dev/null; done
 OUT=$(FLEET_ENV_PROBE=two fleet cycle --apply --json 2>"$TMP/cycle2.err")
 wait_for_file "$REC/T1.4.json" || _fail "the second worker started" "no $REC/T1.4.json; $(cat "$TMP/cycle2.err")"
+register_pid "$(session 13 's.pid')"
 assert_eq "one" "$(rec T1.3 'r.env.FLEET_ENV_PROBE')" "the first launch sees its own value"
 assert_eq "two" "$(rec T1.4 'r.env.FLEET_ENV_PROBE')" "the second launch sees its own value, not the tmux server's"
 assert_eq "T1.3,T1.4" "$(tx list-windows -t "$SESSION:" -F '#{window_name}' 2>&1 | sort | paste -sd, -)" "the second launch adds a window to the same session"
