@@ -1,0 +1,28 @@
+{
+  "feature": "t0-1-relay-hangup",
+  "project": "nodots-orchestrator",
+  "branch": "feat/t0-1-relay-hangup",
+  "allowedPaths": [
+    "plugins/fleet/bin/fleet-worker-tty.js",
+    "plugins/fleet/tests/relay-hangup.test.sh"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/**",
+    "plugins/fleet/tests/stubs/**",
+    "plugins/fleet/ui/**",
+    "plugins/agentic-work-packages/**",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [],
+  "estimatedScope": "one bin file, one new test",
+  "execution": {
+    "model": "strongest",
+    "pattern": "implement+test",
+    "window": "autocompact default",
+    "agents": []
+  }
+}
