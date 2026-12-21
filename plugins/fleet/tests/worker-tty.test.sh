@@ -57,6 +57,10 @@ setup() {
       CLAUDE_STUB_RECORD_DIR: rec,
       CLAUDE_STUB_MODES: JSON.stringify(mode ? { [pkg]: mode } : {}),
       FLEET_ODD_VALUE: "a $(touch x) #(touch y) \"dq\" \x27sq\x27\nline two",
+      // macOS libc sets this on any process started without it, or with
+      // another uid in it. Set here as macOS would, so the env comparison
+      // stays exact on macOS too; on Linux it is one more variable.
+      __CF_USER_TEXT_ENCODING: "0x" + process.getuid().toString(16).toUpperCase() + ":0x0:0x0",
     };
     require("fs").writeFileSync(dir + "/env.json", JSON.stringify(env), { mode: 0o600 });
   ' "$1" "$2" "$3" "$REC"
@@ -65,6 +69,12 @@ setup() {
 # relay <case dir> <cwd> — runs the relay on that case; stdin is the caller's.
 relay() {
   "$NODE" "$RELAY" --log "$1/log" --exit "$1/exit" --prompt-file "$1/prompt" \
+    --env-file "$1/env.json" --cwd "$2" -- "$NODE" "$STUB"
+}
+# relay_bg <case dir> <cwd> — the same, for `relay_bg ... &`: the subshell
+# execs node, so $! is the relay's own pid and a signal to it reaches the relay.
+relay_bg() {
+  exec "$NODE" "$RELAY" --log "$1/log" --exit "$1/exit" --prompt-file "$1/prompt" \
     --env-file "$1/env.json" --cwd "$2" -- "$NODE" "$STUB"
 }
 
@@ -131,7 +141,8 @@ assert_eq "true" "$(node -e '
   const fs = require("fs");
   const want = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
   const got = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).env;
-  console.log(JSON.stringify(Object.keys(got).sort().map((k) => [k, got[k]])) === JSON.stringify(Object.keys(want).sort().map((k) => [k, want[k]])));
+  const diff = [...new Set([...Object.keys(want), ...Object.keys(got)])].filter((k) => want[k] !== got[k]);
+  console.log(diff.length ? "differs: " + JSON.stringify(diff.map((k) => [k, want[k], got[k]])) : "true");
 ' <(setup "$TMP/a-env" A.1 "" "" && cat "$TMP/a-env/env.json") "$REC/A.1.json")" "the stub's environment equals the env file's contents"
 assert_eq "$CWD_A" "$(json "$REC/A.1.json" 'r.cwd')" "the stub's cwd is --cwd"
 assert_eq '["-p"]' "$(json "$REC/S.1.json" 'JSON.stringify(r.argv)')" "the stub records its argv"
@@ -141,7 +152,7 @@ CWD_B="$TMP/cwd-b"; mkdir -p "$CWD_B"
 setup "$TMP/b" B.1 "hold:1500" "first"
 mkfifo "$TMP/b/in"
 exec 3<> "$TMP/b/in"
-relay "$TMP/b" "$CWD_B" < "$TMP/b/in" > "$TMP/b/out" 2>&1 3>&- &
+relay_bg "$TMP/b" "$CWD_B" < "$TMP/b/in" > "$TMP/b/out" 2>&1 3>&- &
 RP=$!; PIDS+=("$RP")
 wait_for_file "$REC/B.1.json" 10
 i=0; until [ "$(json "$REC/B.1.json" 'r.messages.length' 2> /dev/null)" = 1 ] || [ $i -ge 100 ]; do sleep 0.1; i=$((i + 1)); done
@@ -163,7 +174,7 @@ assert_contains "$(cat "$TMP/c/log")" "claude-stream stub: exit 3" "the stub's s
 
 echo "D. SIGTERM"
 setup "$TMP/d" D.1 "sigterm-record" "run until stopped"
-relay "$TMP/d" "$TMP" < /dev/null > "$TMP/d/out" 2>&1 &
+relay_bg "$TMP/d" "$TMP" < /dev/null > "$TMP/d/out" 2>&1 &
 RP=$!; PIDS+=("$RP")
 wait_for_file "$REC/D.1.json" 10
 i=0; until [ "$(json "$REC/D.1.json" 'r.messages.length' 2> /dev/null)" = 1 ] || [ $i -ge 100 ]; do sleep 0.1; i=$((i + 1)); done
@@ -182,7 +193,7 @@ setup "$TMP/e" E.1 "hold:1000" "$NASTY
 second prompt line"
 mkfifo "$TMP/e/in"
 exec 3<> "$TMP/e/in"
-relay "$TMP/e" "$CWD_E" < "$TMP/e/in" > "$TMP/e/out" 2>&1 3>&- &
+relay_bg "$TMP/e" "$CWD_E" < "$TMP/e/in" > "$TMP/e/out" 2>&1 3>&- &
 RP=$!; PIDS+=("$RP")
 wait_for_file "$REC/E.1.json" 10
 i=0; until [ "$(json "$REC/E.1.json" 'r.messages.length' 2> /dev/null)" = 1 ] || [ $i -ge 100 ]; do sleep 0.1; i=$((i + 1)); done
@@ -233,5 +244,47 @@ setup "$TMP/h" H.1 "" "x"
 out=$("$NODE" "$RELAY" --log "$TMP/h/log" --exit "$TMP/h/exit" --prompt-file "$TMP/h/prompt" --env-file "$TMP/h/env.json" --cwd "$TMP" -- "$NODE" "$FAKE" < /dev/null 2>&1); rc=$?
 assert_eq 0 "$rc" "the relay exits 0"
 assert_contains "$out" "not json at all" "the unparsed line is printed raw"
+
+echo "T. under a TTY, Ctrl-C and Ctrl-Z are keys, not signals to claude"
+if command -v python3 > /dev/null 2>&1; then
+  cat > "$TMP/drive_tty.py" <<'EOF'
+import os, pty, select, sys, time
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv(sys.argv[1], sys.argv[1:])
+buf = b''
+def read_until(pred, t=10):
+    global buf
+    end = time.time() + t
+    while not pred() and time.time() < end:
+        r, _, _ = select.select([fd], [], [], 0.1)
+        if r:
+            try:
+                d = os.read(fd, 4096)
+            except OSError:
+                return
+            if not d:
+                return
+            buf += d
+NOTICE = b'use fleet stop to end a worker'
+read_until(lambda: b'echo: ' in buf)
+os.write(fd, b'\x03')
+read_until(lambda: buf.count(NOTICE) >= 1)
+os.write(fd, b'\x1a')
+read_until(lambda: buf.count(NOTICE) >= 2)
+read_until(lambda: False, 15)
+_, st = os.waitpid(pid, 0)
+sys.stdout.write(buf.decode('utf8', 'replace'))
+sys.stdout.write('\nnotices=%d exit=%d\n' % (buf.count(NOTICE), os.waitstatus_to_exitcode(st)))
+EOF
+  setup "$TMP/t" T.1 "hold:3000" "tty prompt"
+  out=$(python3 -I "$TMP/drive_tty.py" "$NODE" "$RELAY" --log "$TMP/t/log" --exit "$TMP/t/exit" --prompt-file "$TMP/t/prompt" \
+    --env-file "$TMP/t/env.json" --cwd "$TMP" -- "$NODE" "$STUB" 2>&1)
+  assert_contains "$out" "notices=2 exit=0" "Ctrl-C and Ctrl-Z each print the notice, and the relay exits 0"
+  assert_eq 0 "$(cat "$TMP/t/exit" 2> /dev/null)" "claude got no signal: the exit file holds 0"
+  assert_contains "$out" "echo: tty prompt" "the relay prints the reply under a TTY"
+else
+  if [ -n "${CI:-}" ]; then _fail "T: python3 found" "python3 is needed for the pty test"; else echo "SKIP T: python3 not found"; fi
+fi
 
 finish
