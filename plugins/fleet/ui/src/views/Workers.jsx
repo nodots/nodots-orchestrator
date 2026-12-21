@@ -10,9 +10,11 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
+import IconButton from '@mui/material/IconButton';
 import Link from '@mui/material/Link';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
+import SvgIcon from '@mui/material/SvgIcon';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { get, send } from '../api.js';
@@ -121,8 +123,59 @@ function PackageList({ list, dispatchState }) {
   );
 }
 
-function SessionBlock({ detail, dispatchState, packages, now }) {
+// MUI's ContentCopy glyph, inline: the UI depends on @mui/material only, not
+// @mui/icons-material.
+function CopyIcon(props) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z" />
+    </SvgIcon>
+  );
+}
+
+// How to reach a worker running in tmux (N-D5): `fleet attach <package id>`,
+// with a copy button, and the tmux target under it. Only for a live, running
+// session whose record says tmux, on a fleet this machine runs: a detached
+// session, an ended one, and a drop fleet's (readOnly) have no terminal to
+// attach to here.
+export function attachCommand(session, readOnly) {
+  if (readOnly || !session) return null;
+  const t = session.terminal;
+  if (!t || t.kind !== 'tmux') return null;
+  if (!LIVE.includes(session.status) || !session.alive) return null;
+  return `fleet attach ${session.id}`;
+}
+
+function AttachLine({ command, target }) {
+  const [copy, setCopy] = useState(null);   // { ok: true } | { ok: false, message }
+  useEffect(() => { setCopy(null); }, [command]);
+  const onCopy = () => {
+    // A browser with no clipboard API throws here; it is reported like a refused write.
+    Promise.resolve().then(() => navigator.clipboard.writeText(command)).then(
+      () => setCopy({ ok: true }),
+      e => setCopy({ ok: false, message: (e && e.message) || String(e) }),
+    );
+  };
+  return (
+    <Box sx={{ mt: 1 }}>
+      <Stack direction="row" spacing={0.5} alignItems="center">
+        <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>{command}</Typography>
+        <IconButton size="small" aria-label={`Copy ${command}`} onClick={onCopy}>
+          <CopyIcon fontSize="inherit" />
+        </IconButton>
+        {copy && copy.ok && <Typography variant="caption" color="success.main">copied</Typography>}
+      </Stack>
+      {typeof target === 'string' && target && (
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ fontFamily: 'monospace' }}>{target}</Typography>
+      )}
+      {copy && !copy.ok && <Typography variant="caption" color="error.main" component="p">{`copy failed: ${copy.message}`}</Typography>}
+    </Box>
+  );
+}
+
+function SessionBlock({ detail, dispatchState, packages, now, readOnly }) {
   const s = detail.session;
+  const attach = attachCommand(s, readOnly);
   const pkg = packages.find(p => p.issue === s.issue);
   const history = dispatchState.status === 'ok' ? dispatchState.dispatches[s.id] || [] : null;
   return (
@@ -144,6 +197,7 @@ function SessionBlock({ detail, dispatchState, packages, now }) {
       {history === null
         ? <Typography variant="body2" color="text.secondary">dispatch history unknown</Typography>
         : history.map(d => <Typography key={d.n} variant="body2" color="text.secondary">{dispatchText(d)}</Typography>)}
+      {attach && <AttachLine command={attach} target={s.terminal.target} />}
     </Box>
   );
 }
@@ -210,7 +264,7 @@ function WorkerCard({ id, mode, detailState, dispatchState, packages, now, onSho
   } else if (session) {
     body = (
       <>
-        <SessionBlock detail={detail} dispatchState={dispatchState} packages={packages} now={now} />
+        <SessionBlock detail={detail} dispatchState={dispatchState} packages={packages} now={now} readOnly={readOnly} />
         {!readOnly && (
           <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
             <Button size="small" onClick={onShow}>Show log and worktree</Button>
