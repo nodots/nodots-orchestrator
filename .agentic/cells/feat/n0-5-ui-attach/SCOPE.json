@@ -1,0 +1,38 @@
+{
+  "feature": "n0-5-ui-attach",
+  "project": "nodots-orchestrator",
+  "branch": "feat/n0-5-ui-attach",
+  "allowedPaths": [
+    "plugins/fleet/ui/src/views/Workers.jsx",
+    "plugins/fleet/ui/test/workers-tmux.test.jsx",
+    "plugins/fleet/ui/e2e/workers-tmux.spec.js",
+    "plugins/fleet/ui/e2e/server.js",
+    "plugins/fleet/tests/fixtures/ui-tmux/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/ui/src/alarm-codes.js",
+    "plugins/fleet/ui/playwright.config.js",
+    "plugins/fleet/ui/dist/**",
+    "plugins/fleet/tests/fixtures/ui/**",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/agentic-work-packages/**",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [
+    "feat/n0-3-tmux-launch"
+  ],
+  "estimatedScope": "one view change, one vitest file, one playwright spec",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test",
+    "window": "autocompact default",
+    "agents": []
+  }
+}
