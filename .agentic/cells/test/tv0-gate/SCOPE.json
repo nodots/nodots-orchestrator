@@ -1,0 +1,38 @@
+{
+  "feature": "tv0-gate",
+  "project": "nodots-orchestrator",
+  "branch": "test/tv0-gate",
+  "allowedPaths": [
+    "plugins/fleet/tests/gate-tv0.test.sh",
+    "plugins/fleet/tests/fixtures/tv0/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/ui/**",
+    "plugins/fleet/tests/stubs/**",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/agentic-work-packages/**",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [
+    "feat/t0-1-relay-hangup",
+    "feat/t0-2-test-reaping",
+    "feat/t0-3-sync-open-pr",
+    "feat/t0-4-epic-body",
+    "feat/t0-5-epic-sync",
+    "feat/t0-6-docs"
+  ],
+  "estimatedScope": "one gate test file and fixtures",
+  "execution": {
+    "model": "strongest",
+    "pattern": "gate-verify",
+    "window": "autocompact default",
+    "agents": []
+  }
+}
