@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "sessions": {
+    "11": {
+      "issue": 11, "id": "N9.1", "worker": "a", "branch": "feat/n9-1", "attempt": 2, "tier": "default",
+      "startedAt": "2026-12-20T10:00:00.000Z", "status": "running",
+      "pid": @LIVE_PID@, "procStart": "@LIVE_START@",
+      "terminal": { "kind": "tmux", "socket": "@SOCKET@", "target": "@TARGET@" }
+    },
+    "15": {
+      "issue": 15, "id": "N9.1", "worker": "a", "branch": "feat/n9-1", "attempt": 1, "tier": "default",
+      "startedAt": "2026-12-19T10:00:00.000Z", "status": "exited",
+      "pid": @DEAD_PID@, "procStart": "jiffies:1",
+      "terminal": { "kind": "tmux", "socket": "@SOCKET@", "target": "fleet-old:7" }
+    },
+    "12": {
+      "issue": 12, "id": "N9.2", "worker": "b", "branch": "feat/n9-2", "attempt": 1, "tier": "default",
+      "startedAt": "2026-12-20T10:00:00.000Z", "status": "running",
+      "pid": @LIVE_PID@, "procStart": "@LIVE_START@",
+      "terminal": { "kind": "detached" }
+    },
+    "13": {
+      "issue": 13, "id": "N9.3", "worker": "c", "branch": "feat/n9-3", "attempt": 1, "tier": "default",
+      "startedAt": "2026-12-20T10:00:00.000Z", "status": "running",
+      "pid": @DEAD_PID@, "procStart": "@LIVE_START@",
+      "terminal": { "kind": "tmux", "socket": "@SOCKET@", "target": "fleet-x:3" }
+    },
+    "14": {
+      "issue": 14, "id": "N9.4", "worker": "d", "branch": "feat/n9-4", "attempt": 1, "tier": "default",
+      "startedAt": "2026-12-20T10:00:00.000Z", "status": "running",
+      "pid": @LIVE_PID@, "procStart": "jiffies:1",
+      "terminal": { "kind": "tmux", "socket": "@SOCKET@", "target": "fleet-x:4" }
+    },
+    "16": {
+      "issue": 16, "id": "N9.6", "worker": "a", "branch": "feat/n9-6", "attempt": 1, "tier": "default",
+      "startedAt": "2026-12-20T10:00:00.000Z", "status": "running",
+      "pid": @LIVE_PID@, "procStart": "@LIVE_START@"
+    }
+  },
+  "dispatches": {},
+  "streak": 0,
+  "latched": null,
+  "lastCycleId": null,
+  "unposted": []
+}
