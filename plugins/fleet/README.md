@@ -323,6 +323,63 @@ host repo it reads:
 | `programLabel` | absent | the label every package of the program carries, such as `program:payments`. The cycle, its sync, `fleet doctor` and `fleet ui` read only the issues carrying it, so a host repo with thousands of issues costs what the program costs. Absent, they list every issue in the host repo, and a repo past `FLEET_PAGE_LIMIT` (1000) issues fails the read. PRs are read by each package's head branch either way, never by listing a repo's PRs. |
 | `forge` | discovered | where the host repo and each target (`targets[].forge`) live: `{ "type": "github" }` or `{ "type": "gitea", "url": "https://git.example.com" }`. See [Gitea](#gitea). |
 | `readyForReview` | `false` | each cycle labels `ready-for-review` the open PRs a person is the next step on, and takes the label off the others (see [Ready for review](#ready-for-review)). Off, the stage does not run and no label is written. |
+| `notify` | absent | sends a desktop notice and an ntfy message for each new alarm, parked package and latch (see [Notices](#notices)). Absent, nothing is sent and no `notified.json` is written. |
+
+## Notices
+
+With a `notify` block, every `fleet cycle --apply` sends one notice per new
+event on each channel: to this machine's desktop and to an
+[ntfy](https://ntfy.sh) topic, which a phone can subscribe to.
+
+```json
+"notify": {
+  "desktop": true,
+  "uiUrl": "http://127.0.0.1:4310/",
+  "fleetId": "fleet.config",
+  "ntfy": { "server": "https://ntfy.sh", "topic": "acme-fleet-7f3a", "tokenEnv": "FLEET_NTFY_TOKEN" }
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `desktop` | `true` sends a desktop notice: `osascript` on macOS, `notify-send` elsewhere. Default `false`. |
+| `ntfy.server`, `ntfy.topic` | an `http(s)` server and a topic (`[A-Za-z0-9_-]`, 1 to 64 characters). The message is a POST to `<server>/<topic>`. |
+| `ntfy.tokenEnv` | the name of the environment variable that holds the ntfy access token (`[A-Z_][A-Z0-9_]*`). Optional; absent, the POST has no `Authorization`. |
+| `uiUrl` | the fleet UI's address. A notice links to it, with the view and the fleet in the fragment. Absent, a notice has no link. |
+| `fleetId` | the fleet's id in the UI: the config file's name without `.json`. The config does not know its own file name, so it is set here. |
+
+A `notify` block must turn on at least one channel, and an unknown key fails
+the config.
+
+**Events.** The cycle is the only source. At every return after it takes the
+lock, it computes the events that hold now:
+
+- `alarm:<code>:<issue or ->` for each alarm in the report, except `locked`,
+  `latched`, `wip-cap`, `no-movement` and `notice-failed`;
+- `parked:<issue>` for each session parked on a `BLOCKER.md`;
+- `latched` while the fleet is latched.
+
+**Once per event and channel.** `<stateDir>/notified.json` (0600) records, for
+each event, which channel has sent it. A channel is sent only while its flag is
+unset, so a failed desktop notice is retried on the next cycle without a second
+phone message. A full cycle removes the events that no longer hold, so an event
+that comes back is noticed again; a cycle that returns early only adds events.
+A dry run sends nothing and writes nothing. Every send is in the report's
+`notices` as `{ key, channel, ok, error }`; a failed one raises `notice-failed`,
+which is never itself noticed and does not change the cycle's exit code.
+
+**The token.** The token is read from the variable `tokenEnv` names, and a
+token outside `[A-Za-z0-9_.-]` is refused. curl reads it on stdin
+(`--config -`), never from its argv, and it is never written to state, a cycle
+file or the report. curl runs without a shell, the body goes as `--data-raw`
+(a body starting with `@` is text, not a file), and CR and LF are removed from
+every header value.
+
+**The link.** An alarm or the latch links to `<uiUrl>#view=alarms&fleet=<fleetId>`,
+a parked package to `#view=board`. The link carries no UI token, so opening it
+in a new tab asks for the token again: the one `fleet ui` printed when it
+started. `fleet ui --port 0` picks a new port on each start; give it a fixed
+`--port` for links that keep working.
 
 ## Gitea
 

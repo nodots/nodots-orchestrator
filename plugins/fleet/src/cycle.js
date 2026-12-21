@@ -37,6 +37,7 @@ const mergeMod = require('./merge');
 const provenance = require('./provenance');
 const progress = require('./progress');
 const readyMod = require('./ready');
+const notifyMod = require('./notify');
 const { requireReviewers, requireFleetCoordinator } = require('./config');
 
 const EXIT = { ok: 0, labelWriteFailed: 1, usage: 64, missingBinary: 69, internal: 70, truncated: 75, latched: 78, locked: 79, closed: 80 };
@@ -131,6 +132,14 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
 
   let state = store.load();
   let exit = EXIT.ok;
+  // Notices (src/notify.js): under --apply, at every return after the lock.
+  // An early return only adds events; the full cycle also prunes them.
+  const notices = full => {
+    if (!apply) return;
+    try { notifyMod.afterCycle(cfg, store, r, state, { full }); }
+    catch (e) { alarm('notice-failed', `notices: ${e.message}`); }
+  };
+  const early = out => { notices(false); return out; };
   try {
     // A closed fleet (close.js) runs no cycle, dry or applied: a close is
     // recorded here, or its epic issue is closed. An epic that cannot be read
@@ -144,12 +153,12 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
     if (closed) {
       alarm('fleet-closed', `the fleet is closed (${closed}); run \`fleet reopen --reason <text>\` to cycle it again`);
       r.outcome = 'alarm';
-      return { report: r, exit: EXIT.closed };
+      return early({ report: r, exit: EXIT.closed });
     }
     if (state.latched && apply) {
       alarm('latched', `stop condition fired at ${state.latched.at} after ${state.latched.streak} cycles without movement; run \`fleet resume --reason <text>\``);
       r.outcome = 'alarm'; r.streak = state.streak; r.latched = state.latched;
-      return { report: r, exit: EXIT.latched };
+      return early({ report: r, exit: EXIT.latched });
     }
 
     // 1. sync: derive cell:* labels; read the state it derived from.
@@ -159,7 +168,7 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
     if (sync.status !== 0 || !sync.state) {
       alarm('sync-failed', `sync-cells.sh exited ${sync.status === null ? sync.error : sync.status}: ${sync.stderr.trim().split('\n')[0] || 'no stderr'}`);
       r.outcome = 'alarm';
-      return { report: r, exit: sync.status === 75 ? EXIT.truncated : sync.status === 69 ? EXIT.missingBinary : EXIT.internal };
+      return early({ report: r, exit: sync.status === 75 ? EXIT.truncated : sync.status === 69 ? EXIT.missingBinary : EXIT.internal });
     }
     if (sync.failedWrites) { alarm('sync-label-write-failed', `${sync.failedWrites} label write(s) failed`); exit = EXIT.labelWriteFailed; }
     // A target whose review policy (read by the sync from its manifest) has no
@@ -169,19 +178,19 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
       if (e.code !== 'ECONFIG') throw e;
       alarm('config-invalid', e.message);
       r.outcome = 'alarm';
-      return { report: r, exit: EXIT.usage };
+      return early({ report: r, exit: EXIT.usage });
     }
     // With coordinators set, fleet's own login must be one: sync, assign and
     // promote write coordinator labels as it. Read once, before promote.
     if (cfg.coordinators.length) {
       const me = tracker.login(cfg.repo);
-      if (!me.ok) { alarm('login-failed', `gh api user: ${me.error}; with coordinators set, fleet cannot tell its own label writes from another account's`); r.outcome = 'alarm'; return { report: r, exit: EXIT.internal }; }
+      if (!me.ok) { alarm('login-failed', `gh api user: ${me.error}; with coordinators set, fleet cannot tell its own label writes from another account's`); r.outcome = 'alarm'; return early({ report: r, exit: EXIT.internal }); }
       try { requireFleetCoordinator(cfg, me.login); }
       catch (e) {
         if (e.code !== 'ECONFIG') throw e;
         alarm('config-invalid', e.message);
         r.outcome = 'alarm';
-        return { report: r, exit: EXIT.usage };
+        return early({ report: r, exit: EXIT.usage });
       }
     }
     for (const row of r.sync.changes) {
@@ -190,7 +199,7 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
 
     // Fresh issue list with bodies: promotion and launch read SCOPE.json from it.
     const list = tracker.listIssues(cfg.repo, { label: cfg.programLabel });
-    if (!list.ok) { alarm('issues-failed', list.error); r.outcome = 'alarm'; return { report: r, exit: list.truncated ? EXIT.truncated : EXIT.internal }; }
+    if (!list.ok) { alarm('issues-failed', list.error); r.outcome = 'alarm'; return early({ report: r, exit: list.truncated ? EXIT.truncated : EXIT.internal }); }
     // The epic's packages only, matching the sync's --epic: promotion, launch,
     // reap and the counts never act on another program in the same host repo.
     const epicIssues = list.issues.filter(i => scope.partOf(i.body) === cfg.epic);
@@ -241,7 +250,7 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
     if (asg.status !== 0 && asg.status !== 1) {
       alarm('assign-failed', `assign-cells.sh exited ${asg.status === null ? asg.error : asg.status}: ${asg.stderr.trim().split('\n')[0] || 'no stderr'}`);
       r.outcome = 'alarm';
-      return { report: r, exit: asg.status === 75 ? EXIT.truncated : asg.status === 69 ? EXIT.missingBinary : EXIT.internal };
+      return early({ report: r, exit: asg.status === 75 ? EXIT.truncated : asg.status === 69 ? EXIT.missingBinary : EXIT.internal });
     }
     if (asg.status === 1) { alarm('assign-label-write-failed', 'one or more worker labels failed to write'); exit = EXIT.labelWriteFailed; }
     r.assigned = asg.rows.filter(x => x.action === 'assign');
@@ -567,6 +576,9 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
       store.save(state);
     }
     r.streak = state.streak; r.latched = state.latched;
+    // After store.save and before writeCycle, so r.notices and notice-failed
+    // reach the cycle file and the epic comment.
+    notices(true);
 
     // 7. report
     if (apply) {

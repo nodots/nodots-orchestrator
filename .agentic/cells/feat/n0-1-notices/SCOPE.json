@@ -1,0 +1,49 @@
+{
+  "feature": "n0-1-notices",
+  "project": "nodots-orchestrator",
+  "branch": "feat/n0-1-notices",
+  "allowedPaths": [
+    "plugins/fleet/src/notify.js",
+    "plugins/fleet/src/cycle.js",
+    "plugins/fleet/src/config.js",
+    "plugins/fleet/ui/src/alarm-codes.js",
+    "plugins/fleet/fleet.config.example.json",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/fleet/SKILL.md",
+    "plugins/fleet/tests/notify.test.sh",
+    "plugins/fleet/tests/stubs/ntfy-server.js",
+    "plugins/fleet/tests/stubs/notify-recorder.sh",
+    "plugins/fleet/tests/fixtures/notify/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/launch.js",
+    "plugins/fleet/src/exec.js",
+    "plugins/fleet/src/stop.js",
+    "plugins/fleet/src/reap.js",
+    "plugins/fleet/src/store.js",
+    "plugins/fleet/src/report.js",
+    "plugins/fleet/src/snapshot.js",
+    "plugins/fleet/src/ui/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/ui/src/views/**",
+    "plugins/fleet/ui/src/components/**",
+    "plugins/fleet/ui/e2e/**",
+    "plugins/fleet/ui/dist/**",
+    "plugins/fleet/tests/fixtures/ui/**",
+    "plugins/fleet/tests/stubs/claude-stream.js",
+    "plugins/agentic-work-packages/**",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [],
+  "estimatedScope": "notify.js plus cycle and config wiring, one alarm code; one test file and two stubs",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test",
+    "window": "autocompact default",
+    "agents": []
+  }
+}

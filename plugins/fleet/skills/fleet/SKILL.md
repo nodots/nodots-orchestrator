@@ -131,6 +131,28 @@ answer 403), and never merges or unparks by itself. Its `cycle` action is the
 ordinary cycle, so a merge or an unpark that the cycle would do from the CLI is
 done from the UI too.
 
+## Notices
+
+With a `notify` block in the config (README §Notices), each applied cycle sends
+one desktop notice and one ntfy message for each new event:
+
+- `alarm:<code>:<issue or ->` for an alarm, except `locked`, `latched`,
+  `wip-cap`, `no-movement` and `notice-failed`;
+- `parked:<issue>` for a package parked on a `BLOCKER.md`;
+- `latched` while the fleet is latched.
+
+An event is sent once per channel. `<stateDir>/notified.json` records which
+channel has sent it, so a failed channel is retried alone on the next cycle.
+A full cycle forgets the events that no longer hold, so an event that comes
+back is noticed again. A dry run sends nothing. A failed send is in the
+report's `notices` with `ok: false` and raises `notice-failed`.
+
+A notice links to `notify.uiUrl` with `#view=alarms` (an alarm, the latch) or
+`#view=board` (a parked package) and `&fleet=<notify.fleetId>`. The link holds
+no UI token: a new tab asks for the token `fleet ui` printed. The ntfy token is
+read from the variable `notify.ntfy.tokenEnv` names and reaches curl on stdin
+only; it is never on a command line or in a file.
+
 ## Reading the report
 
 Every cycle ends in exactly one outcome (the cycle contract):
