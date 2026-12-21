@@ -28,9 +28,14 @@
  *     message it wrote. A message sent mid-turn joins the running turn
  *     (N-D7 c), so that result ends the worker's last turn;
  *   - writes claude's exit code, or 128 + signal number, to <exit>.tmp, renames
- *     it to --exit, and exits with it. SIGTERM and SIGHUP go on to claude.
+ *     it to --exit, and exits with it. SIGTERM and SIGHUP go on to claude;
+ *     a claude still alive FLEET_RELAY_KILL_GRACE_MS (default 5000) later is
+ *     SIGKILLed, and the relay ends with 128 + the signal it received (T-D8);
+ *   - treats its TTY hanging up (EOF or EIO on it) as SIGHUP. Ctrl-D under a
+ *     TTY is a key: the worker and its input go on.
  *
- * Bad argv exits 64 with a usage line, and starts, reads and writes nothing.
+ * Bad argv, or a FLEET_RELAY_KILL_GRACE_MS that is not a number, exits 64
+ * with a usage line, and starts, reads and writes nothing.
  * A missing or unreadable env file, prompt file or --cwd exits 66 after
  * writing the error to the log and the exit file.
  */
@@ -69,13 +74,31 @@ function parseArgs(argv) {
 }
 
 const opts = parseArgs(process.argv.slice(2));
+const graceMs = Number(process.env.FLEET_RELAY_KILL_GRACE_MS || 5000);
+if (!Number.isFinite(graceMs) || graceMs < 0) usage(`FLEET_RELAY_KILL_GRACE_MS is not a number of ms: ${process.env.FLEET_RELAY_KILL_GRACE_MS}`);
 const logFd = fs.openSync(opts.log, 'a', 0o600);
 const tty = Boolean(process.stdin.isTTY);
+
+// Build all three stdio streams now, while the terminal is up. Node creates
+// process.stderr on first access, and for a TTY that reopens the terminal's
+// device path (uv_tty_init). After a hangup (the tmux pane killed), that
+// open() of a pty with no master blocks forever on macOS, and the event loop
+// with it: the relay never reaps its child or writes the exit file (T0.1).
+// Node's own net.Socket._destroy reads process.stderr when the hung-up stdin
+// is destroyed, so not touching stderr in this file is not enough.
+for (const s of [process.stdout, process.stderr]) {
+  // A failed write to a hung-up or closed stdout/stderr is an event, never a
+  // throw. Under a TTY, EIO is the terminal hanging up.
+  s.on('error', (e) => {
+    try { fs.writeSync(logFd, `fleet-worker-tty: ${s === process.stdout ? 'stdout' : 'stderr'}: ${e.message}\n`); } catch (_) { /* nothing left to tell */ }
+    if (tty && e.code === 'EIO') hangup();
+  });
+}
 
 function logError(msg) {
   const line = `fleet-worker-tty: ${msg}\n`;
   try { fs.writeSync(logFd, line); } catch (_) { /* the log itself failed; stderr still has it */ }
-  process.stderr.write(line);
+  try { process.stderr.write(line); } catch (_) { /* stderr is gone; the log has it */ }
 }
 
 function writeExit(code) {
@@ -131,15 +154,22 @@ try {
 // --- output ----------------------------------------------------------------
 
 let rl = null;
+let ending = false; // claude has closed; the relay is finishing
 
+// Never throws: a failed write reaches the 'error' handlers above.
 function print(line) {
-  if (rl && tty) {
-    readline.clearLine(process.stdout, 0);
-    readline.cursorTo(process.stdout, 0);
-    process.stdout.write(`${line}\n`);
-    rl.prompt(true);
-  } else {
-    process.stdout.write(`${line}\n`);
+  try {
+    if (rl && tty) {
+      readline.clearLine(process.stdout, 0);
+      readline.cursorTo(process.stdout, 0);
+      process.stdout.write(`${line}\n`);
+      rl.prompt(true);
+    } else {
+      process.stdout.write(`${line}\n`);
+    }
+  } catch (e) {
+    try { fs.writeSync(logFd, `fleet-worker-tty: stdout: ${e.message}\n`); } catch (_) { /* nothing left to tell */ }
+    if (tty && e.code === 'EIO') hangup();
   }
 }
 
@@ -246,31 +276,70 @@ function handleLine(line) {
 child.on('close', (code, signal) => {
   if (spawnFailed) return;
   const rc = code !== null ? code : 128 + (os.constants.signals[signal] || 0);
+  ending = true;
   if (rl) rl.close();
   finish(rc);
 });
 
-for (const sig of ['SIGTERM', 'SIGHUP']) {
-  process.on(sig, () => {
-    try { child.kill(sig); } catch (e) { logError(`cannot pass ${sig} on: ${e.message}`); }
-  });
+// SIGTERM and SIGHUP go on to claude. A claude still alive after the grace
+// period is SIGKILLed, and the relay ends with 128 + the signal it received.
+let graceTimer = null;
+function onSignal(sig) {
+  try { child.kill(sig); } catch (e) { logError(`cannot pass ${sig} on: ${e.message}`); }
+  if (graceTimer) return;
+  graceTimer = setTimeout(() => {
+    logError(`claude outlived ${sig} by ${graceMs} ms; sending SIGKILL`);
+    try { child.kill('SIGKILL'); } catch (e) { logError(`cannot SIGKILL claude: ${e.message}`); }
+    finish(128 + os.constants.signals[sig]);
+  }, graceMs);
+}
+for (const sig of ['SIGTERM', 'SIGHUP']) process.on(sig, () => onSignal(sig));
+
+// The controlling TTY hanging up (EOF or EIO on it) is a SIGHUP.
+let hungUp = false;
+function hangup() {
+  if (hungUp) return;
+  hungUp = true;
+  logError('the terminal hung up');
+  onSignal('SIGHUP');
 }
 
 send(prompt);
 
 // --- typed lines -----------------------------------------------------------
 
-rl = readline.createInterface({ input: process.stdin, output: tty ? process.stdout : undefined, terminal: tty, crlfDelay: Infinity });
 if (tty) {
-  const notice = () => print('use fleet stop to end a worker');
-  rl.on('SIGINT', notice);
-  rl.on('SIGTSTP', notice);
-  rl.setPrompt('> ');
-  rl.prompt();
+  // Readline runs the TTY raw, so Ctrl-D is a key, not an EOF: a read that
+  // ends or fails is the terminal hanging up. These listeners run before
+  // readline's own, so the 'close' below sees hungUp.
+  process.stdin.on('end', hangup);
+  process.stdin.on('error', (e) => {
+    try { fs.writeSync(logFd, `fleet-worker-tty: stdin: ${e.message}\n`); } catch (_) { /* nothing left to tell */ }
+    hangup();
+  });
 }
-rl.on('line', (line) => {
-  if (line.trim()) send(line);
-  else if (tty) rl.prompt();
-});
-// The relay's own stdin ending (a pipe at EOF, Ctrl-D) does not end claude's.
-rl.on('close', () => { rl = null; });
+
+function openReadline() {
+  rl = readline.createInterface({ input: process.stdin, output: tty ? process.stdout : undefined, terminal: tty, crlfDelay: Infinity });
+  if (tty) {
+    const notice = () => print('use fleet stop to end a worker');
+    rl.on('SIGINT', notice);
+    rl.on('SIGTSTP', notice);
+    rl.setPrompt('> ');
+    rl.prompt();
+  }
+  rl.on('line', (line) => {
+    if (line.trim()) send(line);
+    else if (tty) rl.prompt();
+  });
+  // The relay's own stdin ending (a pipe at EOF) does not end claude's. Under
+  // a TTY, readline closes on Ctrl-D; the worker goes on, and so does input.
+  rl.on('close', () => {
+    rl = null;
+    if (tty && !hungUp && !ending) {
+      print('use fleet stop to end a worker');
+      openReadline();
+    }
+  });
+}
+openReadline();
