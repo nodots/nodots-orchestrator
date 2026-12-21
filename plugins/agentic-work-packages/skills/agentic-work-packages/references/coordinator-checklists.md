@@ -42,6 +42,11 @@ plan:
 [ ] Log the wave and the session in the progress log
 ```
 
+Under the `fleet` runtime, `fleet cycle --apply` appends one line per cycle
+with movement (a dispatch is movement) between the `<!-- fleet:progress -->`
+markers. The session entry stays yours, written outside the markers
+(`epic.md` item 11).
+
 ### 1. Review blocked packages
 
 For each package carrying `cell:blocked`, read the issue and the `BLOCKER.md`
@@ -135,6 +140,11 @@ The pre-merge checks, the merge steps, merge failures and rollback are in
 [ ] Record each merge in the progress log
 [ ] Re-run sync-cells.sh so labels follow the merges
 ```
+
+Under the `fleet` runtime, the next `fleet cycle --apply` checks each merged
+package's `- [ ] #N · <ID> <title>` line on the epic and logs the merge between
+the `<!-- fleet:progress -->` markers. Ticking any other line, and the merge
+entry with its checks (`merge-procedure.md` §Record keeping), stay yours.
 
 - A package whose dependency has not merged waits.
 - If a rebase changed the head, the evidence stamp is void; the worker re-runs

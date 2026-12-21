@@ -61,7 +61,7 @@ Nothing dispatches until you approve the plan (`references/epic.md`).
 | "ETA?" / "ETA to complete the epic?" | An estimate from what is left and the pace so far. |
 | "Anything for me?" / "Any open PRs?" | What needs your decision or your merge, with links. |
 | "Why are we stopped?" / "Why did the worker go quiet?" | Reads the fleet report, the worker log or the `BLOCKER.md`, and says why. |
-| "Are the GitHub issues up to date?" | Checks the epic's checkboxes and progress log against merged PRs and fixes the gaps. |
+| "Are the GitHub issues up to date?" | Checks the epic's checkboxes and progress log against merged PRs and fixes the gaps. Under fleet, the cycle checks merged packages' lines and appends its own progress lines; the session reads the cycle's `epic:` lines for a race or a missing marker, and fixes the rest. |
 | "What remains to complete the epic?" | Unmerged packages and gates, and what each is waiting on. |
 
 ## 5. Decide
@@ -99,7 +99,7 @@ You merge unless you delegate it. The session works from what you report.
 | You say | The session |
 |---|---|
 | "Give me a link to the PR." / "Can I review #452 now?" | Links it, with its CI state and stamp. |
-| "Merged." / "#717 merged." / "Both merged." | Ticks the epic, updates the progress log, promotes packages whose dependencies are now met, and dispatches. |
+| "Merged." / "#717 merged." / "Both merged." | Ticks the epic, updates the progress log, promotes packages whose dependencies are now met, and dispatches. Under fleet, the next `fleet cycle --apply` ticks the line and logs the merge; the session adds what fleet cannot see. |
 | "Close #685, tick it, start P0.1." | Exactly that. |
 | "#709 has conflicts." / "#83 fails CI." | Gets the branch fixed, re-tested and re-stamped. |
 | "Merge it when green." / "Keep going, merge them as they go green." | Waits for green CI, then merges, and keeps going. |
@@ -151,7 +151,10 @@ The references require these, so you never have to ask for them:
 
 - The epic's checklist is ticked and its progress log updated as packages
   land, so progress can be followed on the tracker (`epic.md`,
-  `coordination.md`).
+  `coordination.md`). Under fleet, `fleet cycle --apply` checks each merged
+  package's `- [ ] #N · <ID> <title>` line and appends its progress lines
+  between the `<!-- fleet:progress -->` markers; the coordinator ticks any
+  other line and writes the entries fleet cannot see, outside the markers.
 - A PR goes into the merge order only with green CI (`coordinator-checklists.md`).
 - Decisions that constrain later work go in the epic's decisions log.
 - A PR is not reported as ready while its CI is red; decisions come all at

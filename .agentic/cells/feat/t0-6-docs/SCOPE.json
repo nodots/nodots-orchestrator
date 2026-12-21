@@ -1,0 +1,40 @@
+{
+  "feature": "t0-6-docs",
+  "project": "nodots-orchestrator",
+  "branch": "feat/t0-6-docs",
+  "allowedPaths": [
+    "plugins/fleet/skills/fleet/SKILL.md",
+    "plugins/fleet/README.md",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/references/epic.md",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/references/coordination.md",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/references/cheat-sheet.md",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/references/merge-procedure.md",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/references/coordinator-checklists.md",
+    "docs/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/ui/**",
+    "plugins/fleet/tests/**",
+    "plugins/agentic-work-packages/hooks/**",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/**",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/references/adapter-github.md",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [
+    "feat/t0-3-sync-open-pr",
+    "feat/t0-5-epic-sync"
+  ],
+  "estimatedScope": "docs only",
+  "execution": {
+    "model": "default",
+    "pattern": "solo",
+    "window": "autocompact default",
+    "agents": []
+  }
+}

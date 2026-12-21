@@ -198,7 +198,8 @@ Every cycle ends in exactly one outcome (the cycle contract):
     Another worker (or account) owns it. Do not take it over; find out who.
   - `launch-push`: the plain push was rejected. Same meaning as `launch-claim`.
   - `unlaunchable`: the issue's `### SCOPE.json` block is missing, invalid, or
-    names an empty lane. Fix the issue body; the runtime never edits it.
+    names an empty lane. Fix the issue body; the runtime never edits a
+    package issue body.
     A `cheapest` package with no `execution.verifiedBy` is refused the same way.
   - `launch-ci-disabled`: the target repo has no enabled CI workflow. Enable
     one; nothing was launched for that target.
@@ -400,6 +401,32 @@ Every cycle ends in exactly one outcome (the cycle contract):
     is closed). The cycle ran nothing and exits 80; a daemon stops cycling
     the config. If the fleet has more work, `fleet reopen --reason "<why>"`,
     then restart its daemon.
+  - `epic-edit-failed`: the epic body could not be brought up to date. Its
+    read, its re-read before the edit, its render or the edit failed, or the
+    new body is over 65,536 characters; the detail names which. Nothing was
+    written to the epic, the pending progress lines stay in
+    `state.epicPending` for the next cycle, and the exit code is unchanged.
+    Without movement the cycle is an alarm, because a person must look. Fix
+    the cause (auth, a body near the size limit) and run again.
+
+**Epic** lines (`epic: …`) say what the cycle did to the epic body, in its
+fleet-owned places only (see "What it does not do"): `epic: check #<n>` for each
+checklist line checked, `epic: progress +<k>` for progress lines appended,
+`epic: progress capped, <k> earlier lines summarized` past 200 lines, and
+`epic: settings changed`. A dry run reads the body, edits nothing, and lists
+the same lines as the change it would make. The lines also carry notes, which
+are not alarms:
+
+- `epic-body-raced`: the body changed between the cycle's first read and the
+  re-read just before the edit, so nothing was written. The next cycle tries
+  again; the pending progress lines are kept.
+- `epic-region-missing:<name>`: the region `progress` or `settings` has no
+  whole-line start marker or no end marker. That region is skipped; the
+  checklist and the other region still apply. Fleet never inserts a marker:
+  add the pair to the epic (`references/epic.md`) if you want the region kept.
+- `epic-region-invalid:<name>`: the region has a duplicate whole-line marker,
+  or its end marker comes before its start. That region is skipped the same
+  way; remove the extra marker or put the pair in order.
 
 Each **Launched** row ends in its standards: ` · standards: <check names>
 (<n> of <m> rules in lane)`, the checks the worker was told to run and how many
@@ -506,6 +533,14 @@ latch, and binding a worker id to an account for `external` workers
 It does not launch, signal or read another account's session. Workers with
 `mode: external` are labeled and observed only; those accounts run
 `fleet claim` and `fleet claim --resume`. `mode: cloud` is a seam that
-reports "not implemented" until the cloud spike is done. It never edits an
-issue body or a `SCOPE.json`, never hand-sets a `cell:*` label, and never
-reads `HANDOFF.md` to decide anything.
+reports "not implemented" until the cloud spike is done. It edits an issue
+body only in three fleet-owned places of the epic body, never a package issue
+body (epic #460, T-D1): a checklist line
+`- [ ] #<n> · …` it checks when `<n>` is a package of the epic and is
+`cell:merged`, the lines between the whole-line progress markers
+`<!-- fleet:progress -->` and `<!-- /fleet:progress -->`, and the lines between
+the whole-line settings markers `<!-- fleet:settings -->` and
+`<!-- /fleet:settings -->`. Every other byte of the epic body is left as it
+was; it never unchecks a line and never inserts a marker. It never edits a
+`SCOPE.json`, never hand-sets a `cell:*` label, and
+never reads `HANDOFF.md` to decide anything.

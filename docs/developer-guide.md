@@ -140,8 +140,12 @@ so the same derivation runs over a fixture.
 | `stamp.js` | module: the one definition of a `VERIFIED` stamp and of "current" | required by `sync-cells.sh`, `check-stamp.js`, `metrics.js` |
 
 `sync-cells.sh` precedence, first match wins: PR merged → `cell:merged`; PR open
-with a current stamp → `cell:awaiting-review`; `BLOCKER.md` on the branch →
-`cell:blocked`; branch, no PR → `cell:active`; otherwise unchanged.
+with a current stamp → `cell:awaiting-review` (`cell:awaiting-reviewer` while
+the review policy is not met); PR open, `[VERIFY]:`, no current stamp →
+`cell:awaiting-lab`; `BLOCKER.md` on the branch → `cell:blocked`; PR open, not
+`[VERIFY]:`, no current stamp → `cell:active` (reason
+`PR #<n> open, no current VERIFIED stamp`); branch, no PR → `cell:active`;
+otherwise unchanged. The script's header comment is the authority.
 
 Exit codes shared by the scripts: `0` ok, `1` a label write failed, `64` usage,
 `66` no such `--state` file, `69` missing binary, `70` internal, `75` the

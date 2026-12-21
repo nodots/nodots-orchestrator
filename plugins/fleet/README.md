@@ -5,12 +5,16 @@ pass:
 
 ```
 fleet cycle --apply
-  lock → sync-cells.sh --apply → promote → assign-cells.sh --apply → reap → verify → review → rework → merge → ready → launch → report → unlock
+  lock → sync-cells.sh --apply → promote → assign-cells.sh --apply → reap → verify → review → rework → merge → ready → launch → epic → report → unlock
 ```
 
 - **sync** derives every `cell:*` label from branches, PRs and `BLOCKER.md`
   (the plugin's script; fleet reads its state through `--emit-state`). It runs
-  with `--epic <epic>`, so only the config's epic's packages are derived.
+  with `--epic <epic>`, so only the config's epic's packages are derived. An
+  open PR that is not `[VERIFY]:`, has no current `VERIFIED` stamp and no
+  `BLOCKER.md` on its branch derives `cell:active`, reason
+  `PR #<n> open, no current VERIFIED stamp`: the package holds a WIP slot and
+  is never left at `cell:queued` while its PR is open.
 - **provenance**, right after sync, only with `coordinators` set (see
   [Coordinators](#coordinators)): a package whose `agent-ready`, `cell:*` or
   `worker:*` label was applied by another account is held out of every later
@@ -128,6 +132,9 @@ fleet cycle --apply
   (`src/ready.js`; see [Ready for review](#ready-for-review)): each open PR
   against a target's base ref gets the `ready-for-review` label when a person
   is its next step, and loses it otherwise.
+- **epic**, on a full cycle only, brings the epic body's fleet-owned lines and
+  regions up to date under `--apply`, and in a dry run prints the change it
+  would make; see [The epic body](#the-epic-body).
 - **report** posts one Movement / Exhaustion / Alarm comment on the epic, with
   a marker so a re-post is a no-op, and keeps the no-movement streak that
   latches the fleet after `noMovementLimit` cycles. For a config with a verify
@@ -156,6 +163,87 @@ systemd, set `KillMode=process` on the unit: the default
 `KillMode=control-group` kills every worker a `Type=oneshot` cycle launched as
 soon as the cycle exits, and each later cycle reports `worker-vanished`.
 `DAEMON.md` has a complete unit.
+
+## The epic body
+
+Fleet keeps the epic current, not only its labels (epic #460, decisions T-D1
+to T-D7). `src/epic-body.js` computes the change as a pure function, and the
+cycle's epic stage (`src/cycle.js`, `epicStage`) reads, guards and writes it.
+
+**The rule (T-D1).** The runtime edits an issue body only in three fleet-owned
+places of the epic body, never a package issue body, and every other byte of
+the epic body stays as it was:
+
+1. a checklist line `- [ ] #<n> · …`, which becomes `- [x] #<n> · …` when
+   `<n>` is a package of this epic and is `cell:merged`;
+2. the lines between a line that is exactly `<!-- fleet:progress -->` and a
+   line that is exactly `<!-- /fleet:progress -->`;
+3. the lines between a line that is exactly `<!-- fleet:settings -->` and a
+   line that is exactly `<!-- /fleet:settings -->`.
+
+A marker counts only when it is the whole line; trailing whitespace and a CR
+are allowed. A marker inside other text is text. Fleet never inserts a
+marker, and it never edits a `SCOPE.json` block.
+
+**Checking, never unchecking (T-D2).** Only a line that starts exactly
+`- [ ] #<n> ·` is touched. Fleet checks it and never unchecks a line: a person
+may check one by hand for a package dropped or folded into another, and a
+reverted package is re-cut as a new package with a new line.
+
+**Concurrency (T-D3).** GitHub has no conditional update for an issue body, so
+the guard is two reads:
+
+1. The cycle reads the body and renders the new one. If they are identical, it
+   makes no call.
+2. Immediately before `gh issue edit <epic> --body-file -` it reads the body
+   again. If the two reads differ, it writes nothing, notes `epic-body-raced`,
+   and tries again next cycle.
+
+**The window.** A person's edit that lands between the second read and the
+write is lost. The window is one `gh` round trip. It is accepted: edit the
+epic between cycles, or check your edit after the next cycle.
+
+**When (T-D4).** Under `--apply`, on a full cycle only: after the state is
+saved and before the notices and the report. An early return (`locked`,
+`latched`, a sync or issue-read failure) skips it. A failed read, re-read,
+render or edit, or a new body over 65,536 characters, raises the alarm
+`epic-edit-failed`, whose detail names which. Nothing is written, and the
+pending progress lines are kept. The code ends in `-failed`, so a cycle with no
+movement is an alarm; the exit code is unchanged. A dry run reads the body,
+edits nothing, and lists each would-be change in the text report as
+`epic: …` lines.
+
+**Progress lines (T-D5).** Each line in the progress region is
+
+```
+- <YYYY-MM-DD HH:MMZ> · <key> · <one-line text>
+```
+
+- a cycle with movement: key = the cycle id, text = the report's one-line
+  summary (`report.summarize`);
+- a cycle that latched: key = the cycle id, text = the latch reason;
+- each `fleet resume`: key = `resume@<at>`, text = `resumed: <reason>`.
+
+A gate package's merge is a movement line. An alarm or exhaustion cycle adds
+no line. Text is one line: CR and LF become spaces, and `<!--` and `-->` are
+escaped. Pending lines live in `state.epicPending` until an edit puts them in
+the region, so a race, a failed edit or an overwritten region is repaired next
+cycle; a key already in the region is not appended again, and a dry run never
+changes the queue. Existing lines are never rewritten. Past 200 lines, the
+oldest are replaced by one line,
+`- … <k> earlier lines: see the fleet-cycle comments`.
+
+**Settings region (T-D6).** Rendered from the loaded config and replaced whole
+when it differs: `wipCap`, `noMovementLimit`, the workers as `<id> (<mode>)`,
+each target's `integrationBranch` and `autoMerge`, and under `notify` only the
+names of the configured channels, never a server, topic, URL or token.
+
+**Markers absent or invalid (T-D7).** A region with no start or no end marker
+gets the note `epic-region-missing:<name>`; one with a duplicate whole-line
+marker, or its end before its start, gets `epic-region-invalid:<name>`. That
+region is skipped; the checklist and the other region still apply. To have a
+region kept, add the marker pair to the epic: the epic template
+(`references/epic.md`) carries both pairs.
 
 ## Install
 
