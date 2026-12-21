@@ -32,7 +32,8 @@ pick one and keep it ticked.
 epic                    Large feature or collection of related issues
 agent-ready             No human judgement needed — safe to dispatch
 cell:queued             Dependencies merged, waiting for capacity
-cell:active             An agent is working it
+cell:active             An agent is working it: a branch, or a PR open
+                        without a current VERIFIED stamp
 cell:awaiting-lab       PR open for the verifier, no current VERIFIED stamp
 cell:awaiting-review    PR open, needs human review
 cell:blocked            Agent stopped, needs coordinator action
@@ -124,8 +125,14 @@ branches and the PRs, and sets each `cell:*` label from what it finds:
 | PR open with a current `VERIFIED` stamp | `cell:awaiting-review` |
 | PR open, title `[VERIFY]:`, no current stamp | `cell:awaiting-lab` |
 | `BLOCKER.md` on the branch | `cell:blocked` |
+| PR open, not `[VERIFY]:`, no current stamp | `cell:active` |
 | branch exists, no PR | `cell:active` |
 | none of the above | unchanged |
+
+First match wins, top to bottom. A package with an open PR and no `BLOCKER.md`
+is never left `cell:queued` (T-D10): until its PR carries a current stamp, the
+worker still owns it, so it reads `cell:active` and counts against the WIP cap.
+A push after the stamp returns it to `cell:active` the same way.
 
 ```bash
 # what would change

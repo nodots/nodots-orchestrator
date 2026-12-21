@@ -15,8 +15,10 @@
 #      ... and the review policy not met       -> cell:awaiting-reviewer
 #   3. PR open, title [VERIFY]:, no current stamp -> cell:awaiting-lab
 #   4. BLOCKER.md present on the branch        -> cell:blocked
-#   5. branch exists, no PR                    -> cell:active
-#   6. none of the above                       -> unchanged
+#   5. PR open, not [VERIFY]:, no current stamp -> cell:active
+#      the worker owns the package until it stamps, so it holds a WIP slot
+#   6. branch exists, no PR                    -> cell:active
+#   7. none of the above                       -> unchanged
 #
 # "Current" means the stamp's sha is the PR's head sha. A push after the stamp
 # voids it: the evidence was produced by a tree that is no longer the one under
@@ -174,6 +176,13 @@ function derive(issue, policies, defaults) {
   }
   if (issue.blockerOnBranch) {
     return ['cell:blocked', `BLOCKER.md on ${issue.branch}`];
+  }
+  // An open PR short of a current stamp is still the worker's: a [READY]: PR
+  // before its stamp, or one pushed past it. Left to "no rule matched", it kept
+  // cell:queued with the PR open (#449) and fell out of the WIP count. A
+  // [VERIFY]: PR and a stamped PR returned above.
+  if (pr && String(pr.state).toUpperCase() === 'OPEN') {
+    return ['cell:active', `PR #${pr.number} open, no current VERIFIED stamp`];
   }
   if (issue.branchExists && !pr) {
     return ['cell:active', `branch ${issue.branch} exists, no PR`];
