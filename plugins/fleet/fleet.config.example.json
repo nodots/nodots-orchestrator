@@ -22,5 +22,11 @@
   "maxEscalations": 2,
   "noMovementLimit": 3,
   "maxCycleMinutes": 30,
-  "models": { "cheapest": "haiku", "default": null, "strongest": "opus" }
+  "models": { "cheapest": "haiku", "default": null, "strongest": "opus" },
+  "notify": {
+    "desktop": true,
+    "uiUrl": "http://127.0.0.1:4310/",
+    "fleetId": "fleet.config",
+    "ntfy": { "server": "https://ntfy.sh", "topic": "acme-fleet-7f3a", "tokenEnv": "FLEET_NTFY_TOKEN" }
+  }
 }

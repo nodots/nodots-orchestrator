@@ -213,6 +213,47 @@ function requireFleetCoordinator(c, login) {
   fail(`coordinators (${c.coordinators.join(', ')}) does not include ${login}, the account fleet's gh runs as; sync, assign and promote write labels as it, so every package would be held. Add ${login} to coordinators`);
 }
 
+// notify: notices of new alarms, parked packages and the latch (src/notify.js).
+// Absent, nothing is sent. Channels are opt-in: desktop: true, and/or ntfy.
+// The ntfy token is never in the config: tokenEnv names the variable holding it.
+const NOTIFY_KEYS = new Set(['desktop', 'uiUrl', 'fleetId', 'ntfy']);
+const NTFY_KEYS = new Set(['server', 'topic', 'tokenEnv']);
+const NTFY_TOPIC = /^[A-Za-z0-9_-]{1,64}$/;
+const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
+function httpUrl(v, at) {
+  let u;
+  try { u = new URL(String(v)); } catch { fail(`${at} [${v}] is not a URL`); }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') fail(`${at} [${v}] must be http or https`);
+  if (u.username || u.password) fail(`${at} must not carry credentials`);
+  return String(v);
+}
+function validateNotify(n) {
+  if (n === undefined) return undefined;
+  if (!n || typeof n !== 'object' || Array.isArray(n)) fail('notify must be an object {desktop, uiUrl, fleetId, ntfy}');
+  for (const k of Object.keys(n)) if (!NOTIFY_KEYS.has(k)) fail(`notify.${k} is not a notify key (${[...NOTIFY_KEYS].join(', ')})`);
+  const out = { desktop: false };
+  if (n.desktop !== undefined) {
+    if (typeof n.desktop !== 'boolean') fail(`notify.desktop [${n.desktop}] must be true or false`);
+    out.desktop = n.desktop;
+  }
+  if (n.uiUrl !== undefined) out.uiUrl = httpUrl(n.uiUrl, 'notify.uiUrl');
+  if (n.fleetId !== undefined) {
+    if (typeof n.fleetId !== 'string' || !n.fleetId.trim()) fail(`notify.fleetId [${n.fleetId}] must be a non-empty string`);
+    out.fleetId = n.fleetId;
+  }
+  if (n.ntfy !== undefined) {
+    const t = n.ntfy;
+    if (!t || typeof t !== 'object' || Array.isArray(t)) fail('notify.ntfy must be an object {server, topic, tokenEnv}');
+    for (const k of Object.keys(t)) if (!NTFY_KEYS.has(k)) fail(`notify.ntfy.${k} is not an ntfy key (${[...NTFY_KEYS].join(', ')}); the token goes in the variable tokenEnv names`);
+    const server = httpUrl(t.server, 'notify.ntfy.server');
+    if (typeof t.topic !== 'string' || !NTFY_TOPIC.test(t.topic)) fail(`notify.ntfy.topic [${t.topic}] must match ${NTFY_TOPIC}`);
+    if (t.tokenEnv !== undefined && (typeof t.tokenEnv !== 'string' || !ENV_NAME.test(t.tokenEnv))) fail(`notify.ntfy.tokenEnv [${t.tokenEnv}] must match ${ENV_NAME}`);
+    out.ntfy = { server, topic: t.topic, ...(t.tokenEnv !== undefined ? { tokenEnv: t.tokenEnv } : {}) };
+  }
+  if (!out.desktop && !out.ntfy) fail('notify turns on no channel: set notify.desktop to true, or notify.ntfy');
+  return out;
+}
+
 function validate(raw, baseDir) {
   const c = { ...DEFAULTS, ...raw, models: { ...DEFAULTS.models, ...(raw.models || {}) } };
 
@@ -273,6 +314,8 @@ function validate(raw, baseDir) {
   if (typeof c.readyForReview !== 'boolean') fail(`readyForReview [${c.readyForReview}] must be true or false`);
   c.reviewers = validateReviewers(raw.reviewers);
   c.coordinators = validateCoordinators(raw.coordinators);
+  c.notify = validateNotify(raw.notify);
+  if (c.notify === undefined) delete c.notify;
 
   const first = c.targets[0];
   const repoName = first.repo.split('/')[1];
@@ -289,6 +332,16 @@ function validate(raw, baseDir) {
     git: process.env.GIT_BIN || (c.bins && c.bins.git) || 'git',
     claude: process.env.CLAUDE_BIN || (c.bins && c.bins.claude) || 'claude',
   };
+  // The notice binaries, only with a notify block: `fleet doctor` runs every
+  // bin with --version, and a config without notify needs neither. Without a
+  // named notifier, notify.js uses osascript on macOS and notify-send elsewhere;
+  // FLEET_NOTIFIER_BIN replaces both in tests.
+  if (c.notify) {
+    const named = raw.bins || {};
+    c.bins.curl = process.env.CURL_BIN || named.curl || 'curl';
+    const notifier = process.env.FLEET_NOTIFIER_BIN || named.notifier;
+    if (notifier) c.bins.notifier = notifier;
+  }
   forgeConfig.resolve(c, raw, c.bins.git);
 
   c.workerIds = Object.keys(c.workers);

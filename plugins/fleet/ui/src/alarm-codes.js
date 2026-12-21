@@ -222,6 +222,10 @@ const ENTRIES = {
     'Removing agent-ready failed (the next cycle tries again), or the hold comment failed after the label came off.',
     'In the second case read the reviews yourself; adding agent-ready back runs the check again.'),
 
+  'notice-failed': fix(
+    'A notice (notify in fleet.config.json) was not sent on one channel: the ntfy POST failed, its token was refused or unset, the desktop notifier failed, or notified.json could not be read. The detail names the event and the channel. The cycle\'s outcome and exit code are unchanged, and this alarm is never itself a notice.',
+    'Fix the cause in the detail; the next cycle sends that channel again, and only that channel.'),
+
   ...LAUNCH,
 };
 
