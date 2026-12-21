@@ -1,0 +1,37 @@
+{
+  "feature": "nv0-gate",
+  "project": "nodots-orchestrator",
+  "branch": "test/nv0-gate",
+  "allowedPaths": [
+    "plugins/fleet/tests/gate-nv0.test.sh",
+    "plugins/fleet/tests/fixtures/nv0/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/ui/**",
+    "plugins/fleet/tests/stubs/**",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/agentic-work-packages/**",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [
+    "feat/n0-1-notices",
+    "feat/n0-2-worker-tty",
+    "feat/n0-3-tmux-launch",
+    "feat/n0-4-fleet-attach",
+    "feat/n0-5-ui-attach"
+  ],
+  "estimatedScope": "one gate test file and fixtures",
+  "execution": {
+    "model": "strongest",
+    "pattern": "gate-verify",
+    "window": "autocompact default",
+    "agents": []
+  }
+}
