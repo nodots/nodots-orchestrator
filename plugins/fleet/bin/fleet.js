@@ -30,6 +30,9 @@
  *   fleet export [--config <file>] [--out <file> | --dry-run] [--host <label>]
  *                                                       one fleet-snapshot/1 of this fleet, local paths, pids and
  *                                                       tokens removed: --out writes it (0600), --dry-run prints it
+ *   fleet attach <package-id | #issue | issue> [--config <file>] [--print]
+ *                                                       attach to a live tmux worker's window (--print: print the
+ *                                                       tmux command); 65 detached worker, 66 not alive
  *
  * Config: --config, else FLEET_CONFIG, else ./fleet.config.json.
  * Exit codes: 0 ok · 1 a label write failed, a claim refused, or a stop's tracker write failed ·
@@ -45,7 +48,7 @@ const { Tracker } = require('../src/tracker');
 const { runCycle, EXIT } = require('../src/cycle');
 const reapMod = require('../src/reap');
 const report = require('../src/report');
-const { run, isAlive } = require('../src/exec');
+const { run, isAlive, sameProcess } = require('../src/exec');
 const trust = require('../src/trust');
 const scope = require('../src/scope');
 const provenance = require('../src/provenance');
@@ -150,6 +153,52 @@ async function exportSnapshot(pos, flags) {
   }
   process.stderr.write(`fleet export: wrote ${target} (${snapshot.packages.packages.length} packages, ${snapshot.sessions.sessions.length} sessions, ${snapshot.cycles.length} cycles)\n`);
   process.exit(EXIT.ok);
+}
+
+// fleet attach (N0.4): a person reaches a running tmux worker without knowing
+// the socket or the target (N-D5). The package is an id (N0.4) or an issue
+// (449, #449); of several records, the latest startedAt is the one. A record
+// with no terminal predates workerTerminal and was launched detached. Live is
+// what stop and reap judge by: the pid exists and is the process launched.
+// Exit: 64 usage or unknown package, 65 detached, 66 not alive, 69 tmux does
+// not run, else tmux's own code. Nothing here writes state.
+const ATTACH_USAGE = 'usage: fleet attach <package-id | #issue | issue> [--config <file>] [--print]';
+const EXIT_DETACHED = 65;
+const EXIT_NOT_ALIVE = 66;
+
+function shellWord(s) { return /^[A-Za-z0-9._:\/=@%+,-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`; }
+
+function attach(pos, flags) {
+  const fail = (code, msg) => { process.stderr.write(`fleet attach: ${msg}\n`); process.exit(code); };
+  const unknown = Object.keys(flags).filter(k => !['config', 'print'].includes(k));
+  if (unknown.length) fail(EXIT.usage, `unknown option ${unknown.map(k => `--${k}`).join(', ')}; ${ATTACH_USAGE}`);
+  if ('config' in flags && (typeof flags.config !== 'string' || !flags.config.trim())) fail(EXIT.usage, `--config needs a file; ${ATTACH_USAGE}`);
+  if (pos.length !== 2 || !String(pos[1]).trim()) fail(EXIT.usage, ATTACH_USAGE);
+  const want = String(pos[1]).trim();
+  const issue = /^#?\d+$/.test(want) ? Number(want.replace(/^#/, '')) : null;
+
+  const cfg = config(flags);
+  const state = new Store(cfg.stateDir).load();
+  const matches = Object.values(state.sessions || {})
+    .filter(s => s && (issue !== null ? Number(s.issue) === issue : s.id === want))
+    .sort((a, b) => (Date.parse(b.startedAt) || 0) - (Date.parse(a.startedAt) || 0));
+  if (!matches.length) fail(EXIT.usage, `no session for ${want} in ${cfg.stateDir}; fleet status lists them`);
+  const s = matches[0];
+  const name = s.id || `#${s.issue}`;
+  const t = s.terminal || { kind: 'detached' };
+  if (t.kind !== 'tmux') fail(EXIT_DETACHED, `${name} was launched detached; set workerTerminal: "tmux" for new launches`);
+  if (typeof t.socket !== 'string' || !t.socket || typeof t.target !== 'string' || !t.target) {
+    fail(EXIT.internal, `${name} (#${s.issue}) is a tmux record with no socket or target: ${JSON.stringify(t)}`);
+  }
+  if (!(isAlive(s.pid) && sameProcess(s.pid, s.procStart))) {
+    fail(EXIT_NOT_ALIVE, `${name} (#${s.issue}) is not alive: pid ${s.pid || '-'} ${isAlive(s.pid) ? 'is another process now (procStart differs)' : 'is gone'}; status ${s.status}${s.outcome ? `, outcome ${s.outcome}` : ''}`);
+  }
+  const args = ['-L', t.socket, 'attach', '-t', t.target];
+  if (flags.print) { process.stdout.write(`${['tmux', ...args].map(shellWord).join(' ')}\n`); process.exit(EXIT.ok); }
+  const bin = (cfg.bins && cfg.bins.tmux) || process.env.TMUX_BIN || 'tmux';
+  const r = require('child_process').spawnSync(bin, args, { stdio: 'inherit' });
+  if (r.error) fail(EXIT.missingBinary, `${bin} does not run (${r.error.message}); install tmux, or set bins.tmux or TMUX_BIN`);
+  process.exit(r.status === null ? EXIT.internal : r.status);
 }
 
 function main() {
@@ -361,6 +410,8 @@ function main() {
     exportSnapshot(pos, flags).catch(e => { process.stderr.write(`fleet export: ${e && e.stack || e}\n`); process.exit(EXIT.internal); });
     return;
   }
+
+  if (cmd === 'attach') attach(pos, flags);
 
   if (cmd === 'status') {
     const cfg = config(flags);

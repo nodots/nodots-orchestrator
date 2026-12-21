@@ -1,0 +1,35 @@
+{
+  "feature": "n0-4-fleet-attach",
+  "project": "nodots-orchestrator",
+  "branch": "feat/n0-4-fleet-attach",
+  "allowedPaths": [
+    "plugins/fleet/bin/fleet.js",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/fleet/SKILL.md",
+    "plugins/fleet/tests/attach.test.sh",
+    "plugins/fleet/tests/fixtures/attach/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/**",
+    "plugins/fleet/bin/fleet-ui.js",
+    "plugins/fleet/bin/fleet-worker-tty.js",
+    "plugins/fleet/ui/**",
+    "plugins/fleet/tests/stubs/**",
+    "plugins/agentic-work-packages/**",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [
+    "feat/n0-3-tmux-launch"
+  ],
+  "estimatedScope": "one subcommand in fleet.js, two doc sections, one test file",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test",
+    "window": "autocompact default",
+    "agents": []
+  }
+}

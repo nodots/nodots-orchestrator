@@ -153,6 +153,32 @@ no UI token: a new tab asks for the token `fleet ui` printed. The ntfy token is
 read from the variable `notify.ntfy.tokenEnv` names and reaches curl on stdin
 only; it is never on a command line or in a file.
 
+## Workers in tmux
+
+With `"workerTerminal": "tmux"` in the config (README §Workers in tmux), each
+local worker a cycle launches runs in a window of fleet's own tmux server,
+`tmux -L fleet`, with no `~/.tmux.conf`. The window is named for the package
+id. The default, `"detached"`, has no terminal to open. `fleet claim` always
+starts a detached worker.
+
+To reach a worker, send the person this command:
+
+```bash
+node "$PLUGIN/bin/fleet.js" attach <package-id | #issue | issue> [--print]
+```
+
+It takes the package's latest record and runs
+`tmux -L <socket> attach -t <target>`; `--print` prints that command instead.
+Exit 64 is no such session, 65 is a detached worker
+(`<id> was launched detached; set workerTerminal: "tmux" for new launches`),
+and 66 is a worker that is not alive. A refusal runs no tmux.
+
+In the window, a line typed and sent with Enter goes to the worker as a user
+message, and one sent mid-turn joins that turn. Ctrl-C does not end the
+worker; `fleet stop` does. The worker exits when its last turn ends: after the
+result that answers the last message, its input is closed, it exits, and the
+window closes. `C-b d` detaches and leaves the worker running.
+
 ## Reading the report
 
 Every cycle ends in exactly one outcome (the cycle contract):
