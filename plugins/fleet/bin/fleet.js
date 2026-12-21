@@ -8,9 +8,6 @@
  *   fleet launch <issue> [--apply] [--config <file>]    launch one package through the cycle's own path
  *   fleet reap  [--apply] [--json]                     classify finished sessions only
  *   fleet status [--json]                               local state and live sessions, read-only
- *   fleet attach <package-id | #issue | issue> [--config <file>] [--print]
- *                                                       attach to a live tmux worker's window (--print: print the
- *                                                       tmux command); 65 detached worker, 66 not alive
  *   fleet resume --reason <text>                        clear the stop latch
  *   fleet doctor                                        binaries, plugin, labels, contract, worker files, worktreesDir, identity, base ref, broad allow rules, label provenance
  *   fleet stop <issue> [--apply] [--reason <text>]      stop one worker and hold its package; dry run unless --apply
@@ -33,6 +30,9 @@
  *   fleet export [--config <file>] [--out <file> | --dry-run] [--host <label>]
  *                                                       one fleet-snapshot/1 of this fleet, local paths, pids and
  *                                                       tokens removed: --out writes it (0600), --dry-run prints it
+ *   fleet attach <package-id | #issue | issue> [--config <file>] [--print]
+ *                                                       attach to a live tmux worker's window (--print: print the
+ *                                                       tmux command); 65 detached worker, 66 not alive
  *
  * Config: --config, else FLEET_CONFIG, else ./fleet.config.json.
  * Exit codes: 0 ok · 1 a label write failed, a claim refused, or a stop's tracker write failed ·

@@ -34,6 +34,10 @@ Ran locally: `attach.test.sh` 52/0, `ui-alias.test.sh` 21/0,
 
 - Bare `fleet --help` exits 64 (no command), unchanged; `fleet help` exits 0.
   Both list `attach`.
+- The `attach` usage entry sits last in the header, after `export`:
+  `doctor-provenance.test.sh:165` reads the doctor entry as line 12 of
+  fleet.js. The first CI run failed on that (and `v0-gate.test.sh` with it,
+  since it runs the suite on a copy) when the entry sat after `status`.
 - `fleet attach` does not unset `TMUX`, so from inside another tmux, tmux
   refuses the nested attach. The README says so.
 
