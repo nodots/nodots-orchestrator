@@ -9,6 +9,7 @@
 //     statuses: {"<sha>": [{context,status}]}, branches: [names],
 //     files: {"<ref>:<path>": text}, workflows: [{state}],
 //     runs: [{status,started_at,head_sha}], commits: {"<sha>": date} } } }
+// PATCH /issues/<n> with { body } replaces the issue's body.
 // Writes go back to state.json. Every request is logged to requests.log as
 // "<METHOD> <path>". Like Gitea, an unknown label in ?labels= filters nothing.
 // Prints "listening <port>" once bound to 127.0.0.1.
@@ -54,7 +55,13 @@ const server = http.createServer((req, res) => {
       const list = s.issues.filter(i => !i.pull && (state === 'all' || i.state === state) && known.every(n => (i.labels || []).includes(n)));
       return send(200, page(list, q).map(i => issueOut(s, i)), { 'X-Total-Count': String(list.length) });
     }
-    if ((m = /^\/issues\/(\d+)$/.exec(rest))) return issue(m[1]) ? send(200, issueOut(s, issue(m[1]))) : send(404, { message: 'issue not found' });
+    if ((m = /^\/issues\/(\d+)$/.exec(rest))) {
+      const i = issue(m[1]);
+      if (!i) return send(404, { message: 'issue not found' });
+      // PATCH with { body }: the body edit (forge/gitea.js editIssueBody); Gitea answers 201.
+      if (req.method === 'PATCH' && typeof body.body === 'string') { i.body = body.body; save(st); return send(201, issueOut(s, i)); }
+      return send(200, issueOut(s, i));
+    }
     if ((m = /^\/issues\/(\d+)\/labels$/.exec(rest)) && req.method === 'POST') {
       const i = issue(m[1]);
       for (const n of body.labels) {

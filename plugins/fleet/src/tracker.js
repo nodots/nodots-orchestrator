@@ -14,8 +14,14 @@
  *   writes: add/remove one label, post one comment, post one PR comment on a
  *           target repo, edit one PR title (the verify stage's retitle), add or
  *           remove one PR label (the ready stage's ready-for-review), merge
- *           one PR at a given head (the merge stage)
- * It never edits an issue body, a PR body or a SCOPE.json, and never touches a session.
+ *           one PR at a given head (the merge stage), edit the epic's body
+ *           (the epic stage, cycle.js; on GitHub `gh issue edit --body-file -`,
+ *           on Gitea PATCH /repos/<r>/issues/<n>)
+ * The one body write is limited by epic #460 T-D1: the cycle edits the epic's
+ * body only, and only in the places fleet owns (src/epic-body.js): a package's
+ * checklist line checked, the lines between the progress markers, the lines
+ * between the settings markers. It never edits a package issue body, a PR body
+ * or a SCOPE.json, and never touches a session.
  */
 
 const { run, runJson } = require('./exec');
@@ -121,7 +127,7 @@ function timelineEvents(text) {
 // Gitea (forges[repo].type), each goes to forge/gitea.js instead of gh.
 const REPO_METHODS = ['listIssues', 'viewIssue', 'listPulls', 'listOpenPullsForReview', 'addPrLabel', 'removePrLabel',
   'listComments', 'labelActors', 'addLabel', 'removeLabel', 'comment', 'prComment', 'editPrTitle', 'viewPull',
-  'prChecks', 'mergePr', 'ciStatus', 'closeIssue', 'reopenIssue'];
+  'prChecks', 'mergePr', 'ciStatus', 'closeIssue', 'reopenIssue', 'editIssueBody'];
 
 class Tracker {
   // forges: { <repo>: { type, url, bases } } from the config (forge/config.js);
@@ -290,6 +296,13 @@ class Tracker {
   comment(repo, number, body) {
     const r = run(this.gh, ['issue', 'comment', String(number), '--repo', repo, '--body-file', '-'], { input: body });
     return r.status === 0 ? { ok: true, url: r.stdout.trim() } : { ok: false, error: r.error || r.stderr.trim() };
+  }
+
+  // The body write (T-D1): the cycle's epic stage only, on the epic only, with
+  // a body epic-body.js changed in fleet-owned places. The body goes on stdin.
+  editIssueBody(repo, number, body) {
+    const r = run(this.gh, ['issue', 'edit', String(number), '--repo', repo, '--body-file', '-'], { input: body });
+    return r.status === 0 ? { ok: true } : { ok: false, error: r.error || r.stderr.trim() || `gh exited ${r.status}` };
   }
 
   // Close or reopen an issue: fleet close and fleet reopen, on the epic.

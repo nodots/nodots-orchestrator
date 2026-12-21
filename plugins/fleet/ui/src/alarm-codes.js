@@ -130,6 +130,9 @@ const ENTRIES = {
   'report-post-failed': fix(
     'The cycle report could not be posted to the tracker.',
     'Fix the cause in the detail (auth, network).'),
+  'epic-edit-failed': fix(
+    'The epic body could not be brought up to date: its read, its re-read before the edit, its render or the edit failed, or the new body is over 65,536 characters. The detail names which. Nothing was written to the epic, the pending progress lines are kept for the next cycle, and the exit code is unchanged.',
+    'Fix the cause in the detail (auth, network, a body that is too long); the next cycle tries again.'),
   'locked': fix(
     'Another cycle is running.',
     'Wait.'),
