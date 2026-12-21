@@ -194,7 +194,7 @@ assert_contains "$OUT" "cell:merged" "a merged PR whose issue GitHub closed stil
 row1=$(printf '%s' "$OUT" | grep -E '^#1 ' || true)
 assert_contains "$row1" "cell:merged" "issue #1 (closed by the merge) is relabelled, not skipped"
 row2=$(printf '%s' "$OUT" | grep -E '^#2 ' || true)
-assert_contains "$row2" "unchanged" "issue #2 (open PR, no current stamp) is left alone"
+assert_contains "$row2" "cell:queued -> cell:active" "issue #2 (open PR, no current stamp) is active"
 assert_not_contains "$row2" "awaiting-review" "an open PR without evidence is never promoted to review"
 
 # Rows are reported in issue order, so a coordinator can read the queue.
@@ -438,8 +438,44 @@ assert_contains "$(vrow 202)" "cell:awaiting-review" "an open [VERIFY] PR with a
 assert_contains "$(vrow 203)" "cell:awaiting-lab" "an open [VERIFY] PR with a stale stamp is awaiting-lab"
 assert_contains "$(vrow 204)" "cell:merged" "a merged [VERIFY] PR is cell:merged"
 assert_contains "$(vrow 205)" "cell:awaiting-lab" "an open [VERIFY] PR without a stamp is awaiting-lab even with a blocker on its branch"
-assert_contains "$(vrow 206)" "unchanged" "an open PR that is not [VERIFY] and has no stamp is left alone"
+assert_contains "$(vrow 206)" "unchanged" "an open PR that is not [VERIFY] and has no stamp keeps cell:active"
 assert_not_contains "$(vrow 206)" "awaiting-lab" "only a [VERIFY] title earns awaiting-lab"
+
+# --- an open PR without a current stamp is active (T0.3, T-D10) -------------
+# A package with an open [READY]: PR and no BLOCKER was left cell:queued (#449
+# with PR #455 open): no rule matched, so the label never moved and the package
+# was invisible to the WIP count. The worker still owns it until it stamps.
+cat > "$TMP/state-open.json" <<JSON
+{
+  "repo": "example/host",
+  "targets": ["example/host"],
+  "issues": [
+    { "number": 461, "title": "T0.1 ready, unstamped", "label": "cell:queued",
+      "branch": "feat/t0-1", "branchExists": true, "blockerOnBranch": false,
+      "pr": { "number": 561, "title": "[READY]: T0.1", "state": "OPEN", "headSha": "$SHA_HEAD", "comments": [] } },
+    { "number": 462, "title": "T0.2 stamp at an old head", "label": "cell:queued",
+      "branch": "feat/t0-2", "branchExists": true, "blockerOnBranch": false,
+      "pr": { "number": 562, "title": "[READY]: T0.2", "state": "OPEN", "headSha": "$SHA_HEAD",
+              "comments": ["VERIFIED: unit @ $SHA_OLD\n\nnpm test\n40 passed"] } },
+    { "number": 463, "title": "T0.3 verify, unstamped", "label": "cell:queued",
+      "branch": "feat/t0-3", "branchExists": true, "blockerOnBranch": false,
+      "pr": { "number": 563, "title": "[VERIFY]: T0.3", "state": "OPEN", "headSha": "$SHA_HEAD", "comments": [] } },
+    { "number": 464, "title": "T0.4 blocked, open PR", "label": "cell:queued",
+      "branch": "feat/t0-4", "branchExists": true, "blockerOnBranch": true,
+      "pr": { "number": 564, "title": "[READY]: T0.4", "state": "OPEN", "headSha": "$SHA_HEAD", "comments": [] } }
+  ]
+}
+JSON
+OUT_O=$(bash "$SCRIPT" --state "$TMP/state-open.json" 2>"$TMP/err-open"); EXIT_O=$?
+assert_eq 0 "$EXIT_O" "an open-PR fixture run exits 0"
+orow() { printf '%s' "$OUT_O" | grep -E "^#$1 " || true; }
+case "$(orow 461)" in
+  "#461  cell:queued -> cell:active   (PR #561 open, no current VERIFIED stamp)") _pass "an open unstamped PR with no BLOCKER derives cell:active, with the reason" ;;
+  *) _fail "an open unstamped PR with no BLOCKER derives cell:active, with the reason" "got [$(orow 461)]" ;;
+esac
+assert_contains "$(orow 462)" "-> cell:active" "an open PR whose stamp names an old head derives cell:active"
+assert_contains "$(orow 463)" "-> cell:awaiting-lab" "an open [VERIFY] PR without a stamp is still awaiting-lab"
+assert_contains "$(orow 464)" "-> cell:blocked" "a BLOCKER with an open unstamped PR is still blocked"
 
 # The collector carries the PR title into the state, so the rule works on a
 # live repo as well as on a fixture file.

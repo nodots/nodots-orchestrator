@@ -92,7 +92,7 @@ assert_eq "64" "$EXIT" "reopen without --reason exits 64"
 run_fleet close
 assert_eq "1" "$EXIT" "a dry close with an open PR exits 1"
 assert_contains "$ERR" "acme/api#201 (T1.2) is open" "the refusal names the open PR"
-assert_contains "$ERR" "#11 T1.2 is cell:awaiting-review, not cell:merged" "the refusal names the unmerged package"
+assert_contains "$ERR" "#11 T1.2 is cell:active, not cell:merged" "the refusal names the unmerged package"
 run_fleet close --apply
 assert_eq "1" "$EXIT" "close --apply with an open PR exits 1"
 assert_eq "OPEN" "$(epic_state)" "the refused close leaves the epic open"
@@ -209,7 +209,7 @@ assert_empty "$(writes)" "the 400s write nothing"
 
 R=$(post close-check '{}')
 assert_eq "200" "$(code "$R")" "UI close-check answers 200"
-assert_eq "[] acme/api#201 (T1.2) is open" "$(body_js "$R" "JSON.stringify(b.report.refusals)+' '+b.report.overridden.join('|')")" "UI close-check: no refusal that holds with force; the open PR is what force overrides"
+assert_eq "[] #11 T1.2 is cell:active, not cell:merged|acme/api#201 (T1.2) is open" "$(body_js "$R" "JSON.stringify(b.report.refusals)+' '+b.report.overridden.join('|')")" "UI close-check: no refusal that holds with force; the cell:active package and the open PR are what force overrides"
 assert_eq "OPEN" "$(epic_state)" "UI close-check is a dry run: the epic stays open"
 R=$(post close '{}')
 assert_eq "200 1" "$(code "$R") $(body_js "$R" b.exit)" "UI close without force, with an open PR: the run exits 1"
