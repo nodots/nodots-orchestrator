@@ -1,7 +1,8 @@
 'use strict';
 
 /*
- * One pass: lock → sync → promote → assign → reap → verify → review → rework → merge → ready → launch → report → unlock.
+ * One pass: lock → sync → promote → assign → reap → verify → review → rework → merge → ready → launch → epic → report → unlock.
+ * epic edits the epic body in fleet-owned places only (epicStage, epic #460 T-D1).
  * verify runs only for targets with `verify` (src/verify.js); review only
  * with `reviewers` configured, or a review still in flight (src/review.js);
  * merge only for targets with `autoMerge` (src/merge.js); ready only with
@@ -39,8 +40,12 @@ const progress = require('./progress');
 const readyMod = require('./ready');
 const notifyMod = require('./notify');
 const { requireReviewers, requireFleetCoordinator } = require('./config');
+const epicBody = require('./epic-body');
 
-const EXIT = { ok: 0, labelWriteFailed: 1, usage: 64, missingBinary: 69, internal: 70, truncated: 75, latched: 78, locked: 79, closed: 80 };
+// GitHub's limit on an issue body; a longer one is not sent (T-D5).
+const EPIC_BODY_MAX = 65536;
+
+const EXIT ={ ok: 0, labelWriteFailed: 1, usage: 64, missingBinary: 69, internal: 70, truncated: 75, latched: 78, locked: 79, closed: 80 };
 
 function cycleId() { return `${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}-${crypto.randomBytes(2).toString('hex')}`; }
 
@@ -118,6 +123,61 @@ function readyStage({ cfg, state, apply, tracker, synced, issues, live, held, al
   return exit;
 }
 
+// The progress queue after this cycle (epic #460 T-D5): what state.epicPending
+// held, then each state.resumes entry not queued before (key resume@<at>), then
+// this cycle's line: its report.summarize text on movement, its latch reason
+// when it latched. No line for an alarm or exhaustion cycle. A key already
+// queued is not queued twice. The caller keeps the result only under --apply.
+function epicQueue(state, r) {
+  const pending = (state.epicPending || []).slice();
+  const add = line => { if (!pending.some(p => p.key === line.key)) pending.push(line); };
+  const resumes = state.resumes || [];
+  for (const x of resumes.slice(state.epicResumesQueued || 0)) add({ key: `resume@${x.at}`, at: x.at, text: `resumed: ${x.reason}` });
+  if (r.outcome === 'movement') add({ key: r.cycleId, at: r.at, text: report.summarize(r) });
+  else if (state.latched && state.latched.at === r.at) add({ key: r.cycleId, at: r.at, text: state.latched.reason });
+  return { pending, resumesQueued: resumes.length };
+}
+
+// The epic stage (epic #460 T-D1 to T-D7): the fleet-owned places of the epic
+// body brought up to date by epic-body.js, from the body the cycle read at its
+// start (first). No change, no call. Otherwise, under --apply, the body is read
+// again: a mismatch notes epic-body-raced and edits nothing; a match edits. A
+// failed read, render or edit, or a body over EPIC_BODY_MAX, raises
+// epic-edit-failed naming which. The pending lines leave state.epicPending
+// only once they are in the region: after a successful edit, or when the
+// region already holds them. A dry run reads, renders and writes nothing.
+// Returns { changes, notes, edited }.
+function epicStage({ cfg, apply, tracker, store, state, first, merged, pending, alarm }) {
+  const out = { changes: [], notes: [], edited: false };
+  const fail = (what, detail) => {
+    alarm('epic-edit-failed', `epic #${cfg.epic}: ${what}: ${detail}; nothing was written, and the pending progress lines are kept for the next cycle`);
+    return out;
+  };
+  if (!first || !first.ok) return fail('read failed', first ? first.error : 'not read');
+  const before = first.issue.body || '';
+  let next;
+  try { next = epicBody.apply(before, { merged, progress: pending, config: cfg }); }
+  catch (e) { return fail('render failed', e.message); }
+  out.changes = next.changes; out.notes = next.notes.slice();
+  const written = () => {
+    if (!apply || next.notes.some(n => n.endsWith(':progress'))) return;
+    const keys = new Set(pending.map(p => p.key));
+    state.epicPending = (state.epicPending || []).filter(p => !keys.has(p.key));
+    store.save(state);
+  };
+  if (!next.changes.length) { written(); return out; }
+  if (next.body.length > EPIC_BODY_MAX) return fail('body too long', `${next.body.length} characters, over ${EPIC_BODY_MAX}; not sent`);
+  if (!apply) return out;
+  const again = tracker.viewIssue(cfg.repo, cfg.epic);
+  if (!again.ok) return fail('re-read failed', again.error);
+  if ((again.issue.body || '') !== before) { out.notes.push('epic-body-raced'); return out; }
+  const w = tracker.editIssueBody(cfg.repo, cfg.epic, next.body);
+  if (!w.ok) return fail('edit failed', String(w.error).split('\n')[0]);
+  out.edited = true;
+  written();
+  return out;
+}
+
 function runCycle(cfg, { apply = false, log = () => {} } = {}) {
   const store = new Store(cfg.stateDir);
   const tracker = new Tracker(cfg.bins, cfg.forges);
@@ -145,8 +205,11 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
     // recorded here, or its epic issue is closed. An epic that cannot be read
     // does not stop the cycle; the close record still does.
     let closed = state.closed ? `closed at ${state.closed.at} by ${state.closed.by}` : null;
+    // The epic as read here is the epic stage's first read (epicStage).
+    let epicRead = null;
     if (!closed) {
       const e = tracker.viewIssue(cfg.repo, cfg.epic);
+      epicRead = e;
       if (e.ok && String(e.issue.state).toUpperCase() === 'CLOSED') closed = `epic #${cfg.epic} is closed`;
       else if (!e.ok) log(`epic #${cfg.epic} cannot be read to check whether the fleet is closed: ${e.error}`);
     }
@@ -573,9 +636,25 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
       }
       state.lastCycleId = id;
       state.unposted = [...(state.unposted || []), id];
-      store.save(state);
     }
     r.streak = state.streak; r.latched = state.latched;
+    // 6b. the epic body (T-D4): the progress lines are queued in the state
+    // before it is saved, so a line outlives a failed edit or a crash.
+    const queue = epicQueue(state, r);
+    if (apply) {
+      state.epicPending = queue.pending;
+      state.epicResumesQueued = queue.resumesQueued;
+      store.save(state);
+    }
+    // The latch exit is judged on the outcome before the epic stage: its alarm
+    // leaves the exit code unchanged.
+    const outcomeForExit = r.outcome;
+    r.epic = epicStage({
+      cfg, apply, tracker, store, state, first: epicRead, pending: queue.pending, alarm,
+      merged: sync.rows.filter(x => x.to === 'cell:merged').map(x => x.number),
+    });
+    // epic-edit-failed matches FAULT: without movement, the cycle is an alarm.
+    if (r.outcome === 'exhaustion' && r.alarms.some(a => FAULT.test(a.code))) r.outcome = 'alarm';
     // After store.save and before writeCycle, so r.notices and notice-failed
     // reach the cycle file and the epic comment.
     notices(true);
@@ -587,7 +666,7 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
       if (posted.ok) { state.unposted = state.unposted.filter(x => x !== id); store.save(state); }
       else alarm('report-post-failed', posted.error);
     }
-    if (r.latched && r.outcome !== 'alarm') exit = Math.max(exit, EXIT.latched);
+    if (r.latched && outcomeForExit !== 'alarm') exit = Math.max(exit, EXIT.latched);
     return { report: r, exit };
   } finally {
     store.unlock();

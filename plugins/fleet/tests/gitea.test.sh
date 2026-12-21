@@ -2,10 +2,12 @@
 # Gitea as the forge (#345), against a Gitea API stub (stubs/gitea-server.js).
 #   A. the forge config: validation and discovery from the clone
 #   B. forge/gitea.js: the Tracker's reads and writes in gh's shapes
+#   B1. editIssueBody: PATCH of an issue body (#465)
 #   B2. ciStatus dates a queued run (zero started_at) by its head commit (#350)
 #   C. bin/gh-gitea.js: gh commands for a Gitea repo; any other repo goes to the real gh
 #   D. a cycle --apply on a fleet whose host and target are on Gitea makes no
-#      call to the real gh, and writes its label on Gitea
+#      call to the real gh, writes its label on Gitea, and edits the epic body
+#      there (#465)
 set -uo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh
@@ -122,6 +124,28 @@ assert_eq '{"agent-ready":"coordinator","cell:queued":"coordinator"}' "$(sed -n 
 assert_eq "true" "$(sed -n 7p <<<"$B")" "B: ciStatus reads the Actions workflows and runs"
 assert_contains "$(sed -n 8p <<<"$B")" "HTTP 401" "B: a wrong token is an error, not an empty answer"
 
+# B1. editIssueBody: PATCH /repos/<r>/issues/<n> with { body }. The epic gets a
+# checklist line for the merged #3 and empty regions, which part D's cycle fills.
+EPIC_BODY='## Epic: program G
+
+- [ ] #2 · G1.1 Hello
+- [ ] #3 · G1.2 Done
+
+<!-- fleet:settings -->
+<!-- /fleet:settings -->
+
+<!-- fleet:progress -->
+<!-- /fleet:progress -->'
+: > "$GITEA_STUB_DIR/requests.log"
+B1=$(EPIC_BODY="$EPIC_BODY" js "
+const { GiteaForge } = require('$FLEET/src/forge/gitea');
+const g = new GiteaForge({ url: '$URL', token: 'tok-1' });
+const w = g.editIssueBody('acme/prog', 1, process.env.EPIC_BODY);
+console.log(JSON.stringify(w), g.viewIssue('acme/prog', 1).issue.body === process.env.EPIC_BODY, JSON.stringify(g.editIssueBody('acme/prog', 404, 'x').ok));
+")
+assert_eq '{"ok":true} true false' "$B1" "B1: editIssueBody writes the body, viewIssue reads it back, a missing issue is an error"
+assert_contains "$(cat "$GITEA_STUB_DIR/requests.log")" "PATCH /api/v1/repos/acme/prog/issues/1" "B1: the edit is a PATCH of the issue"
+
 # --- B2. a queued run's date (#350) --------------------------------------------------------
 # Gitea 1.27 sends no created_at on a run, and a queued run has started_at 1970-01-01.
 setruns() { node -e "
@@ -171,5 +195,11 @@ assert_contains "$(js "console.log(JSON.parse(require('fs').readFileSync('$GITEA
 assert_contains "$(cat "$GITEA_STUB_DIR/requests.log")" "GET /api/v1/repos/acme/prog/issues?state=all&type=issues&labels=program%3Ag" "D: the issue list asks Gitea for the program label"
 assert_empty "$(grep -E 'GET /api/v1/repos/acme/prog/pulls\?state=all' "$GITEA_STUB_DIR/requests.log")" "D: no PR list of the whole repo"
 assert_empty "$(grep 'issues/4' "$GITEA_STUB_DIR/requests.log")" "D: another program's issue is not read"
+EPIC_NOW=$(js "process.stdout.write(JSON.parse(require('fs').readFileSync('$GITEA_STUB_DIR/state.json','utf8')).repos['acme/prog'].issues.find(i => i.number === 1).body)")
+assert_eq "1" "$(grep -c '^PATCH /api/v1/repos/acme/prog/issues/1$' "$GITEA_STUB_DIR/requests.log")" "D: the cycle edits the epic body with one PATCH"
+assert_contains "$EPIC_NOW" "- [x] #3 · G1.2 Done" "D: the merged package's line is checked on Gitea"
+assert_contains "$EPIC_NOW" "- [ ] #2 · G1.1 Hello" "D: an open package's line is not"
+assert_contains "$EPIC_NOW" "- wipCap: 2" "D: the settings region is filled"
+assert_empty "$(grep -E '^PATCH /api/v1/repos/acme/prog/issues/[^1]' "$GITEA_STUB_DIR/requests.log")" "D: no other issue body is edited"
 
 finish

@@ -34,6 +34,22 @@ function standardsNote(s) {
   return ` · standards: ${s.checks.join(', ')} (${s.applicable} of ${s.rules} rules in lane)`;
 }
 
+// The epic stage's lines (cycle.js epicStage): each checked package, the
+// progress lines appended, a cap's summary, a settings change, then each note.
+// In a dry run they are the changes the stage would make.
+function epicLines(e) {
+  if (!e) return [];
+  const out = [];
+  const changes = e.changes || [];
+  for (const c of changes) if (c.type === 'check') out.push(`epic: check #${c.issue}`);
+  const added = changes.filter(c => c.type === 'progress').length;
+  if (added) out.push(`epic: progress +${added}`);
+  for (const c of changes) if (c.type === 'progress-summary') out.push(`epic: progress capped, ${c.dropped} earlier lines summarized`);
+  if (changes.some(c => c.type === 'settings')) out.push('epic: settings changed');
+  for (const n of e.notes || []) out.push(`epic: ${n}`);
+  return out;
+}
+
 function render(r) {
   const lines = [MARKER(r.cycleId), `## fleet cycle ${r.cycleId} — ${r.outcome.toUpperCase()}`, '', `_${r.at}_`, ''];
   if (r.movement.length) {
@@ -110,6 +126,8 @@ function render(r) {
   if (r.promoted && r.promoted.length) lines.push(`**Promoted to cell:queued:** ${r.promoted.map(p => `${p.id} (#${p.number})`).join(', ')}`, '');
   if (r.assigned && r.assigned.length) lines.push(`**Assigned:** ${r.assigned.map(a => `#${a.number}→worker:${a.worker}`).join(', ')}`, '');
   if (r.sync && r.sync.changes && r.sync.changes.length) lines.push(`**Labels derived:** ${r.sync.changes.map(s => `#${s.number} ${s.from || 'none'}→${s.to}`).join(', ')}`, '');
+  const epic = epicLines(r.epic);
+  if (epic.length) lines.push(...epic, '');
   lines.push(`streak ${r.streak}${r.latched ? ` — LATCHED (${r.latched.reason}); run \`fleet resume --reason ...\` to continue` : ''}`);
   if (r.dryRun) lines.unshift('_dry run: nothing was written_', '');
   return lines.join('\n');

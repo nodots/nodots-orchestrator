@@ -1,0 +1,40 @@
+{
+  "feature": "t0-5-epic-sync",
+  "project": "nodots-orchestrator",
+  "branch": "feat/t0-5-epic-sync",
+  "allowedPaths": [
+    "plugins/fleet/src/cycle.js",
+    "plugins/fleet/src/tracker.js",
+    "plugins/fleet/src/report.js",
+    "plugins/fleet/src/forge/gitea.js",
+    "plugins/fleet/tests/stubs/gh.js",
+    "plugins/fleet/tests/stubs/gitea-server.js",
+    "plugins/fleet/tests/gitea.test.sh",
+    "plugins/fleet/ui/src/alarm-codes.js",
+    "plugins/fleet/tests/epic-sync.test.sh",
+    "plugins/fleet/tests/fixtures/epic-sync/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/epic-body.js",
+    "plugins/fleet/bin/fleet-worker-tty.js",
+    "plugins/fleet/tests/stubs/claude-stream.js",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/agentic-work-packages/**",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [
+    "feat/t0-4-epic-body"
+  ],
+  "estimatedScope": "one cycle step, one tracker write on two forges, stubs, report lines, one alarm code",
+  "execution": {
+    "model": "strongest",
+    "pattern": "implement+test",
+    "window": "autocompact default",
+    "agents": []
+  }
+}

@@ -24,6 +24,13 @@
 //                 array (e.g. "fail") makes that read fail. Every label `issue edit` adds
 //                 appends a `labeled` event (a removal, `unlabeled`) by FLEET_STUB_LOGIN.
 //   FLEET_STUB_LOGIN  the login gh runs as (`api user`), default "coordinator"
+//   bodies.json   {"<n>": body}: an issue body written by `issue edit <n> --body-file -`,
+//                 which logs "edit-body <n>"; `issue view` and `issue list` read it
+//                 before issues.json's body
+//   views.json    {"<n>": count}: how many times `issue view <n>` ran; no other read counts
+//   race.json     {"<n>": {after, body}}: once `issue view <n>` has run <after> times,
+//                 the stored body of <n> becomes <body> (a person's edit between reads)
+//   fail.json     {"edit-body": true}: `issue edit --body-file` fails and writes nothing
 // `issue list --label <l>` lists only the issues carrying <l>. `api graphql`
 // answers the PRs-by-head query from prs.json (see below).
 // Branches, BLOCKER.md and .claude/standards.json come from the bare remote at
@@ -46,7 +53,8 @@ const flags = name => argv.flatMap((a, i) => (a === name ? [argv[i + 1]] : []));
 
 function issues() {
   const over = rd('labels.json', {});
-  return rd('issues.json', []).map(i => ({ ...i, labels: over[i.number] || i.labels || [] }));
+  const bodies = rd('bodies.json', {});
+  return rd('issues.json', []).map(i => ({ ...i, body: Object.hasOwn(bodies, i.number) ? bodies[i.number] : i.body, labels: over[i.number] || i.labels || [] }));
 }
 
 const [a, b] = argv;
@@ -64,7 +72,27 @@ if (a === 'issue' && b === 'list') {
 if (a === 'issue' && b === 'view') {
   const i = issues().find(x => x.number === Number(argv[2]));
   if (!i) { process.stderr.write('not found\n'); process.exit(1); }
-  out({ number: i.number, title: i.title, body: i.body || '', state: i.state, labels: i.labels.map(name => ({ name })) }); process.exit(0);
+  const views = rd('views.json', {});
+  views[i.number] = (views[i.number] || 0) + 1; wr('views.json', views);
+  out({ number: i.number, title: i.title, body: i.body || '', state: i.state, labels: i.labels.map(name => ({ name })) });
+  const race = rd('race.json', {});
+  const hook = race[i.number];
+  if (hook && views[i.number] >= hook.after) {
+    const bodies = rd('bodies.json', {}); bodies[i.number] = hook.body; wr('bodies.json', bodies);
+    delete race[i.number]; wr('race.json', race);
+  }
+  process.exit(0);
+}
+// `issue edit <n> --body-file -`: the body on stdin replaces the issue's body.
+if (a === 'issue' && b === 'edit' && flag('--body-file') !== null) {
+  const n = Number(argv[2]);
+  if (flag('--body-file') !== '-') { process.stderr.write('gh stub: issue edit --body-file reads stdin only\n'); process.exit(2); }
+  if (!issues().some(x => x.number === n)) { process.stderr.write('not found\n'); process.exit(1); }
+  const body = fs.readFileSync(0, 'utf8');
+  if (rd('fail.json', {})['edit-body']) { process.stderr.write('gh: HTTP 502: Bad Gateway (fail.json)\n'); process.exit(1); }
+  const bodies = rd('bodies.json', {}); bodies[n] = body; wr('bodies.json', bodies);
+  log(`edit-body ${n}`);
+  process.exit(0);
 }
 if (a === 'issue' && (b === 'close' || b === 'reopen')) {
   const n = Number(argv[2]);

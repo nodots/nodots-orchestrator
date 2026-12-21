@@ -207,6 +207,12 @@ class GiteaForge {
     return r.ok ? { ok: true } : { ok: false, error: r.error };
   }
 
+  // The epic stage's body write (tracker.js editIssueBody).
+  editIssueBody(repo, number, body) {
+    const r = this.call('PATCH', `/repos/${repo}/issues/${number}`, { body });
+    return r.ok ? { ok: true } : { ok: false, error: r.error };
+  }
+
   editPrTitle(repo, number, title) {
     const r = this.call('PATCH', `/repos/${repo}/pulls/${number}`, { title });
     return r.ok ? { ok: true } : { ok: false, error: r.error };
