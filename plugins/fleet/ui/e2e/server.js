@@ -35,8 +35,10 @@ const stop = (code) => {
 };
 
 try {
-  const setup = spawnSync('bash', [join(fleetDir, 'tests', 'fixtures', 'ui', 'setup.sh'), fixture, String(process.pid)], { encoding: 'utf8' });
-  if (setup.status !== 0) throw new Error(`e2e/server.js: fixtures/ui/setup.sh exited ${setup.status}: ${setup.stderr || setup.error}`);
+  // FLEET_E2E_SETUP: another fixture's setup script, called the same way; unset, fixtures/ui/setup.sh.
+  const setupScript = process.env.FLEET_E2E_SETUP || join(fleetDir, 'tests', 'fixtures', 'ui', 'setup.sh');
+  const setup = spawnSync('bash', [setupScript, fixture, String(process.pid)], { encoding: 'utf8' });
+  if (setup.status !== 0) throw new Error(`e2e/server.js: ${setupScript} exited ${setup.status}: ${setup.stderr || setup.error}`);
 
   await build({ root, logLevel: 'warn', build: { outDir, emptyOutDir: true } });
 
