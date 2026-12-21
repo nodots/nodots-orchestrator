@@ -86,6 +86,7 @@ wait_gone() {
     sleep 0.1; i=$((i + 1))
   done
 }
+json() { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(eval(process.argv[2]))' "$1" "$2"; }
 leftovers() { pgrep -f "$1/" | tr '\n' ' '; }
 
 # tmux_case <label> <case dir> <kill command> [ignore...]
@@ -94,12 +95,15 @@ tmux_case() {
   setup "$d"
   local argv=()
   while IFS= read -r -d '' a; do argv+=("$a"); done < <(relay_argv "$d" "$@")
+  # A relay that dies of an uncaught exception has no terminal left to print
+  # it on; a report in the case dir keeps its stack for the failure output.
+  local diag="NODE_OPTIONS=--report-uncaught-exception --report-directory=$d"
   if [ "$kill" = kill-window ]; then
     tx new-session -d -s keep -x 80 -y 24 cat
-    tx new-window -d -t keep: -n relay "${argv[@]}"
+    tx new-window -d -t keep: -n relay -e "$diag" "${argv[@]}"
     local target=keep:relay
   else
-    tx new-session -d -s relay -x 80 -y 24 "${argv[@]}"
+    tx new-session -d -s relay -x 80 -y 24 -e "$diag" "${argv[@]}"
     local target=relay:
   fi
   wait_for_file "$d/child.pid" 10
@@ -114,7 +118,14 @@ tmux_case() {
     _fail "$label: the relay is gone within 10 s" "$(ps -o pid,stat,tty,command -p "$rpid" | cut -c1-120)"; fi
   if wait_gone "$cpid" 1; then _pass "$label: the child is gone"; else
     _fail "$label: the child is gone" "$(ps -o pid,stat,command -p "$cpid" | cut -c1-120)"; fi
-  assert_eq 129 "$(cat "$d/exit" 2> /dev/null)" "$label: the exit file holds 129"
+  local code; code=$(cat "$d/exit" 2> /dev/null)
+  if [ "$code" = 129 ]; then _pass "$label: the exit file holds 129"; else
+    local why="expected [129], got [$code]; relay log: $(tr '\n' '|' < "$d/log" 2> /dev/null)" r
+    for r in "$d"/report.*.json; do
+      [ -f "$r" ] && why="$why; uncaught: $(json "$r" 'r.javascriptStack.message + " | " + r.javascriptStack.stack.join(" | ")')"
+    done
+    _fail "$label: the exit file holds 129" "$why"
+  fi
   if [ "$kill" = kill-window ]; then
     assert_eq "keep" "$(tx list-sessions -F '#{session_name}' 2> /dev/null)" "$label: the server and the other window are still up"
     tx kill-server

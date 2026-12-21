@@ -321,6 +321,13 @@ if (tty) {
 
 function openReadline() {
   rl = readline.createInterface({ input: process.stdin, output: tty ? process.stdout : undefined, terminal: tty, crlfDelay: Infinity });
+  // readline re-emits its input's errors here; with no listener, the EIO
+  // Linux gives on a hung-up TTY read would be an uncaught exception, and the
+  // relay would die with no exit file and claude left running.
+  rl.on('error', (e) => {
+    try { fs.writeSync(logFd, `fleet-worker-tty: stdin: ${e.message}\n`); } catch (_) { /* nothing left to tell */ }
+    if (tty) hangup();
+  });
   if (tty) {
     const notice = () => print('use fleet stop to end a worker');
     rl.on('SIGINT', notice);
