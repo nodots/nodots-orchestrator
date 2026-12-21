@@ -1,5 +1,40 @@
 # Release notes
 
+## agentic-work-packages 1.11.0, fleet 0.12.0 (2026-12-21)
+
+Program N (#445): notices to the desktop and the phone, and workers in tmux windows that can be read and answered. Program L: a read-only drop fleet served from a snapshot. The fleet UI unblock wizard. Program T (#460): relays that end with their pane, test runs that leave nothing behind, and an epic body the cycle keeps current. Platform support is unchanged: `fleet` runs on macOS and Linux only.
+
+### What is in this release
+
+- **Notices** (#453). With `notify` in `fleet.config.json`, an `--apply` cycle sends one desktop notice and/or one ntfy message per new event: an alarm, a parked package, the latch. An event that persists does not notify again. Each notice links to `notify.uiUrl` with the fleet and view in the fragment. The ntfy token, when used, is read from the variable `notify.ntfy.tokenEnv` names and never appears on a command line, in a log or in state. A failed send raises `notice-failed`.
+- **tmux workers** (#452, #454). `"workerTerminal": "tmux"` launches each local worker in a window named for its package on fleet's own tmux server (`tmux -f /dev/null -L fleet`). The relay `fleet-worker-tty` runs `claude -p` with stream-json in and out, prints the worker's messages, and sends each line typed in the window as a user message. Budget cap, permission flags, session timeout, `fleet stop` and reap are unchanged. `"detached"`, the default, behaves as before.
+- **`fleet attach <package>`** (#455) attaches to a live tmux worker; `--print` prints the target. The fleet UI Workers view shows the command for a running tmux worker (#456).
+- **The relay exits when its pane, its signal or its child ends** (#461, #470). A killed tmux window or server left the relay blocked in a lazy `open()` of the hung-up pty (macOS), its child defunct and no exit file. stdout and stderr are now built at startup; a TTY hangup is handled as SIGHUP; after SIGTERM or SIGHUP the child is killed if still alive after `FLEET_RELAY_KILL_GRACE_MS` (default 5000). Exit code after a hangup: 129. Ctrl-D does not end the worker.
+- **Drop fleets** (program L: #425, #424, #427, #428, #429, #430). `fleet export` writes a snapshot of one fleet with local paths removed; `fleet-ship-snapshot` and the sshd, `authorized_keys` and timer templates in `DROP.md` ship it to a host; `fleet ui --drop <dir>` serves it read-only, with its host, age and staleness shown.
+- **Unblock wizard** (#432, #434, #440). The fleet UI lists each blocked item with options and a recommendation, then applies the choice. A locked apply is explained; a hold option does not unpark.
+- **`sync-cells`: an open PR without a current `VERIFIED` stamp derives `cell:active`** (#463, #468), after BLOCKER and before "branch exists, no PR". Before, such a package kept its old label, often `cell:queued`.
+- **Worker hooks judge the worktree being edited** (#361, #362). `enforce-scope` takes its root from the edited file's nearest existing directory, then the event `cwd`; `require-handoff` from the event `cwd`.
+- **The cycle keeps the epic body current** (#464, #465, #469, #471). On a full `--apply` cycle, fleet edits the epic body only in fleet-owned places: it checks `- [ ] #<n> ·` for each merged package (never unchecks), appends progress lines between `<!-- fleet:progress -->` and `<!-- /fleet:progress -->`, and renders the config between `<!-- fleet:settings -->` and `<!-- /fleet:settings -->`. It re-reads the body before writing and skips on a concurrent change (`epic-body-raced`); a failed read or edit raises `epic-edit-failed`. A dry run lists the would-be changes. Package issue bodies are never edited.
+- **Docs state the epic-body rule** (#466, #473): the fleet skill, the README section "The epic body", and the epic template's markers in `references/epic.md`; the coordinator references say what fleet now keeps and what remains the coordinator's.
+- **Test runs reap what they start** (#462, #472). `scripts/test.sh` gives each run its own root, `TMUX_TMPDIR` and pid registry, and fails naming any registered process or tmux socket a test leaves behind, then removes it. Processes outside the run are never touched.
+
+### Upgrade notes
+
+- **Notices and tmux workers are opt-in.** Without `notify` and with `workerTerminal` absent or `"detached"`, a fleet behaves as in 0.11.0. `"tmux"` needs `tmux` on the worker machine.
+- **A package with an open, unstamped PR now reads `cell:active`.** It holds a WIP slot in `assign-cells.sh`, and `fleet close` refuses it as `cell:active`.
+- **Fleet now writes to the epic body.** It only checks package lines and fills the two marker regions; an epic without the markers gets the note `epic-region-missing:<name>` and only its checklist is kept. Add the markers from `references/epic.md` to an existing epic to get the progress log and settings.
+- **Targets with a committed hook or contract copy** (`fleet install --copy`): run `fleet install --copy --apply` to pick up the hook change.
+
+### Known issues
+
+- **A mid-turn reply joins the running turn**: with `claude` 2.1.353, a line typed while the worker is in a turn gets no separate `result`.
+- **`fleet install` does not write `extraKnownMarketplaces`.** A machine without the plugin installed is untested.
+- **Fleet does not re-dispatch a PR whose CI is red after a passing review**, and a closed PR or session blocks a relaunch (#265).
+- **A worker's allow rules refuse some command forms**, and a denial parks the package (#330).
+- **Windows hosts** for `fleet` (#148).
+- **`fleet ui` peers on Gitea**: a peer is read from GitHub.
+- **A daemon latches while a PR waits on CI**: `noMovementLimit` 10-minute cycles without movement latch the fleet even when the only open PR is green-pending.
+
 ## agentic-work-packages 1.10.0, fleet 0.11.0 (2026-12-16)
 
 Program B (#399): fleet UI polish and live worker activity. Worker contract changes that cut test time per package. Platform support is unchanged: `fleet` runs on macOS and Linux only.
