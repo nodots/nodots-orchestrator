@@ -381,6 +381,60 @@ in a new tab asks for the token again: the one `fleet ui` printed when it
 started. `fleet ui --port 0` picks a new port on each start; give it a fixed
 `--port` for links that keep working.
 
+## Workers in tmux
+
+`"workerTerminal": "tmux"` in the config starts each local worker the cycle
+launches in a tmux window you can open, read and type into. The default,
+`"detached"`, starts a background `claude -p` with no terminal. With `tmux`,
+`loadConfig` runs `tmux -V` and fails the config when it does not run; set
+`bins.tmux` or `TMUX_BIN` to name the binary. `fleet claim` always starts a
+detached worker.
+
+**The `fleet` socket.** Workers run in fleet's own tmux server, `tmux -L fleet`
+(`FLEET_TMUX_SOCKET` overrides the name), started with `-f /dev/null`, so
+your `~/.tmux.conf` does not apply and your own tmux sessions are not touched.
+Each config gets one session, `fleet-<10 hex of sha256(stateDir)>`, and each
+worker one window in it, named for its package id. The record in
+`<stateDir>/state.json` keeps the socket and the window as
+`terminal: { kind: "tmux", socket, target }`.
+
+**`fleet attach`.** One command reaches a running worker:
+
+```bash
+node "$PLUGIN/bin/fleet.js" attach N0.4           # by package id
+node "$PLUGIN/bin/fleet.js" attach 449            # or by issue, 449 or #449
+node "$PLUGIN/bin/fleet.js" attach N0.4 --print   # print the tmux command, run nothing
+```
+
+It reads the state and picks that package's latest record (by `startedAt`),
+then runs `tmux -L <socket> attach -t <target>` in your terminal. `--print`
+prints that command and exits 0. It refuses, and runs no tmux, when:
+
+| Exit | Why |
+|---|---|
+| 64 | no session for that id or issue, or bad arguments |
+| 65 | the worker was launched detached: `<id> was launched detached; set workerTerminal: "tmux" for new launches` |
+| 66 | the worker is not alive: its pid is gone, or the pid is now another process (`procStart` differs) |
+| 69 | the tmux binary does not run |
+
+From inside another tmux, tmux refuses a nested attach; run it from a plain
+terminal, or run the `--print` command with `TMUX` unset.
+
+**Read and reply.** The window shows one line per assistant message, tool use,
+tool result and result. The full stream goes to the worker's log, as for a
+detached worker. Type a line and press Enter to send it to the worker as a user
+message. A line sent while the worker is mid-turn joins that turn. Ctrl-C and
+Ctrl-Z are keys there, not signals, and do not end the worker. `fleet stop` is
+how to end one.
+
+**The worker exits when its last turn ends.** After the result that answers
+the last message it was sent, the worker's input is closed, it exits, and its
+window closes. A reply typed after that goes nowhere. The cycle reaps the exit
+as it does a detached worker's.
+
+**Detach.** `C-b d` detaches your terminal and leaves the worker running.
+`fleet attach` again to come back.
+
 ## Gitea
 
 A repo on Gitea is the tracker and the code host for its program, as GitHub
