@@ -22,6 +22,12 @@
 #   F. bad argv exits 64 with a usage line and starts nothing.
 #   G. blocker:<kind> writes BLOCKER.md with that Kind in the cwd, then ends.
 #   H. a line that does not parse is printed raw.
+#   X. the stub's added exits: in hold, stdin closing ends the hold, the
+#      result is written and it exits 0; in sigterm-record, SIGHUP is recorded
+#      and exits 129; its parent dying ends it.
+#
+# Every relay this test starts in the background, and every stub, is registered
+# in $FLEET_TEST_PIDDIR; cleanup reaps them (T0.2).
 set -uo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh
@@ -35,9 +41,41 @@ NODE=$(command -v node)
 
 TMP=$(mktemp -d)
 TMP=$(cd "$TMP" && pwd -P)
-PIDS=()
+
+# --- reaping (T0.2) ------------------------------------------------------------
+# Every process this test starts is registered in $FLEET_TEST_PIDDIR as a file
+# <pid> holding its `ps -o lstart=`; the stub registers itself. scripts/test.sh
+# sets the directory and fails the run on a registered process left alive. Run
+# alone, the test registers under its own $TMP.
+[ -n "${FLEET_TEST_PIDDIR:-}" ] || export FLEET_TEST_PIDDIR="$TMP/pids"
+mkdir -p "$FLEET_TEST_PIDDIR"
+register_pid() { # <pid>
+  case "${1:-}" in '' | *[!0-9]*) return 0 ;; esac
+  ps -o lstart= -p "$1" > "$FLEET_TEST_PIDDIR/$1" 2> /dev/null || rm -f "$FLEET_TEST_PIDDIR/$1"
+}
+# registered_live <pid file> — alive, not a zombie, and the process that registered.
+registered_live() {
+  local pid=${1##*/} st want
+  st=$(ps -o stat= -p "$pid" 2> /dev/null); st=${st// /}
+  [ -n "$st" ] && [ "${st:0:1}" != Z ] || return 1
+  want=$(cat "$1" 2> /dev/null)
+  [ -z "$want" ] || [ "$(ps -o lstart= -p "$pid" 2> /dev/null)" = "$want" ]
+}
+# reap_registered — SIGTERM each registered process alive, wait up to 5 s, SIGKILL the rest.
+reap_registered() {
+  local f i=0 live=() still
+  for f in "$FLEET_TEST_PIDDIR"/*; do [ -f "$f" ] && registered_live "$f" && live+=("$f"); done
+  for f in ${live[@]+"${live[@]}"}; do kill -TERM "${f##*/}" 2> /dev/null; done
+  while [ ${#live[@]} -gt 0 ] && [ $i -lt 50 ]; do
+    sleep 0.1; i=$((i + 1))
+    still=()
+    for f in "${live[@]}"; do registered_live "$f" && still+=("$f"); done
+    live=(${still[@]+"${still[@]}"})
+  done
+  for f in ${live[@]+"${live[@]}"}; do kill -KILL "${f##*/}" 2> /dev/null; done
+}
 cleanup() {
-  for p in ${PIDS[@]+"${PIDS[@]}"}; do kill "$p" 2> /dev/null; done
+  reap_registered
   rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -55,6 +93,7 @@ setup() {
       PATH: process.env.PATH,
       FLEET_PACKAGE: pkg,
       CLAUDE_STUB_RECORD_DIR: rec,
+      FLEET_TEST_PIDDIR: process.env.FLEET_TEST_PIDDIR,
       CLAUDE_STUB_MODES: JSON.stringify(mode ? { [pkg]: mode } : {}),
       FLEET_ODD_VALUE: "a $(touch x) #(touch y) \"dq\" \x27sq\x27\nline two",
       // macOS libc sets this on any process started without it, or with
@@ -153,7 +192,7 @@ setup "$TMP/b" B.1 "hold:1500" "first"
 mkfifo "$TMP/b/in"
 exec 3<> "$TMP/b/in"
 relay_bg "$TMP/b" "$CWD_B" < "$TMP/b/in" > "$TMP/b/out" 2>&1 3>&- &
-RP=$!; PIDS+=("$RP")
+RP=$!; register_pid "$RP"
 wait_for_file "$REC/B.1.json" 10
 i=0; until [ "$(json "$REC/B.1.json" 'r.messages.length' 2> /dev/null)" = 1 ] || [ $i -ge 100 ]; do sleep 0.1; i=$((i + 1)); done
 printf 'second line\n' >&3
@@ -175,7 +214,7 @@ assert_contains "$(cat "$TMP/c/log")" "claude-stream stub: exit 3" "the stub's s
 echo "D. SIGTERM"
 setup "$TMP/d" D.1 "sigterm-record" "run until stopped"
 relay_bg "$TMP/d" "$TMP" < /dev/null > "$TMP/d/out" 2>&1 &
-RP=$!; PIDS+=("$RP")
+RP=$!; register_pid "$RP"
 wait_for_file "$REC/D.1.json" 10
 i=0; until [ "$(json "$REC/D.1.json" 'r.messages.length' 2> /dev/null)" = 1 ] || [ $i -ge 100 ]; do sleep 0.1; i=$((i + 1)); done
 kill -TERM "$RP"
@@ -194,7 +233,7 @@ second prompt line"
 mkfifo "$TMP/e/in"
 exec 3<> "$TMP/e/in"
 relay_bg "$TMP/e" "$CWD_E" < "$TMP/e/in" > "$TMP/e/out" 2>&1 3>&- &
-RP=$!; PIDS+=("$RP")
+RP=$!; register_pid "$RP"
 wait_for_file "$REC/E.1.json" 10
 i=0; until [ "$(json "$REC/E.1.json" 'r.messages.length' 2> /dev/null)" = 1 ] || [ $i -ge 100 ]; do sleep 0.1; i=$((i + 1)); done
 printf 'typed %s\n' "$NASTY" >&3
@@ -244,6 +283,44 @@ setup "$TMP/h" H.1 "" "x"
 out=$("$NODE" "$RELAY" --log "$TMP/h/log" --exit "$TMP/h/exit" --prompt-file "$TMP/h/prompt" --env-file "$TMP/h/env.json" --cwd "$TMP" -- "$NODE" "$FAKE" < /dev/null 2>&1); rc=$?
 assert_eq 0 "$rc" "the relay exits 0"
 assert_contains "$out" "not json at all" "the unparsed line is printed raw"
+
+echo "X. the stub's added exits (T0.2)"
+MSG='{"type":"user","message":{"role":"user","content":[{"type":"text","text":"x"}]}}'
+# gone_within <pid> <seconds> — poll until the pid has ended.
+gone_within() { local i=0; while kill -0 "$1" 2> /dev/null; do [ $i -ge $(($2 * 10)) ] && return 1; sleep 0.1; i=$((i + 1)); done; }
+started=$SECONDS
+out=$(cd "$TMP" && CLAUDE_STUB_RECORD_DIR="$REC" FLEET_PACKAGE=X.1 CLAUDE_STUB_MODES='{"X.1":"hold:600000"}' "$NODE" "$STUB" -p < <(printf '%s\n' "$MSG")); rc=$?
+assert_eq 0 "$rc" "hold: stdin closing exits 0"
+assert_eq 1 "$(printf '%s\n' "$out" | grep -c '"type":"result"')" "hold: the held turn's result is still written"
+[ $((SECONDS - started)) -lt 60 ] && _pass "hold: stdin closing ends the hold" || _fail "hold: stdin closing ends the hold" "took $((SECONDS - started)) s"
+assert_eq 1 "$(json "$REC/X.1.json" 'r.messages.length')" "hold: the queued message was answered first"
+
+mkfifo "$TMP/x2.in"
+exec 4<> "$TMP/x2.in"
+(cd "$TMP" && CLAUDE_STUB_RECORD_DIR="$REC" FLEET_PACKAGE=X.2 CLAUDE_STUB_MODES='{"X.2":"sigterm-record"}' exec "$NODE" "$STUB" -p < "$TMP/x2.in" > /dev/null 4>&-) &
+SP=$!; register_pid "$SP"
+printf '%s\n' "$MSG" >&4
+i=0; until [ "$(json "$REC/X.2.json" 'r.messages.length' 2> /dev/null)" = 1 ] || [ $i -ge 100 ]; do sleep 0.1; i=$((i + 1)); done
+kill -HUP "$SP"
+wait "$SP"; rc=$?
+exec 4>&-
+assert_eq 129 "$rc" "sigterm-record: SIGHUP exits 129"
+assert_eq "SIGHUP" "$(cat "$REC/X.2.signal" 2> /dev/null)" "sigterm-record: the stub records SIGHUP"
+
+# The stub's parent is a shell that is killed; stdin stays open, so only the
+# parent check can end it. sigterm-record is the mode stdin closing never ends.
+mkfifo "$TMP/x3.in"
+exec 5<> "$TMP/x3.in"
+CLAUDE_STUB_RECORD_DIR="$REC" FLEET_PACKAGE=X.3 CLAUDE_STUB_MODES='{"X.3":"sigterm-record"}' \
+  bash -c '"$0" "$1" -p < "$2" > /dev/null 2>&1 & echo $! > "$3"; wait' "$NODE" "$STUB" "$TMP/x3.in" "$TMP/x3.pid" 5>&- &
+PARENT=$!; register_pid "$PARENT"
+wait_for_file "$TMP/x3.pid" 10
+XP=$(cat "$TMP/x3.pid" 2> /dev/null); register_pid "$XP"
+wait_for_file "$REC/X.3.json" 10
+kill -0 "${XP:-0}" 2> /dev/null && _pass "the stub runs under its parent" || _fail "the stub runs under its parent" "pid [$XP]"
+kill -KILL "$PARENT"; wait "$PARENT" 2> /dev/null
+gone_within "${XP:-0}" 5 && _pass "the stub exits when its parent pid changes" || _fail "the stub exits when its parent pid changes" "pid $XP is alive"
+exec 5>&-
 
 echo "T. under a TTY, Ctrl-C and Ctrl-Z are keys, not signals to claude"
 if command -v python3 > /dev/null 2>&1; then

@@ -1,0 +1,34 @@
+{
+  "feature": "t0-2-test-reaping",
+  "project": "nodots-orchestrator",
+  "branch": "feat/t0-2-test-reaping",
+  "allowedPaths": [
+    "plugins/fleet/tests/worker-tty.test.sh",
+    "plugins/fleet/tests/launch-tmux.test.sh",
+    "plugins/fleet/tests/attach.test.sh",
+    "plugins/fleet/tests/gate-nv0.test.sh",
+    "plugins/fleet/tests/stubs/claude-stream.js",
+    "scripts/test.sh",
+    "scripts/tests/test-sh.test.sh"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/ui/**",
+    "plugins/agentic-work-packages/**",
+    ".github/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [
+    "feat/t0-1-relay-hangup"
+  ],
+  "estimatedScope": "four test traps, one stub, the suite runner",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test",
+    "window": "autocompact default",
+    "agents": []
+  }
+}

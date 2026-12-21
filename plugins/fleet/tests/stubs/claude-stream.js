@@ -35,6 +35,17 @@
  *                   to stderr, exit <n>.
  *   sigterm-record  never end the turn; on SIGTERM write SIGTERM to
  *                   <dir>/<key>.signal and exit 143.
+ *
+ * Exits added so no test leaves a stub behind (T0.2); each mode otherwise
+ * behaves as before:
+ *   - stdin closing in every mode except sigterm-record: a hold:<ms> in
+ *     progress ends at once, the turn's result is written, and the stub exits
+ *     0. A message already queued is still answered first (b);
+ *   - SIGHUP in sigterm-record: write SIGHUP to <dir>/<key>.signal, exit 129;
+ *   - its parent pid changing from the one it saw at start, in every mode:
+ *     exit 129 without a word.
+ * With FLEET_TEST_PIDDIR set it registers itself at start: it writes
+ * <dir>/<pid> holding `ps -o lstart= -p <pid>`, for scripts/test.sh's leak check.
  */
 
 const fs = require('fs');
@@ -45,6 +56,23 @@ const readline = require('readline');
 const pkg = process.env.FLEET_PACKAGE || '';
 const key = pkg || String(process.pid);
 const recDir = process.env.CLAUDE_STUB_RECORD_DIR || '';
+
+// Registration for the leak check: <dir>/<pid> holds this process's start time.
+const pidDir = process.env.FLEET_TEST_PIDDIR || '';
+if (pidDir) {
+  const started = require('child_process').execFileSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], { encoding: 'utf8' });
+  fs.writeFileSync(path.join(pidDir, String(process.pid)), started);
+}
+
+// A stub whose parent is gone has no one to answer: exit.
+const parentAtStart = process.ppid;
+setInterval(() => {
+  let gone = process.ppid !== parentAtStart;
+  if (!gone) {
+    try { process.kill(parentAtStart, 0); } catch (e) { gone = e.code === 'ESRCH'; }
+  }
+  if (gone) process.exit(129);
+}, 250).unref();
 
 let modes = {};
 try {
@@ -115,13 +143,20 @@ function textOf(message) {
   return c.filter((b) => b && b.type === 'text').map((b) => b.text).join('\n');
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A hold in progress; wake() ends it early (stdin closing).
+let wake = null;
+const sleep = (ms) => new Promise((r) => {
+  const t = setTimeout(() => { wake = null; r(); }, ms);
+  wake = () => { clearTimeout(t); wake = null; r(); };
+});
 
 if (modeName === 'sigterm-record') {
-  process.on('SIGTERM', () => {
-    if (recDir) fs.writeFileSync(path.join(recDir, `${key}.signal`), 'SIGTERM');
-    process.exit(143);
-  });
+  for (const [sig, code] of [['SIGTERM', 143], ['SIGHUP', 129]]) {
+    process.on(sig, () => {
+      if (recDir) fs.writeFileSync(path.join(recDir, `${key}.signal`), sig);
+      process.exit(code);
+    });
+  }
 }
 
 emit({
@@ -150,7 +185,7 @@ async function turn() {
       setInterval(() => {}, 1 << 30);
       return;
     }
-    if (holdMs) await sleep(holdMs);
+    if (holdMs && !eof) await sleep(holdMs);
     if (!queue.length) break;
   }
   if (modeName === 'blocker') {
@@ -197,5 +232,6 @@ rl.on('line', (line) => {
 });
 rl.on('close', () => {
   eof = true;
+  if (wake) wake();
   if (!inTurn && !queue.length) process.exit(0);
 });

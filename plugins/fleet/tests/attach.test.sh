@@ -16,6 +16,10 @@
 #   R. with tmux present: a real window on the test socket. The printed target
 #      names that window's pane, whose pid is the record's (N-D6: SKIP without
 #      tmux, a failure when CI is set).
+#
+# The live sleep, the tmux server and its pane are registered in
+# $FLEET_TEST_PIDDIR; cleanup reaps them, kills the server and removes its
+# socket (T0.2).
 set -uo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh
@@ -29,10 +33,46 @@ FIX="$HERE/fixtures/attach"
 TMP=$(mktemp -d)
 TMP=$(cd "$TMP" && pwd -P)
 SOCK="fleet-attach-test-$$"
-LIVE_PID=""
+
+# --- reaping (T0.2) ------------------------------------------------------------
+# Every process this test starts (the live sleep, the tmux server, its pane) is
+# registered in $FLEET_TEST_PIDDIR as a file <pid> holding its `ps -o lstart=`.
+# scripts/test.sh sets the directory and fails the run on a registered process
+# left alive or a socket left in TMUX_TMPDIR. Run alone, the test registers
+# under its own $TMP.
+[ -n "${FLEET_TEST_PIDDIR:-}" ] || export FLEET_TEST_PIDDIR="$TMP/pids"
+mkdir -p "$FLEET_TEST_PIDDIR"
+register_pid() { # <pid>
+  case "${1:-}" in '' | *[!0-9]*) return 0 ;; esac
+  ps -o lstart= -p "$1" > "$FLEET_TEST_PIDDIR/$1" 2> /dev/null || rm -f "$FLEET_TEST_PIDDIR/$1"
+}
+# registered_live <pid file> — alive, not a zombie, and the process that registered.
+registered_live() {
+  local pid=${1##*/} st want
+  st=$(ps -o stat= -p "$pid" 2> /dev/null); st=${st// /}
+  [ -n "$st" ] && [ "${st:0:1}" != Z ] || return 1
+  want=$(cat "$1" 2> /dev/null)
+  [ -z "$want" ] || [ "$(ps -o lstart= -p "$pid" 2> /dev/null)" = "$want" ]
+}
+# reap_registered — SIGTERM each registered process alive, wait up to 5 s, SIGKILL the rest.
+reap_registered() {
+  local f i=0 live=() still
+  for f in "$FLEET_TEST_PIDDIR"/*; do [ -f "$f" ] && registered_live "$f" && live+=("$f"); done
+  for f in ${live[@]+"${live[@]}"}; do kill -TERM "${f##*/}" 2> /dev/null; done
+  while [ ${#live[@]} -gt 0 ] && [ $i -lt 50 ]; do
+    sleep 0.1; i=$((i + 1))
+    still=()
+    for f in "${live[@]}"; do registered_live "$f" && still+=("$f"); done
+    live=(${still[@]+"${still[@]}"})
+  done
+  for f in ${live[@]+"${live[@]}"}; do kill -KILL "${f##*/}" 2> /dev/null; done
+}
 cleanup() {
-  [ -n "$LIVE_PID" ] && kill "$LIVE_PID" 2>/dev/null
-  command -v tmux > /dev/null 2>&1 && tmux -f /dev/null -L "$SOCK" kill-server 2>/dev/null
+  reap_registered
+  if command -v tmux > /dev/null 2>&1; then
+    env -u TMUX tmux -f /dev/null -L "$SOCK" kill-server 2> /dev/null
+    rm -f "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$SOCK"
+  fi
   rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -54,7 +94,8 @@ cp "$FIX/tmux-stub.sh" "$TMP/tmux-stub.sh" && chmod 0755 "$TMP/tmux-stub.sh"
 export TMUX_BIN="$TMP/tmux-stub.sh"
 export ATTACH_TMUX_REC="$TMP/tmux.rec"
 
-sleep 300 & LIVE_PID=$!
+sleep 300 > /dev/null 2>&1 & LIVE_PID=$!
+register_pid "$LIVE_PID"
 sleep 0 & DEAD_PID=$!; wait "$DEAD_PID" 2>/dev/null
 start_of() { node -e "console.log(require('$FLEET_DIR/src/exec').processStart(Number(process.argv[1])))" "$1"; }
 LIVE_START=$(start_of "$LIVE_PID")
@@ -149,6 +190,8 @@ fi
 tx() { env -u TMUX -u TMUX_PANE tmux -f /dev/null -L "$SOCK" "$@"; }
 WIN=$(tx new-session -d -s attach-test -n N9.1 -P -F '#{pane_pid} #{session_name}:#{window_index}' -- sleep 300)
 PANE_PID=${WIN%% *}; TARGET=${WIN#* }
+register_pid "$(tx display-message -p '#{pid}' 2> /dev/null)"
+register_pid "$PANE_PID"
 assert_nonempty "$PANE_PID" "a real window on the test socket"
 write_state "$PANE_PID" "$(start_of "$PANE_PID")" "$SOCK" "$TARGET"
 attach N9.1 --print
