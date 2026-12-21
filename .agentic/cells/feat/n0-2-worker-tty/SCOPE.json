@@ -1,0 +1,36 @@
+{
+  "feature": "n0-2-worker-tty",
+  "project": "nodots-orchestrator",
+  "branch": "feat/n0-2-worker-tty",
+  "allowedPaths": [
+    "plugins/fleet/bin/fleet-worker-tty.js",
+    "plugins/fleet/tests/stubs/claude-stream.js",
+    "plugins/fleet/tests/worker-tty.test.sh",
+    "plugins/fleet/tests/fixtures/worker-tty/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/**",
+    "plugins/fleet/bin/fleet.js",
+    "plugins/fleet/bin/fleet-ui.js",
+    "plugins/fleet/ui/**",
+    "plugins/fleet/README.md",
+    "plugins/fleet/skills/**",
+    "plugins/fleet/tests/stubs/claude.sh",
+    "plugins/fleet/tests/stubs/ntfy-server.js",
+    "plugins/fleet/tests/stubs/notify-recorder.sh",
+    "plugins/agentic-work-packages/**",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [],
+  "estimatedScope": "a CLI probe and fixture, one Node script, one stub, one test file",
+  "execution": {
+    "model": "strongest",
+    "pattern": "implement+test",
+    "window": "autocompact default",
+    "agents": []
+  }
+}
