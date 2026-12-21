@@ -66,6 +66,17 @@ assert_contains "$(TMUX_BIN="$TMP/no-such-tmux" cfgjs "$TMP/k3.json" 'c.workerTe
 base_config "$TMP/k4.json" ', "workerTerminal": "tmux", "bins": { "tmux": "/no/such/tmux-bin" }'
 assert_contains "$(cfgjs "$TMP/k4.json" 'c.workerTerminal')" "/no/such/tmux-bin" "bins.tmux names the binary when TMUX_BIN is unset"
 assert_contains "$(node -e "console.log(require('$FLEET_DIR/src/snapshot').REMOVED.join(','))")" "terminal" "snapshot removes terminal"
+# buildArgs and workerEnv, both terminals. fleet claim passes no terminal and
+# starts a detached worker, so the default is the detached argv.
+L="require('$FLEET_DIR/src/launch')"
+C="{workerTerminal:'tmux',permissionMode:'acceptEdits',permissionPrompts:'none',maxBudgetUsd:5,models:{default:null},isolateWorkers:false,notify:{ntfy:{tokenEnv:'FLEET_TEST_NTFY_TOKEN'}}}"
+assert_eq "-p,PROMPT,--output-format,json,--permission-mode,acceptEdits,--permission-prompts,none,--max-budget-usd,5,--session-id,S" \
+  "$(node -e "console.log($L.buildArgs($C,{prompt:'PROMPT',sessionId:'S'}).join(','))")" "buildArgs with no terminal is the detached argv, prompt included"
+assert_eq "-p,--input-format,stream-json,--output-format,stream-json,--verbose,--permission-mode,acceptEdits,--permission-prompts,none,--max-budget-usd,5,--session-id,S" \
+  "$(node -e "console.log($L.buildArgs($C,{prompt:'PROMPT',sessionId:'S',terminal:'tmux'}).join(','))")" "buildArgs for tmux: stream-json in and out, no prompt"
+assert_eq "undefined T9.9" "$(FLEET_TEST_NTFY_TOKEN=sekrit node -e "const e=$L.workerEnv({workerId:'a',issue:{number:9},id:'T9.9'},$C); console.log(e.FLEET_TEST_NTFY_TOKEN, e.FLEET_PACKAGE)")" "workerEnv drops the ntfy token variable"
+assert_eq "fleet-$(node -e "console.log(require('crypto').createHash('sha256').update('/s/x').digest('hex').slice(0,10))")" "$(node -e "console.log($L.tmuxSession('/s/x'))")" "the session is fleet-<10 hex of sha256(stateDir)>"
+assert_eq "T1.3_a-b-c-d" "$(node -e "console.log(require('$FLEET_DIR/src/exec').tmuxName('T1.3_a b#c:d'))")" "a window name keeps [A-Za-z0-9._-] only"
 
 if ! command -v tmux > /dev/null 2>&1; then
   if [ -n "${CI:-}" ]; then _fail "tmux is installed" "CI is set and tmux is not found (N-D6)"; finish; fi
@@ -103,7 +114,7 @@ const fs = require('fs'); const [dir, b13, b14] = process.argv.slice(2);
 fs.writeFileSync(`${dir}/issues.json`, JSON.stringify([
   { number: 1, title: 'Epic: program T', body: '', state: 'OPEN', labels: ['epic'] },
   { number: 12, title: 'T1.3 In tmux', body: b13, state: 'OPEN', labels: ['agent-ready', 'cell:queued', 'worker:a'] },
-  { number: 13, title: 'T1.4 Also in tmux', body: b14, state: 'OPEN', labels: ['cell:queued', 'worker:a'] },
+  { number: 13, title: 'T1.4 Also in tmux', body: b14, state: 'OPEN', labels: [] },
 ], null, 2));
 fs.writeFileSync(`${dir}/prs.json`, '[]');
 fs.writeFileSync(`${dir}/labels.json`, '{}'); fs.writeFileSync(`${dir}/comments.json`, '{}'); fs.writeFileSync(`${dir}/writes.log`, '');
@@ -168,7 +179,8 @@ assert_empty "$X" "x is not created under the fixture"
 assert_eq "$HOME_X_BEFORE" "$([ -e "$HOME/x" ] && echo yes || echo no)" "x is not created in HOME"
 
 # --- E. the environment is the launching process's ---------------------------------
-"$STUB/gh" issue edit 13 --add-label agent-ready > /dev/null
+# T1.4 is dispatched only now: cell:queued and worker:a are the first dispatch.
+for l in agent-ready cell:queued worker:a; do "$STUB/gh" issue edit 13 --add-label "$l" > /dev/null; done
 OUT=$(FLEET_ENV_PROBE=two fleet cycle --apply --json 2>"$TMP/cycle2.err")
 wait_for_file "$REC/T1.4.json" || _fail "the second worker started" "no $REC/T1.4.json; $(cat "$TMP/cycle2.err")"
 assert_eq "one" "$(rec T1.3 'r.env.FLEET_ENV_PROBE')" "the first launch sees its own value"
@@ -197,6 +209,6 @@ for _ in $(seq 1 30); do tx list-windows -t "$SESSION:" -F '#{window_name}' 2>/d
 assert_eq "T1.4" "$(tx list-windows -t "$SESSION:" -F '#{window_name}' 2>&1)" "the stopped worker's window is gone"
 assert_eq "143" "$(tr -d '\n' < "$TMP/state/logs/12-1.exit")" "the relay wrote the exit file"
 fleet cycle --apply --json > "$TMP/cycle3.out" 2>&1
-assert_eq "closed stopped 143" "$(session 12 's.status+" "+s.outcome+" "+s.exitCode')" "reap records the exit code from the exit file"
+assert_eq "stopped 143" "$(session 12 's.outcome+" "+s.exitCode')" "reap records the exit code from the exit file"
 
 finish

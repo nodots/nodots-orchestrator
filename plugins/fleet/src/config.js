@@ -13,11 +13,13 @@
 const fs = require('fs');
 const path = require('path');
 const forgeConfig = require('./forge/config');
+const { run } = require('./exec');
 
 const MODES = new Set(['local', 'cloud', 'external']);
 const PERMISSION_MODES = new Set(['acceptEdits', 'auto', 'dontAsk', 'default', 'plan', 'bypassPermissions']);
 const APPROVAL_MODES = new Set(['off', 'branch-protection', 'ruleset']);
 const CI_GATES = new Set(['github-actions', 'external']);
+const WORKER_TERMINALS = new Set(['detached', 'tmux']);
 const WORKER_ID = /^[A-Za-z0-9_-]+$/;
 const VERIFY_KINDS = new Set(['lab-runner', 'manual']);
 const SUITE_ID = /^[A-Za-z0-9_-]+$/;
@@ -46,6 +48,11 @@ const DEFAULTS = {
   // `ready-for-review`, and takes it off the others (ready.js). Off by default,
   // so an existing config writes no new labels.
   readyForReview: false,
+  // workerTerminal: where a cycle-launched local worker runs. "detached": a
+  // background `claude -p` (exec.spawnDetached). "tmux": a window named for the
+  // package in fleet's own tmux server, through bin/fleet-worker-tty.js, so a
+  // person can attach, read and reply (N-D3, N-D5).
+  workerTerminal: 'detached',
   models: { cheapest: 'haiku', default: null, strongest: 'opus' },
 };
 
@@ -312,6 +319,7 @@ function validate(raw, baseDir) {
   if (c.permissionPrompts !== 'none' && c.permissionPrompts !== 'host') fail('permissionPrompts must be "none" or "host"');
   if (typeof c.isolateWorkers !== 'boolean') fail(`isolateWorkers [${c.isolateWorkers}] must be true or false`);
   if (typeof c.readyForReview !== 'boolean') fail(`readyForReview [${c.readyForReview}] must be true or false`);
+  if (!WORKER_TERMINALS.has(c.workerTerminal)) fail(`workerTerminal [${c.workerTerminal}] must be one of ${[...WORKER_TERMINALS].join(', ')}`);
   c.reviewers = validateReviewers(raw.reviewers);
   c.coordinators = validateCoordinators(raw.coordinators);
   c.notify = validateNotify(raw.notify);
@@ -341,6 +349,13 @@ function validate(raw, baseDir) {
     c.bins.curl = process.env.CURL_BIN || named.curl || 'curl';
     const notifier = process.env.FLEET_NOTIFIER_BIN || named.notifier;
     if (notifier) c.bins.notifier = notifier;
+  }
+  // tmux, only for tmux workers, so a detached config needs none. A tmux that
+  // does not run would leave every launch to fail; refused here instead.
+  if (c.workerTerminal === 'tmux') {
+    c.bins.tmux = process.env.TMUX_BIN || (raw.bins && raw.bins.tmux) || 'tmux';
+    const v = run(c.bins.tmux, ['-V'], { timeoutMs: 15000 });
+    if (v.status !== 0) fail(`workerTerminal is tmux, but ${c.bins.tmux} does not run (${v.error || v.stderr.trim() || `exit ${v.status}`}); install tmux, set bins.tmux or TMUX_BIN, or set workerTerminal to detached`);
   }
   forgeConfig.resolve(c, raw, c.bins.git);
 

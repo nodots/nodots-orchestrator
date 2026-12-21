@@ -62,6 +62,38 @@ function spawnDetached(bin, args, { cwd, env, logPath, exitPath }) {
   return { pid: child.pid };
 }
 
+// spawnTmux({ tmux, socket, session, window, argv }) -> { pid, target, socket }
+// Starts argv in a new window of fleet's own tmux server (N-D5). Every call is
+// `tmux -f /dev/null -L <socket> …`, so no user ~/.tmux.conf (remain-on-exit,
+// hooks, default-command) applies. The first window creates the session, so
+// no idle shell window exists. argv goes after `--` as separate arguments,
+// which tmux execs without a shell; nothing goes into -c or -e, because tmux
+// expands formats there. The window name is sanitized to [A-Za-z0-9._-], so
+// it holds no format either. pid is the pane pid, which leads its own process
+// group, so stop and reap signal and judge it like a detached worker.
+// Throws when tmux fails or prints something else: no worker was started.
+function tmuxName(s) { return String(s).replace(/[^A-Za-z0-9._-]/g, '-'); }
+
+function spawnTmux({ tmux, socket, session, window, argv }) {
+  if (!Array.isArray(argv) || !argv.length) throw new Error('spawnTmux: argv must be a non-empty array');
+  const env = { ...process.env };
+  delete env.TMUX;              // fleet's server is named by -L, never the one this process may run in
+  delete env.TMUX_PANE;
+  const tx = args => run(tmux, ['-f', '/dev/null', '-L', socket, ...args], { env, timeoutMs: 30000 });
+  const sess = tmuxName(session);
+  const name = tmuxName(window);
+  const format = '#{pane_pid} #{session_name}:#{window_index}';
+  const has = tx(['has-session', '-t', `=${sess}`]);
+  const r = has.status === 0
+    ? tx(['new-window', '-d', '-t', `=${sess}:`, '-n', name, '-P', '-F', format, '--', ...argv])
+    : tx(['new-session', '-d', '-s', sess, '-n', name, '-P', '-F', format, '--', ...argv]);
+  const verb = has.status === 0 ? 'new-window' : 'new-session';
+  if (r.status !== 0 || r.error) throw new Error(`tmux -L ${socket} ${verb} for window ${name} failed: ${r.error || r.stderr.trim() || `exit ${r.status}`}`);
+  const m = /^(\d+) (\S+:\d+)$/.exec(r.stdout.trim());
+  if (!m) throw new Error(`tmux -L ${socket} ${verb} for window ${name} printed [${r.stdout.trim()}], not "<pane pid> <session>:<window index>"`);
+  return { pid: Number(m[1]), target: m[2], socket };
+}
+
 // Process liveness. kill(pid, 0) says a pid exists; the start time says it is
 // still the process we launched and not a reuse of the number.
 function isAlive(pid) {
@@ -110,4 +142,4 @@ function signal(pid, sig) {
   try { process.kill(pid, sig); return true; } catch { return false; }
 }
 
-module.exports = { run, runJson, spawnDetached, isAlive, processStart, sameProcess, signal };
+module.exports = { run, runJson, spawnDetached, spawnTmux, tmuxName, isAlive, processStart, sameProcess, signal };
