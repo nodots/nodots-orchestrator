@@ -1,5 +1,13 @@
 # Project instructions
 
+## Rule 1: the plugins require no change in the repo that uses them
+
+agentic-work-packages and fleet must work in a target repo as it is. They may not require code, config, hook or settings changes in that repo, and nothing here may make, propose or ask for one.
+
+- Never run `fleet install` against a target repo, with or without `--copy`.
+- Never open a PR, push a branch or commit in a target repo to satisfy the plugins.
+- When a check or a launch asks for files in a target repo, report it as a defect in the plugins and fix the plugins.
+
 Use American spelling: color, center, organize.
 
 ## Test
