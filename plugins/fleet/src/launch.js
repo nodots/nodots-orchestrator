@@ -19,6 +19,7 @@ const crypto = require('crypto');
 const { run, spawnDetached, spawnTmux, processStart } = require('./exec');
 const scope = require('./scope');
 const trust = require('./trust');
+const { DEFAULT_WORKER_ENV } = require('./config');
 
 const TIERS = ['cheapest', 'default', 'strongest'];
 
@@ -308,6 +309,8 @@ function buildPrompt(cfg, { issue, id, sc, workerId, target, attempt, reason, ha
       : `Branch ${sc.branch} is checked out and already pushed. Commit on it. Open the PR against ${baseBranch(target)} with a title starting "${title}" and a body containing "Closes #${issue.number}".`,
     'Do not change any cell:* or worker:* label. Do not edit SCOPE.json. If you need a file outside allowedPaths, stop and write BLOCKER.md.',
   ];
+  const env = envLine(target, sc);
+  if (env) lines.push(env);
   if (queued) {
     lines.push(
       `${target.repo} is verified through a queue that admits one run at a time (${target.verify.kind}, suite ${target.verify.suite}). For this target the PR title above and the steps below replace the contract's completion title and its VERIFIED stamp.`,
@@ -347,11 +350,40 @@ function buildArgs(cfg, { prompt, tier, sessionId, terminal = 'detached', target
   return args;
 }
 
-// cfg: the ntfy token variable notify.ntfy.tokenEnv names is fleet's, never
-// the worker's, in either terminal.
-function workerEnv({ workerId, issue, id }, cfg) {
+// configEnv(target, sc, inherited) -> { set: { NAME: value }, unset: [NAME], shipped: [NAME] }
+// The worker variables config decides (F0.4): the target's env (config.js),
+// then the package's execution.env over it (scope.js validates both). A shipped
+// default (DEFAULT_WORKER_ENV) is added only when neither the inherited
+// environment nor config names it; shipped lists the names added so. A ""
+// value removes the variable.
+function configEnv(target, sc, inherited = process.env) {
+  const merged = { ...((target && target.env) || {}), ...((sc && sc.execution && sc.execution.env) || {}) };
+  const own = k => Object.prototype.hasOwnProperty.call(merged, k);
+  const shipped = [];
+  for (const [k, v] of Object.entries(DEFAULT_WORKER_ENV)) if (!own(k) && inherited[k] === undefined) { merged[k] = v; shipped.push(k); }
+  const set = {}, unset = [];
+  for (const [k, v] of Object.entries(merged)) { if (v === '') unset.push(k); else set[k] = v; }
+  return { set, unset, shipped };
+}
+
+// The prompt line naming each variable the target or package config sets, or
+// null when it sets none. A shipped default alone adds no line.
+function envLine(target, sc) {
+  const { set, shipped } = configEnv(target, sc);
+  const pairs = Object.entries(set).filter(([k]) => !shipped.includes(k)).map(([k, v]) => `${k}=${v}`);
+  return pairs.length ? `Set in your environment: ${pairs.join(', ')}; run commands without prefixing them.` : null;
+}
+
+// The worker's environment: fleet's own, then the config variables for its
+// target and package (configEnv), then the FLEET_* ids. cfg: the ntfy token
+// variable notify.ntfy.tokenEnv names is fleet's, never the worker's, in every
+// launch, and stays removed whatever config sets.
+function workerEnv({ workerId, issue, id, sc, target }, cfg) {
   const env = { ...process.env };
   delete env.CLAUDECODE;        // a nested-session guard in Claude Code; the worker is its own session
+  const { set, unset } = configEnv(target, sc);
+  for (const k of unset) delete env[k];
+  Object.assign(env, set);
   const tokenEnv = cfg && cfg.notify && cfg.notify.ntfy && cfg.notify.ntfy.tokenEnv;
   if (tokenEnv) delete env[tokenEnv];
   env.FLEET_WORKER_ID = workerId;
@@ -556,7 +588,7 @@ function launch(cfg, tracker, store, req, persist) {
   let pid;
   if (cfg.workerTerminal === 'tmux') {
     let t;
-    try { t = spawnInTmux(cfg, req, record, args, prompt); }
+    try { t = spawnInTmux(cfg, { ...req, target }, record, args, prompt); }
     catch (e) {
       // The record stays 'launching' with no pid, as after a crash between the
       // persist and the spawn, and the next cycle reaps it as one.
@@ -566,7 +598,7 @@ function launch(cfg, tracker, store, req, persist) {
     pid = t.pid;
     record.terminal = { kind: 'tmux', socket: t.socket, target: t.target };
   } else {
-    pid = spawnDetached(cfg.bins.claude, args, { cwd: prep.worktree, env: workerEnv(req, cfg), logPath: record.logPath, exitPath: record.exitPath }).pid;
+    pid = spawnDetached(cfg.bins.claude, args, { cwd: prep.worktree, env: workerEnv({ ...req, target }, cfg), logPath: record.logPath, exitPath: record.exitPath }).pid;
     record.terminal = { kind: 'detached' };
   }
   record.pid = pid;
@@ -649,4 +681,4 @@ function localWorktreeOnBranch(cfg, target, id, branch) {
   return r.status === 0 && r.stdout.trim() === branch ? wt : null;
 }
 
-module.exports = { localWorktreeOnBranch, launch, preflight, baseRef, baseBranch, laneScope, baseRefExists, createIntegrationCommand, prepareWorktree, checkoutWorktree, readIdentity, buildPrompt, buildArgs, workerEnv, tmuxSession, declaredRepo, targetFor, tierUp, TIERS, pathsOverlap, applicableRules, instructionFilesFrom, HOOKS_PLUGIN };
+module.exports = { localWorktreeOnBranch, launch, preflight, baseRef, baseBranch, laneScope, baseRefExists, createIntegrationCommand, prepareWorktree, checkoutWorktree, readIdentity, buildPrompt, buildArgs, workerEnv, configEnv, tmuxSession, declaredRepo, targetFor, tierUp, TIERS, pathsOverlap, applicableRules, instructionFilesFrom, HOOKS_PLUGIN };
