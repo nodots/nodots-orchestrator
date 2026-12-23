@@ -1,0 +1,34 @@
+{
+  "feature": "parked-after-pr",
+  "project": "nodots-orchestrator",
+  "branch": "fix/f0-2-parked-after-pr",
+  "allowedPaths": [
+    "plugins/fleet/src/reap.js",
+    "plugins/fleet/tests/reap.test.sh",
+    "plugins/fleet/tests/parked-after-pr.test.sh",
+    "plugins/fleet/tests/fixtures/parked-after-pr/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/config.js",
+    "plugins/fleet/src/launch.js",
+    "plugins/fleet/src/unblock.js",
+    "plugins/fleet/src/cycle.js",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/README.md",
+    "plugins/fleet/ui/**",
+    "plugins/agentic-work-packages/**",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [],
+  "estimatedScope": "one classify rule and its fixtures",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test",
+    "window": "autocompact default",
+    "agents": []
+  }
+}
