@@ -486,7 +486,8 @@ function main() {
     let bad = 0;
     const check = (ok, label, detail) => { process.stdout.write(`${ok ? 'ok   ' : 'FAIL '} ${label}${detail ? `: ${detail}` : ''}\n`); if (!ok) bad++; };
     const warn = (label, detail) => process.stdout.write(`WARN  ${label}: ${detail}\n`);
-    for (const [name, bin] of Object.entries(cfg.bins)) { const r = run(bin, ['--version'], { timeoutMs: 15000 }); check(r.status === 0, `${name} (${bin})`, r.status === 0 ? r.stdout.trim().split('\n')[0] : (r.error || r.stderr.trim())); }
+    // tmux takes -V and has no --version (#476).
+    for (const [name, bin] of Object.entries(cfg.bins)) { const r = run(bin, name === 'tmux' ? ['-V'] : ['--version'], { timeoutMs: 15000 }); check(r.status === 0, `${name} (${bin})`, r.status === 0 ? r.stdout.trim().split('\n')[0] : (r.error || r.stderr.trim())); }
     // The forge of each repo, where it came from, and for Gitea the token's login.
     {
       const tracker = new Tracker(cfg.bins, cfg.forges);
