@@ -13,7 +13,10 @@
 #   a changed fixture test           itself (when it still exists)
 #   assets/** of agentic-work-packages, .md included (hooks read them)
 #                                    agentic-work-packages tests and fleet tests
-#   *.md elsewhere                   nothing (the static stages still run)
+#   plugins/{fleet,agentic-work-packages}/.claude-plugin/plugin.json
+#                                    fleet's install and config tests (a release
+#                                    bump; install.test.sh reads the version)
+#   *.md elsewhere                  nothing (the static stages still run)
 #   evals/**                         evals
 #   plugins/fleet/ui/**              ui
 #   plugins/fleet/src/ui/**, plugins/fleet/bin/fleet-ui.js
@@ -49,6 +52,8 @@ while IFS= read -r p; do
     "$ASSETS"/tests/*.test.sh | plugins/fleet/tests/*.test.sh | scripts/tests/*.test.sh)
       [ -f "$p" ] && out+=("test $p") ;;
     "$ASSETS"/*) awp; fleet ;;
+    plugins/fleet/.claude-plugin/plugin.json | plugins/agentic-work-packages/.claude-plugin/plugin.json)
+      out+=("test plugins/fleet/tests/install.test.sh" "test plugins/fleet/tests/config.test.sh") ;;
     *.md) ;;
     evals/*) out+=(evals) ;;
     plugins/fleet/ui/*) out+=(ui) ;;
