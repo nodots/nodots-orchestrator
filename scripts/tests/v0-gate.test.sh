@@ -54,17 +54,19 @@ seed() {
   (cd "$1" && git add -- "$2" && git commit -q -m "seed $2")
 }
 
-# run_in <tree> — a full run of the copy's test.sh, every stage.
-run_in() { OUT=$(cd "$1" && BASE_REF=base env -u TEST_SH_STOP_AFTER bash scripts/test.sh 2>&1); RC=$?; }
+# run_changed_in <tree> — the copy's test.sh --changed against base. The clean
+# copy has no change, so the run is the static stages and selects no test; the
+# outer run already runs every test this tree has.
+run_changed_in() { OUT=$(cd "$1" && BASE_REF=base env -u TEST_SH_STOP_AFTER bash scripts/test.sh --changed 2>&1); RC=$?; }
 # run_static_in <tree> — the static stages only. Each seeded defect is caught there,
 # so the seeded copies do not run every fixture and eval test again.
 run_static_in() { OUT=$(cd "$1" && BASE_REF=base TEST_SH_STOP_AFTER=static bash scripts/test.sh 2>&1); RC=$?; }
 
 T=$(copy clean)
-run_in "$T"
-assert_eq "0" "$RC" "clean copy: test.sh exits 0"
-assert_contains "$OUT" "ALL PASS" "clean copy: test.sh prints ALL PASS"
-assert_contains "$OUT" "=== fixture tests ===" "clean copy: test.sh is a full run"
+run_changed_in "$T"
+assert_eq "0" "$RC" "clean copy: test.sh --changed exits 0"
+assert_contains "$OUT" "ALL PASS" "clean copy: test.sh --changed prints ALL PASS"
+assert_contains "$OUT" "no test maps to the changed files" "clean copy: no change selects no test"
 
 T=$(copy syntax-sh)
 seed "$T" plugins/v0-seed/broken.sh 'if then fi'

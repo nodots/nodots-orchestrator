@@ -24,12 +24,19 @@
 #   plugins/fleet/**                 fleet tests
 #   plugins/agentic-work-packages/** agentic-work-packages tests and fleet tests
 #                                    (fleet's tests load the plugin's hooks)
-#   scripts/**, .github/**, .claude-plugin/**
-#                                    scripts tests
+#   scripts/<name>.<ext>             scripts/tests/<name>.test.sh, when it exists
+#                                    (scripts/test.sh: test-sh.test.sh)
+#   .claude-plugin/**                fleet's install test
+#   .github/**, scripts/** otherwise nothing (the static stages compare the
+#                                    installed standards copies)
 #   .claude/**, .agentic/**, .gitignore, .gitleaks.toml
 #                                    nothing (the static stages compare .claude/;
 #                                    the CI workflow runs gitleaks)
 #   anything else                    all
+#
+# Then, for every changed path outside scripts/tests/: each scripts/tests test
+# but select-tests.test.sh whose text names that path (e.g. REVIEW.md, .github/workflows/evals.yml,
+# scripts/check-stamp.js, plugins/fleet/src/config.js).
 #
 # Run from the repo root (REPO_ROOT overrides).
 set -uo pipefail
@@ -44,10 +51,17 @@ area() { # <glob dir>
 }
 fleet() { area plugins/fleet/tests; }
 awp() { area "$ASSETS/tests"; }
-scripts_area() { area scripts/tests; }
+by_name() { # <scripts/ path>
+  local stem=${1#scripts/}
+  stem=${stem%.*}
+  [ "$stem" = test ] && stem=test-sh
+  [ -f "scripts/tests/$stem.test.sh" ] && out+=("test scripts/tests/$stem.test.sh")
+}
+paths=()
 
 while IFS= read -r p; do
   [ -n "$p" ] || continue
+  paths+=("$p")
   case "$p" in
     "$ASSETS"/tests/*.test.sh | plugins/fleet/tests/*.test.sh | scripts/tests/*.test.sh)
       [ -f "$p" ] && out+=("test $p") ;;
@@ -60,10 +74,23 @@ while IFS= read -r p; do
     plugins/fleet/src/ui/* | plugins/fleet/bin/fleet-ui.js) out+=(ui); fleet ;;
     plugins/fleet/*) fleet ;;
     plugins/agentic-work-packages/*) awp; fleet ;;
-    scripts/* | .github/* | .claude-plugin/*) scripts_area ;;
+    scripts/tests/*) ;;
+    scripts/*) by_name "$p" ;;
+    .claude-plugin/*) out+=("test plugins/fleet/tests/install.test.sh") ;;
+    .github/*) ;;
     .claude/* | .agentic/* | .gitignore | .gitleaks.toml) ;;
     *) out+=(all) ;;
   esac
+done
+
+# scripts/tests that name a changed path.
+for p in ${paths[@]+"${paths[@]}"}; do
+  case "$p" in scripts/tests/*) continue ;; esac
+  for t in scripts/tests/*.test.sh; do
+    # select-tests.test.sh names paths as sample input, not as files it reads.
+    [ "$t" = scripts/tests/select-tests.test.sh ] && continue
+    grep -qF -- "$p" "$t" && out+=("test $t")
+  done
 done
 
 [ ${#out[@]} -eq 0 ] || printf '%s\n' "${out[@]}" | sort -u
