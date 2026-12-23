@@ -39,6 +39,9 @@ assert_eq "$((AWP_N + FLEET_N))" "$(printf '%s\n' "$OUT" | grep -c '^test ')" "a
 OUT=$(sel scripts/check-syntax.sh .github/workflows/ci.yml)
 assert_eq "$SCRIPTS_N" "$(printf '%s\n' "$OUT" | grep -c '^test scripts/tests/')" "scripts and .github run the scripts tests"
 assert_eq "evals" "$(sel evals/run.js)" "evals runs the eval tests"
+PJ=$'test plugins/fleet/tests/config.test.sh\ntest plugins/fleet/tests/install.test.sh'
+assert_eq "$PJ" "$(sel plugins/fleet/.claude-plugin/plugin.json)" "fleet's plugin.json runs the install and config tests"
+assert_eq "$PJ" "$(sel plugins/agentic-work-packages/.claude-plugin/plugin.json)" "the plugin's plugin.json runs the install and config tests"
 
 # Unknown paths run everything; output is unique.
 assert_contains "$(sel package.json)" "all" "a path no rule covers runs everything"
