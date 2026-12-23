@@ -1,5 +1,13 @@
 # Release notes
 
+## fleet 0.12.1 (2026-12-22)
+
+A fix to `fleet doctor`. agentic-work-packages is unchanged at 1.11.0.
+
+### What is in this release
+
+- **`fleet doctor` checks tmux with `-V`** (#476, #479). Doctor ran `<bin> --version` for every binary; tmux has no `--version`, so a config with `"workerTerminal": "tmux"` failed doctor with a working tmux. `fleet cycle` was not affected: `loadConfig` already checked tmux with `-V`.
+
 ## agentic-work-packages 1.11.0, fleet 0.12.0 (2026-12-21)
 
 Program N (#445): notices to the desktop and the phone, and workers in tmux windows that can be read and answered. Program L: a read-only drop fleet served from a snapshot. The fleet UI unblock wizard. Program T (#460): relays that end with their pane, test runs that leave nothing behind, and an epic body the cycle keeps current. Platform support is unchanged: `fleet` runs on macOS and Linux only.
