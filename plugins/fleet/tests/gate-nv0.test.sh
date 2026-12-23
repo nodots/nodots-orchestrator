@@ -131,7 +131,9 @@ export CLAUDE_STUB_MODES='{"T1.1":"hold:8000","T1.2":"hold:600000"}'
 export CLAUDE_CONFIG_FILE="$TMP/claude.json"
 node -e "require('fs').writeFileSync('$TMP/claude.json', JSON.stringify({projects:{['$TMP/clone']:{hasTrustDialogAccepted:true}}}))"
 # A fixture token, built at run time so no literal in the tree reads as a secret.
-TOKEN=$(printf '%s_%s.%s-%s' tk nv0 notreal "$$")
+# The suffix is fixed: `-$$` matched the tmux socket fleet-nv0-test-$$ in
+# the ${TOKEN: -8} check below when the PID had 7 digits (#478).
+TOKEN=$(printf '%s_%s.%s-%s' tk nv0 notreal qz7kw4xv)
 export FLEET_NV0_TOKEN="$TOKEN"
 
 node "$HERE/stubs/ntfy-server.js" "$NTFY" & SERVER_PID=$!
