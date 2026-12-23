@@ -85,8 +85,8 @@ assert_eq "true|user:$TMP/user-notify.json" "$(load "$TMP/user-notify.json" "$TM
 conf "$TMP/fleet-notify.json" ', "notify": { "ntfy": { "server": "http://127.0.0.1:9", "topic": "t" } }' ""
 assert_eq "false|fleet:$TMP/fleet-notify.json" "$(load "$TMP/user-notify.json" "$TMP/fleet-notify.json" 'c.notify.desktop + "|" + c.sources.notify')" "U: a fleet notify replaces the user notify whole"
 
-conf "$TMP/env.json" "" ', "env": { "FLEET_LAYER_TEST": "target" }'
-assert_eq "target|target" "$(load "$USER_FIX" "$TMP/env.json" 'c.targets[0].env.FLEET_LAYER_TEST + "|" + c.sources["targets[0].env.FLEET_LAYER_TEST"]')" "U: a target env value replaces the user one"
+conf "$TMP/env.json" "" ', "env": { "LAYER_TEST": "target" }'
+assert_eq "target|target" "$(load "$USER_FIX" "$TMP/env.json" 'c.targets[0].env.LAYER_TEST + "|" + c.sources["targets[0].env.LAYER_TEST"]')" "U: a target env value replaces the user one"
 assert_eq "--max-old-space-size=4096|$U" "$(load "$USER_FIX" "$TMP/env.json" 'c.targets[0].env.NODE_OPTIONS + "|" + c.sources["targets[0].env.NODE_OPTIONS"]')" "U: a user env value the target does not set applies"
 assert_eq "shipped" "$(load "$TMP/absent.json" "$TMP/plain.json" 'c.sources["targets[0].env.NODE_OPTIONS"]')" "U: an env value no layer sets is shipped"
 assert_eq "undefined" "$(load "$TMP/absent.json" "$TMP/plain.json" 'c.targets[0].env')" "U: without user or target env, the target carries no env (launch adds the shipped value)"

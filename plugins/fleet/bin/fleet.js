@@ -9,7 +9,7 @@
  *   fleet reap  [--apply] [--json]                     classify finished sessions only
  *   fleet status [--json]                               local state and live sessions, read-only
  *   fleet resume --reason <text>                        clear the stop latch
- *   fleet doctor                                        binaries, plugin, labels, contract, worker files, worktreesDir, identity, base ref, broad allow rules, label provenance
+ *   fleet doctor [--json]                               effective config and the layer of each setting, binaries, plugin, labels, contract, worker files, worktreesDir, identity, base ref, broad allow rules, label provenance
  *   fleet stop <issue> [--apply] [--reason <text>]      stop one worker and hold its package; dry run unless --apply
  *   fleet close [--apply] [--force --reason <text>]    sync, then close the epic and end the fleet; dry run unless --apply
  *   fleet reopen --reason <text>                        reopen a closed fleet's epic; the cycle runs again
@@ -42,7 +42,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { loadConfig } = require('../src/config');
+const { loadConfig, effectiveConfig } = require('../src/config');
 const { Store } = require('../src/store');
 const { Tracker } = require('../src/tracker');
 const { runCycle, EXIT } = require('../src/cycle');
@@ -99,6 +99,11 @@ function broadAllowRules(cfg, t) {
   try { s = JSON.parse(show.stdout); } catch (e) { return { ok: false, ref, error: `not valid JSON (${e.message})` }; }
   const allow = s && s.permissions && Array.isArray(s.permissions.allow) ? s.permissions.allow : [];
   return { ok: true, ref, rules: allow.filter(r => typeof r === 'string' && BROAD_RULE.test(r)) };
+}
+
+// What a broad rule lets a worker do, after the words naming where it is.
+function broadWhy(r) {
+  return `lets a worker run any command through ${r.slice(5, r.search(/[ :]\*\)$/))} without a prompt, so the lane's allowedPaths do not bound it; allow the package's own commands instead, e.g. Bash(node scripts/*)`;
 }
 
 function config(flags) {
@@ -494,8 +499,19 @@ function main() {
   if (cmd === 'doctor') {
     const cfg = config(flags);
     let bad = 0;
-    const check = (ok, label, detail) => { process.stdout.write(`${ok ? 'ok   ' : 'FAIL '} ${label}${detail ? `: ${detail}` : ''}\n`); if (!ok) bad++; };
-    const warn = (label, detail) => process.stdout.write(`WARN  ${label}: ${detail}\n`);
+    // --json: one object at the end, { checks: [{ level, label, detail }],
+    // effectiveConfig: [{ path, value, layer }] }, in place of the lines.
+    const json = Boolean(flags.json);
+    const checks = [];
+    const line = (level, label, detail, text) => { checks.push({ level, label, detail: detail || '' }); if (!json) process.stdout.write(text); };
+    const check = (ok, label, detail) => { line(ok ? 'ok' : 'FAIL', label, detail, `${ok ? 'ok   ' : 'FAIL '} ${label}${detail ? `: ${detail}` : ''}\n`); if (!ok) bad++; };
+    const warn = (label, detail) => line('WARN', label, detail, `WARN  ${label}: ${detail}\n`);
+    // Each setting, its value and the layer that set it (config.js cfg.sources).
+    const effective = effectiveConfig(cfg);
+    if (!json) {
+      process.stdout.write('effective config:\n');
+      for (const e of effective) process.stdout.write(`  ${e.path} ${typeof e.value === 'string' ? e.value : JSON.stringify(e.value)} (${e.layer})\n`);
+    }
     // tmux takes -V and has no --version (#476).
     for (const [name, bin] of Object.entries(cfg.bins)) { const r = run(bin, name === 'tmux' ? ['-V'] : ['--version'], { timeoutMs: 15000 }); check(r.status === 0, `${name} (${bin})`, r.status === 0 ? r.stdout.trim().split('\n')[0] : (r.error || r.stderr.trim())); }
     // The forge of each repo, where it came from, and for Gitea the token's login.
@@ -520,7 +536,7 @@ function main() {
       const leaks = require('../src/launch').instructionFilesFrom(cfg.worktreesDir);
       check(!leaks.length, `no instruction file in worktreesDir or an ancestor: ${cfg.worktreesDir}`, leaks.length ? `${leaks.join(', ')}; an isolated worker would read ${leaks.length > 1 ? 'them' : 'it'}, so launch refuses instructions-leak. Set worktreesDir to a directory with no CLAUDE.md, CLAUDE.local.md or .claude/CLAUDE.md in it or any ancestor, or set isolateWorkers to false` : '');
     } else check(true, `no instruction file in worktreesDir or an ancestor: ${cfg.worktreesDir}`, 'not checked, isolateWorkers is false');
-    for (const t of cfg.targets) {
+    for (const [i, t] of cfg.targets.entries()) {
       check(fs.existsSync(t.localPath), `clone ${t.repo}`, t.localPath);
       // The ref workers are cut from and open PRs against (launch.js baseRef).
       const launchMod = require('../src/launch');
@@ -535,7 +551,13 @@ function main() {
       // A WARN names a broad allow rule; it does not fail doctor or refuse a launch.
       const broad = broadAllowRules(cfg, t);
       if (!broad.ok) warn(`allow rules in ${t.repo}`, `.claude/settings.json on ${broad.ref} cannot be read, so its allow rules are not checked: ${broad.error}`);
-      else for (const r of broad.rules) warn(`broad allow rule in ${t.repo}: ${r}`, `.claude/settings.json on ${broad.ref} lets a worker run any command through ${r.slice(5, r.search(/[ :]\*\)$/))} without a prompt, so the lane's allowedPaths do not bound it; allow the package's own commands instead, e.g. Bash(node scripts/*)`);
+      else for (const r of broad.rules) warn(`broad allow rule in ${t.repo}: ${r}`, `.claude/settings.json on ${broad.ref} ${broadWhy(r)}`);
+      // The same check over the config layers' rules (user, fleet, target),
+      // which launch passes as --allowedTools; the WARN names the layer.
+      for (const r of (cfg.sources[`targets[${i}].permissions.allow`] || []).filter(x => BROAD_RULE.test(x.rule))) {
+        const where = r.layer === 'target' ? `targets[${i}].permissions.allow in the fleet config` : r.layer.startsWith('user:') ? `the user config ${r.layer.slice(5)} (${r.layer})` : r.layer;
+        warn(`broad allow rule in ${t.repo}: ${r.rule}`, `${where} ${broadWhy(r.rule)}`);
+      }
       const tr = trust.isTrusted(cfg.bins.git, t.localPath);
       check(tr.trusted, `workspace trusted for -p permission rules: ${t.repo}`, tr.trusted ? tr.key : `not trusted; ${trust.howToTrust(tr)}`);
       // The launch precondition identity-missing: whose name the scope commit carries.
@@ -577,6 +599,7 @@ function main() {
       const inEpic = packages.filter(i => scope.partOf(i.body) === cfg.epic).length;
       check(true, `packages of epic #${cfg.epic}`, `${inEpic} open in ${cfg.repo}, ${packages.length - inEpic} open outside the epic`);
     } else check(false, `issue list ${cfg.repo}`, list.error);
+    if (json) process.stdout.write(JSON.stringify({ checks, effectiveConfig: effective }, null, 2) + '\n');
     process.exit(bad ? EXIT.internal : EXIT.ok);
   }
 

@@ -17,6 +17,10 @@ async function freePort() {
 if (!process.env.FLEET_UI_E2E_PORT) {
   process.env.FLEET_UI_E2E_PORT = String(await freePort());
 }
+// No E2E reads the operator's own user config layer (src/config.js
+// loadUserLayer): the server and every fleet command it starts inherit a
+// FLEET_USER_CONFIG that names a file that cannot exist.
+process.env.FLEET_USER_CONFIG = '/dev/null/fleet-e2e-no-user-config.json';
 const port = Number(process.env.FLEET_UI_E2E_PORT);
 const baseURL = `http://127.0.0.1:${port}`;
 
@@ -31,7 +35,7 @@ export default defineConfig({
     // U0.3 replaces e2e/server.js with the fixture fleet server.
     command: 'node e2e/server.js',
     url: baseURL,
-    env: { FLEET_UI_E2E_PORT: String(port) },
+    env: { FLEET_UI_E2E_PORT: String(port), FLEET_USER_CONFIG: process.env.FLEET_USER_CONFIG },
     reuseExistingServer: false,
     timeout: 120_000,
   },

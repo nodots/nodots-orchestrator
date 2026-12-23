@@ -5,6 +5,6 @@
     "allow": ["Bash(npm test:*)", "Bash(docker *)"],
     "deny": ["Bash(git push:*)"]
   },
-  "env": { "NODE_OPTIONS": "--max-old-space-size=4096", "FLEET_LAYER_TEST": "user" },
+  "env": { "NODE_OPTIONS": "--max-old-space-size=4096", "LAYER_TEST": "user" },
   "decisionPolicy": "recommended"
 }

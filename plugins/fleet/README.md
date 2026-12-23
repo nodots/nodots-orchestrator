@@ -401,7 +401,9 @@ Run cycle are disabled with the reason; the POST routes answer 403.
 ## Configuration
 
 `fleet.config.example.json` lists every key; `docs/developer-guide.md` has the
-full table and `src/config.js` the validation. The keys below decide which
+full table and `src/config.js` the validation. [`CONFIG.md`](CONFIG.md) covers
+the config layers, the user file `~/.config/fleet/defaults.json` and the merge
+rule per key; `fleet doctor` prints each setting and its layer. The keys below decide which
 accounts fleet trusts, which PRs it hands to a person, and how much of the
 host repo it reads:
 

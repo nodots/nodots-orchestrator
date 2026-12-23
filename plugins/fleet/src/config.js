@@ -109,24 +109,32 @@ function rejectUnknown(obj, known, at) {
   for (const k of Object.keys(obj)) if (!known.has(k)) fail(`${at(k)} is not a fleet config key`);
 }
 
-const union = (...lists) => [...new Set(lists.flat())];
 function ruleList(v, at) {
   if (v === undefined) return [];
   if (!Array.isArray(v) || !v.every(r => typeof r === 'string' && r.trim())) fail(`${at} must be an array of non-empty strings (Claude Code permission rules, such as "Bash(npm test:*)")`);
   return v;
 }
-// validatePermissions(p, i) -> { allow, deny }: the shipped lists merged with
-// the target's, order kept, duplicates dropped.
-function validatePermissions(p, i) {
+// layeredRules([[layer, rules], ...]) -> [{ rule, layer }]: the lists in order,
+// each rule once, with the layer of its first appearance.
+function layeredRules(lists) {
+  const out = [], seen = new Set();
+  for (const [layer, rules] of lists) for (const rule of rules) if (!seen.has(rule)) { seen.add(rule); out.push({ rule, layer }); }
+  return out;
+}
+// validatePermissions(p, i, userPerms, userLayer) -> { allow, deny, sources }:
+// the shipped lists, then the user layer's, then the target's, order kept,
+// duplicates dropped. A deny from any layer wins at launch; it removes nothing
+// from allow. defaults: false drops the shipped allow list only.
+function validatePermissions(p, i, userPerms = {}, userLayer = null) {
   const at = `targets[${i}].permissions`;
   if (p === undefined) p = {};
   if (!p || typeof p !== 'object' || Array.isArray(p)) fail(`${at} must be an object {allow, deny, defaults}`);
   for (const k of Object.keys(p)) if (!PERMISSION_KEYS.has(k)) fail(`${at}.${k} is not a permissions key (${[...PERMISSION_KEYS].join(', ')})`);
   const defaults = p.defaults === undefined ? true : p.defaults;
   if (typeof defaults !== 'boolean') fail(`${at}.defaults [${p.defaults}] must be true or false`);
-  const allow = ruleList(p.allow, `${at}.allow`);
-  const deny = ruleList(p.deny, `${at}.deny`);
-  return { allow: union(defaults ? DEFAULT_WORKER_ALLOW : [], allow), deny: union(DEFAULT_WORKER_DENY, deny) };
+  const allow = layeredRules([['shipped', defaults ? DEFAULT_WORKER_ALLOW : []], [userLayer, userPerms.allow || []], ['target', ruleList(p.allow, `${at}.allow`)]]);
+  const deny = layeredRules([['shipped', DEFAULT_WORKER_DENY], [userLayer, userPerms.deny || []], ['target', ruleList(p.deny, `${at}.deny`)]]);
+  return { allow: allow.map(r => r.rule), deny: deny.map(r => r.rule), sources: { allow, deny } };
 }
 
 function fail(msg) {
@@ -153,13 +161,64 @@ function defaultPluginRoot(fromDir = __dirname) {
   return highestVersionDir(installed);
 }
 
+// The user layer (F0.5, decision F-D6 on #492): one file of the operator's,
+// read by every fleet, between the shipped defaults and the fleet file. Layers,
+// lowest first: shipped defaults, user, fleet, target, repo files, package.
+// FLEET_USER_CONFIG names it, else ~/.config/fleet/defaults.json. An absent
+// file is no layer; a file that cannot be read or is not JSON fails, naming it.
+// It may hold only the settings an operator keeps the same in every fleet. The
+// decision-policy keys pass through unvalidated until F0.6 validates them.
+const USER_KEYS = new Set(['notify', 'workerTerminal', 'models', 'permissions', 'env', 'decisionPolicy', 'decisionPolicyAllow', 'decisionPolicyMaxPerPackage']);
+const DECISION_POLICY_KEYS = ['decisionPolicy', 'decisionPolicyAllow', 'decisionPolicyMaxPerPackage'];
+const USER_PERMISSION_KEYS = new Set(['allow', 'deny']);
+
+function userConfigFile(env = process.env) {
+  return env.FLEET_USER_CONFIG ? path.resolve(env.FLEET_USER_CONFIG) : path.join(require('os').homedir(), '.config', 'fleet', 'defaults.json');
+}
+
+// loadUserLayer(file) -> { file, raw } | null (no file there).
+function loadUserLayer(file = userConfigFile()) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); }
+  catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null;
+    fail(`user config ${file} cannot be read: ${e.message}`);
+  }
+  let raw;
+  try { raw = JSON.parse(text); } catch (e) { fail(`user config ${file} is not valid JSON: ${e.message}`); }
+  const inFile = fn => {
+    try { return fn(); }
+    catch (e) { if (e.code !== 'ECONFIG') throw e; fail(`user config ${file}: ${e.message.replace(/^fleet config: /, '')}`); }
+  };
+  inFile(() => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail('must be a JSON object');
+    for (const k of Object.keys(raw)) if (!USER_KEYS.has(k)) fail(`${k} is not a user-layer key (${[...USER_KEYS].join(', ')}); set it in the fleet config`);
+    if (raw.workerTerminal !== undefined && !WORKER_TERMINALS.has(raw.workerTerminal)) fail(`workerTerminal [${raw.workerTerminal}] must be one of ${[...WORKER_TERMINALS].join(', ')}`);
+    if (raw.models !== undefined) {
+      if (!raw.models || typeof raw.models !== 'object' || Array.isArray(raw.models)) fail('models must be an object {cheapest, default, strongest}');
+      for (const [k, v] of Object.entries(raw.models)) if (v !== null && typeof v !== 'string') fail(`models.${k} [${v}] must be a model name or null`);
+    }
+    if (raw.permissions !== undefined) {
+      const p = raw.permissions;
+      if (!p || typeof p !== 'object' || Array.isArray(p)) fail('permissions must be an object {allow, deny}');
+      for (const k of Object.keys(p)) if (!USER_PERMISSION_KEYS.has(k)) fail(`permissions.${k} is not a user-layer permissions key (allow, deny)`);
+      ruleList(p.allow, 'permissions.allow');
+      ruleList(p.deny, 'permissions.deny');
+    }
+    const envProblems = scopeMod.envProblems(raw.env, 'env');
+    if (envProblems.length) fail(envProblems[0]);
+    validateNotify(raw.notify);
+  });
+  return { file, raw };
+}
+
 function loadConfig(file) {
   const abs = path.resolve(file);
   if (!fs.existsSync(abs)) fail(`no such file: ${abs}`);
   let raw;
   try { raw = JSON.parse(fs.readFileSync(abs, 'utf8')); }
   catch (e) { fail(`${abs} is not valid JSON: ${e.message}`); }
-  return validate(raw, path.dirname(abs));
+  return validate(raw, path.dirname(abs), { user: loadUserLayer(), file: abs });
 }
 
 // verify: a target whose verifier admits one run at a time. A worker there does
@@ -334,10 +393,27 @@ function validateNotify(n) {
   return out;
 }
 
-function validate(raw, baseDir) {
+// validate(raw, baseDir, layers) -> cfg. layers.user: loadUserLayer's result,
+// or null/absent for none (checkConfigChange passes none, so a UI save never
+// writes user values into the fleet file). layers.file: the fleet file, for the
+// layer names in cfg.sources.
+// cfg.sources maps each setting path to the layer that set it: "shipped",
+// "user:<file>", "fleet:<file>" (or "fleet" without a file) or "target". A rule
+// list (targets[i].permissions.allow, .deny) maps to [{ rule, layer }].
+function validate(raw, baseDir, layers = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail('the config must be a JSON object');
   rejectUnknown(raw, KNOWN_KEYS.top, k => k);
-  const c = { ...DEFAULTS, ...raw, models: { ...DEFAULTS.models, ...(raw.models || {}) } };
+  const user = (layers.user && layers.user.raw) || {};
+  const USER = layers.user ? `user:${layers.user.file}` : null;
+  const FLEET = layers.file ? `fleet:${layers.file}` : 'fleet';
+  const userScalars = {};
+  for (const k of ['workerTerminal', ...DECISION_POLICY_KEYS]) if (user[k] !== undefined) userScalars[k] = user[k];
+  const c = { ...DEFAULTS, ...userScalars, ...raw, models: { ...DEFAULTS.models, ...(user.models || {}), ...(raw.models || {}) } };
+  const sources = {};
+  const layerOf = (inFleet, inUser) => inFleet ? FLEET : inUser ? USER : 'shipped';
+  for (const k of Object.keys(DEFAULTS)) if (k !== 'models') sources[k] = layerOf(raw[k] !== undefined, user[k] !== undefined);
+  for (const k of Object.keys(c.models)) sources[`models.${k}`] = layerOf(raw.models && raw.models[k] !== undefined, user.models && user.models[k] !== undefined);
+  for (const k of DECISION_POLICY_KEYS) if (c[k] !== undefined) sources[k] = layerOf(raw[k] !== undefined, true);
 
   if (typeof c.repo !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(c.repo)) fail('repo must be "owner/name"');
   if (!Number.isInteger(c.epic) || c.epic <= 0) fail('epic must be a positive issue number');
@@ -379,12 +455,21 @@ function validate(raw, baseDir) {
     if (t.verify !== undefined) target.verify = validateVerify(t.verify, ci, i);
     target.standards = validateStandardsField(t.standards, i);
     validateIntegration(c, t, target, i);
-    target.permissions = validatePermissions(t.permissions, i);
+    const perms = validatePermissions(t.permissions, i, user.permissions, USER);
+    target.permissions = { allow: perms.allow, deny: perms.deny };
+    sources[`targets[${i}].permissions.allow`] = perms.sources.allow;
+    sources[`targets[${i}].permissions.deny`] = perms.sources.deny;
     // env: variables set in every worker's environment for this target
-    // (launch.js workerEnv). Kept only when present, as written.
+    // (launch.js workerEnv): the user layer's, then the target's over them, key
+    // by key. Kept only when a layer sets one. A shipped default
+    // (DEFAULT_WORKER_ENV) is not put here: launch adds it only when neither
+    // config nor fleet's own environment sets the name.
     const envProblems = scopeMod.envProblems(t.env, `targets[${i}].env`);
     if (envProblems.length) fail(envProblems[0]);
-    if (t.env !== undefined) target.env = { ...t.env };
+    if (t.env !== undefined || user.env !== undefined) target.env = { ...(user.env || {}), ...(t.env || {}) };
+    for (const k of Object.keys(DEFAULT_WORKER_ENV)) sources[`targets[${i}].env.${k}`] = 'shipped';
+    for (const k of Object.keys(user.env || {})) sources[`targets[${i}].env.${k}`] = USER;
+    for (const k of Object.keys(t.env || {})) sources[`targets[${i}].env.${k}`] = 'target';
     return target;
   });
 
@@ -408,8 +493,10 @@ function validate(raw, baseDir) {
   if (!WORKER_TERMINALS.has(c.workerTerminal)) fail(`workerTerminal [${c.workerTerminal}] must be one of ${[...WORKER_TERMINALS].join(', ')}`);
   c.reviewers = validateReviewers(raw.reviewers);
   c.coordinators = validateCoordinators(raw.coordinators);
-  c.notify = validateNotify(raw.notify);
+  // notify: the fleet file's replaces the user layer's whole.
+  c.notify = validateNotify(raw.notify !== undefined ? raw.notify : user.notify);
   if (c.notify === undefined) delete c.notify;
+  else sources.notify = layerOf(raw.notify !== undefined, true);
 
   const first = c.targets[0];
   const repoName = first.repo.split('/')[1];
@@ -447,7 +534,27 @@ function validate(raw, baseDir) {
 
   c.workerIds = Object.keys(c.workers);
   c.ownedIds = c.workerIds.filter(id => c.workers[id].mode !== 'external');
+  c.sources = sources;
   return c;
+}
+
+// effectiveConfig(cfg) -> [{ path, value, layer }]: each setting in
+// cfg.sources with its value, one entry per rule of a rule list. A shipped
+// worker variable carries DEFAULT_WORKER_ENV's value; launch sets it only when
+// fleet's own environment does not.
+function effectiveConfig(cfg) {
+  const out = [];
+  const get = p => p.split('.').reduce((o, seg) => {
+    if (o === undefined || o === null) return undefined;
+    const m = /^(\w+)\[(\d+)\]$/.exec(seg);
+    return m ? (o[m[1]] || [])[Number(m[2])] : o[seg];
+  }, cfg);
+  for (const [p, layer] of Object.entries(cfg.sources || {})) {
+    if (Array.isArray(layer)) { for (const r of layer) out.push({ path: p, value: r.rule, layer: r.layer }); continue; }
+    const env = /^targets\[\d+\]\.env\.(\w+)$/.exec(p);
+    out.push({ path: p, value: env && layer === 'shipped' ? DEFAULT_WORKER_ENV[env[1]] : get(p), layer });
+  }
+  return out;
 }
 
 // Approval enforcement (decision D1): off by default. When off, nothing here
@@ -484,7 +591,9 @@ function approvalGate(c, pr) {
 const CONFIG_LOCKED = ['bins', 'pluginRoot'];
 
 // checkConfigChange(file, body): throws ECONFIG when <file> cannot be read,
-// when body changes a CONFIG_LOCKED key, or when body does not validate.
+// when body changes a CONFIG_LOCKED key, or when body does not validate. The
+// body is validated alone, without the user layer, so a save writes the fleet
+// file's own values and never the user file's.
 function checkConfigChange(file, body) {
   let current;
   try { current = JSON.parse(fs.readFileSync(file, 'utf8')); }
@@ -517,4 +626,4 @@ function saveConfigFile(file, body) {
   return writeConfigFile(file, body);
 }
 
-module.exports = { checkConfigChange, writeConfigFile, saveConfigFile, CONFIG_LOCKED, loadConfig, validate, requireReviewers, requireFleetCoordinator, loginKey, defaultPluginRoot, approvalGate, approvalPayload, isProtected, DEFAULTS, MODES, DEFAULT_WORKER_ALLOW, DEFAULT_WORKER_DENY, DEFAULT_WORKER_ENV, KNOWN_KEYS };
+module.exports = { checkConfigChange, writeConfigFile, saveConfigFile, CONFIG_LOCKED, loadConfig, loadUserLayer, userConfigFile, effectiveConfig, USER_KEYS, validate, requireReviewers, requireFleetCoordinator, loginKey, defaultPluginRoot, approvalGate, approvalPayload, isProtected, DEFAULTS, MODES, DEFAULT_WORKER_ALLOW, DEFAULT_WORKER_DENY, DEFAULT_WORKER_ENV, KNOWN_KEYS };
