@@ -88,16 +88,30 @@ function prFor(session, pulls) {
 // file. The stop removed agent-ready, so the cycle holds the relaunch until a
 // coordinator puts the label back. A PR or a BLOCKER.md the worker left first
 // still wins.
+//
+// parked with a PR: a worker that opened its PR and then committed a
+// BLOCKER.md with a known Kind is parked, so `fleet unblock list` (which reads
+// parked sessions only) offers its ask, and the decision's unpark and rework
+// steps send it back onto the open PR. Only an open PR: a merged or closed one
+// is the outcome whatever the blocker, and a blocker without a known Kind
+// leaves the PR the outcome.
 function classify(session, facts) {
+  const parked = (blocker, pr) => {
+    const past = blocker.notBefore && Date.parse(blocker.notBefore) < Date.now();
+    const prNote = pr ? `PR #${pr.number}${pr.isDraft ? ' (draft)' : ''} ${pr.state}; ` : '';
+    return {
+      outcome: 'parked', detail: `${prNote}BLOCKER.md kind=${blocker.kind}${blocker.ask ? `: ${blocker.ask}` : ''}`, next: null,
+      alarm: past ? `BLOCKER kind=${blocker.kind} date ${blocker.notBefore} has passed` : null, kind: blocker.kind,
+      ...(pr ? { artifact: { type: 'pr', ref: pr.number, state: pr.state } } : {}),
+    };
+  };
   if (facts.pr) {
+    if (facts.blocker && facts.blocker.known && String(facts.pr.state).toUpperCase() === 'OPEN') return parked(facts.blocker, facts.pr);
     const draft = facts.pr.isDraft ? ' (draft)' : '';
     return { outcome: 'pr', detail: `PR #${facts.pr.number}${draft} ${facts.pr.state}`, next: null, artifact: { type: 'pr', ref: facts.pr.number, state: facts.pr.state } };
   }
   if (facts.blocker) {
-    if (facts.blocker.known) {
-      const past = facts.blocker.notBefore && Date.parse(facts.blocker.notBefore) < Date.now();
-      return { outcome: 'parked', detail: `BLOCKER.md kind=${facts.blocker.kind}${facts.blocker.ask ? `: ${facts.blocker.ask}` : ''}`, next: null, alarm: past ? `BLOCKER kind=${facts.blocker.kind} date ${facts.blocker.notBefore} has passed` : null, kind: facts.blocker.kind };
-    }
+    if (facts.blocker.known) return parked(facts.blocker, null);
     return { outcome: 'escalate', detail: `BLOCKER.md without a recognized Kind (${facts.blocker.kind || 'none'})`, next: 'escalate', reason: 'blocker:none' };
   }
   if (session.stopRequested) {
