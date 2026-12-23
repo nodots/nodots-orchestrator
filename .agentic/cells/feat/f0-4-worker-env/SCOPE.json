@@ -11,6 +11,7 @@
     "plugins/fleet/fleet.config.example.json",
     "plugins/fleet/tests/worker-env.test.sh",
     "plugins/fleet/tests/scope.test.sh",
+    "plugins/fleet/tests/worker-permissions.test.sh",
     "plugins/fleet/tests/fixtures/worker-env/**",
     "plugins/agentic-work-packages/skills/agentic-work-packages/references/scope-contract.md"
   ],
