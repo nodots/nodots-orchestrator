@@ -4,11 +4,13 @@ Use American spelling: color, center, organize.
 
 ## Test
 
-One command runs everything CI runs, including the node tests under `evals/`. It exits non-zero on any failure, and on a test glob that matches nothing:
+One command runs every test, including the node tests under `evals/`. It exits non-zero on any failure, and on a test glob that matches nothing:
 
 ```
 bash scripts/test.sh
 ```
+
+CI runs `bash scripts/test.sh --changed` on each pull request: the static stages, then the tests for the files changed against `origin/development`, chosen by area by `scripts/select-tests.sh`. A docs-only change runs no test. Run the same form before you open a PR.
 
 Run it from the worktree root in that form. A worker session refused `cd <worktree> && bash scripts/test.sh` and `bash <absolute path>/scripts/test.sh`; neither matches the allow rule `Bash(bash scripts/*)`.
 

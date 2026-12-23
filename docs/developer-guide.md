@@ -315,7 +315,8 @@ server and the alias are `plugins/fleet/tests/ui-*.test.sh`.
 
 | Script | Does | Exit |
 |---|---|---|
-| `scripts/test.sh` | the one test command (§3) | 0 all pass, 1 otherwise |
+| `scripts/test.sh` | the one test command (§3); `--changed` runs the static stages and the tests `scripts/select-tests.sh` picks for the changed files | 0 all pass, 1 otherwise |
+| `scripts/select-tests.sh` | maps changed paths (stdin) to fixture tests, `ui`, `evals` or `all`, by area | 0 |
 | `scripts/check-syntax.sh` | `node --check` every `.js`, `bash -n` every `.sh` under `plugins/` | non-zero on a parse error or no files |
 | `scripts/check-credentials.sh` | pattern match for key headers and token prefixes in changed, staged, unstaged and untracked files; names the file, never the match | non-zero on a hit or unresolvable base |
 | `scripts/check-stamp.js <pr.json>` | a `[READY]:` PR must carry `VERIFIED: <suite> @ <head sha>`; input `{ title, headSha, comments }` | 0 pass or not READY, 1 otherwise |
