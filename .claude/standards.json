@@ -1,7 +1,7 @@
 {
   "version": 1,
   "checks": [
-    { "name": "test", "command": "bash scripts/test.sh" }
+    { "name": "test", "command": "bash scripts/test.sh --changed" }
   ],
   "rules": [
     { "doc": "CLAUDE.md#rules", "check": "test" },

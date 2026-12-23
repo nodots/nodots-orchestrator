@@ -25,6 +25,11 @@
 #    (`FAIL  <test> left process <pid> running: <command>`, `FAIL  <test> left
 #    tmux socket <path>`), killed, and fails the run. The root is removed on exit.
 #
+# --changed runs stages 1-4, then the tests for the files changed against BASE_REF
+#    (default origin/development; merge base to HEAD, plus untracked files), as
+#    scripts/select-tests.sh maps them by area. A path no rule covers runs every
+#    stage. The standards manifest runs this form on each pull request.
+#
 # REPO_ROOT overrides the tree under test; scripts/tests/test-sh.test.sh uses it.
 # TEST_SH_STOP_AFTER=static runs stages 1-4 only, then prints ALL PASS or FAILED and
 # exits as usual; scripts/tests/v0-gate.test.sh sets it for its seeded copies, whose
@@ -38,6 +43,14 @@ case "$stop_after" in
   ""|static) ;;
   *) echo "FAIL  TEST_SH_STOP_AFTER=$stop_after: the only value is static"; exit 2 ;;
 esac
+
+changed=
+for arg in "$@"; do
+  case "$arg" in
+    --changed) changed=1 ;;
+    *) echo "FAIL  unknown argument $arg: the only argument is --changed"; exit 2 ;;
+  esac
+done
 
 SELF_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "$0")/.." && pwd -P)}"
@@ -134,6 +147,35 @@ if [ "$stop_after" = static ]; then
   exit $status
 fi
 
+# --- with --changed, the tests for the changed files ---
+tests=("$ASSETS"/tests/*.test.sh plugins/fleet/tests/*.test.sh scripts/tests/*.test.sh)
+run_ui=1
+run_evals=1
+if [ -n "$changed" ]; then
+  BASE_REF="${BASE_REF:-origin/development}"
+  if ! base=$(git merge-base "$BASE_REF" HEAD 2> /dev/null); then
+    echo "FAIL  --changed: cannot resolve a merge base with '$BASE_REF'. Fetch it or set BASE_REF."
+    exit 1
+  fi
+  changed_files=$({ git diff --name-only "$base"; git ls-files --others --exclude-standard; } | sort -u)
+  selection=$(printf '%s\n' "$changed_files" | REPO_ROOT="$REPO_ROOT" bash "$SELF_DIR/select-tests.sh")
+  echo "=== changed against $BASE_REF: $(printf '%s\n' "$changed_files" | grep -c .) file(s) ==="
+  if printf '%s\n' "$selection" | grep -qx all; then
+    echo "a changed path maps to no area: every stage runs"
+  else
+    tests=()
+    while IFS= read -r t; do [ -n "$t" ] && tests+=("$t"); done < <(printf '%s\n' "$selection" | sed -n 's/^test //p')
+    printf '%s\n' "$selection" | grep -qx ui || run_ui=
+    printf '%s\n' "$selection" | grep -qx evals || run_evals=
+    echo "selected: ${#tests[@]} fixture test(s), ui ${run_ui:+yes}${run_ui:-no}, evals ${run_evals:+yes}${run_evals:-no}"
+    if [ ${#tests[@]} -eq 0 ] && [ -z "$run_ui" ] && [ -z "$run_evals" ]; then
+      echo "no test maps to the changed files"
+      if [ $status -eq 0 ]; then echo "ALL PASS"; else echo "FAILED"; fi
+      exit $status
+    fi
+  fi
+fi
+
 # --- the per-run root and the leak check (T0.2) ---
 # One root per run, nested runs included, under /tmp so a tmux socket path in it
 # stays inside the 104-byte macOS limit. Every test's tmux socket lands in
@@ -203,8 +245,9 @@ leak_check() {
 trap 'leak_check "the run" > /dev/null; rm -rf "$RUN_ROOT"' EXIT
 
 echo "=== fixture tests ==="
-tests=("$ASSETS"/tests/*.test.sh plugins/fleet/tests/*.test.sh scripts/tests/*.test.sh)
-if [ ${#tests[@]} -eq 0 ]; then
+if [ -n "$changed" ] && [ ${#tests[@]} -eq 0 ]; then
+  echo "SKIP  no changed file maps to a fixture test"
+elif [ ${#tests[@]} -eq 0 ]; then
   echo "FAIL  No fixture tests found - the glob matched nothing."
   exit 1
 fi
@@ -224,7 +267,9 @@ done
 
 echo "=== ui (plugins/fleet/ui: npm ci, lint, unit tests, build, e2e) ==="
 UI=plugins/fleet/ui
-if [ ! -d "$UI" ]; then
+if [ -z "$run_ui" ]; then
+  echo "SKIP  ui: no changed file maps to $UI"
+elif [ ! -d "$UI" ]; then
   echo "SKIP  $UI/ absent"
 elif [ -n "$nested" ]; then
   echo "SKIP  ui: nested scripts/test.sh run; the outer run covers $UI"
@@ -261,7 +306,8 @@ else
 fi
 
 echo "=== eval tests (node, no model calls) ==="
-for dir in evals/tests evals/gates; do
+[ -n "$run_evals" ] || echo "SKIP  no changed file maps to the eval tests"
+for dir in ${run_evals:+evals/tests evals/gates}; do
   evals=("$dir"/*.test.js)
   if [ ${#evals[@]} -eq 0 ]; then
     echo "FAIL  No eval tests found in $dir - the glob matched nothing."
