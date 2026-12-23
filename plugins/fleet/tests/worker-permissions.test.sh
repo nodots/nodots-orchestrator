@@ -138,7 +138,7 @@ assert_contains "$(load "$TMP/v9.json" 'c.repo')" "ERR fleet config: targets[0].
 # --- K. known keys --------------------------------------------------------------
 TOP='approvalEnforcement,bins,ciMaxAgeDays,contractPath,coordinators,daemonIntervalMinutes,epic,externalStartTimeoutMinutes,forge,forges,isolateWorkers,killGraceSeconds,maxBudgetUsd,maxCycleMinutes,maxEscalations,models,noMovementLimit,notify,ownedIds,permissionMode,permissionPrompts,pluginRoot,programLabel,protectedBranches,readyForReview,repo,reviewers,scriptsDir,sessionTimeoutMinutes,skillRoot,stateDir,targets,wipCap,workerIds,workerTerminal,workers,worktreesDir'
 assert_eq "$TOP" "$(node -e "console.log([...$CFG.KNOWN_KEYS.top].sort().join(','))")" "the known top-level keys are pinned"
-assert_eq "autoMerge,ci,defaultBranch,forge,integrationBranch,localPath,permissions,repo,standards,verify" "$(node -e "console.log([...$CFG.KNOWN_KEYS.target].sort().join(','))")" "the known target keys are pinned"
+assert_eq "autoMerge,ci,defaultBranch,env,forge,integrationBranch,localPath,permissions,repo,standards,verify" "$(node -e "console.log([...$CFG.KNOWN_KEYS.target].sort().join(','))")" "the known target keys are pinned"
 assert_eq "mode" "$(node -e "console.log([...$CFG.KNOWN_KEYS.worker].sort().join(','))")" "the known worker keys are pinned"
 assert_eq "acme/program-host" "$(load "$FLEET_DIR/fleet.config.example.json" 'c.repo')" "fleet.config.example.json validates"
 assert_eq "Bash(npm test:*)" "$(load "$FLEET_DIR/fleet.config.example.json" 'c.targets[0].permissions.allow.slice(-1)[0]')" "fleet.config.example.json carries a permissions block"
