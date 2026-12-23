@@ -1,0 +1,37 @@
+{
+  "feature": "worker-permissions",
+  "project": "nodots-orchestrator",
+  "branch": "feat/f0-1-worker-permissions",
+  "allowedPaths": [
+    "plugins/fleet/src/config.js",
+    "plugins/fleet/src/launch.js",
+    "plugins/fleet/src/claim.js",
+    "plugins/fleet/CONFIG.md",
+    "plugins/fleet/fleet.config.example.json",
+    "plugins/fleet/tests/worker-permissions.test.sh",
+    "plugins/fleet/tests/config.test.sh",
+    "plugins/fleet/tests/fixtures/worker-permissions/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/reap.js",
+    "plugins/fleet/src/unblock.js",
+    "plugins/fleet/src/cycle.js",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/README.md",
+    "plugins/fleet/ui/**",
+    "plugins/agentic-work-packages/**",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [],
+  "estimatedScope": "one config key with shipped defaults, unknown-key refusal, two argv flags, a config doc",
+  "execution": {
+    "model": "strongest",
+    "pattern": "implement+test",
+    "window": "autocompact default",
+    "agents": []
+  }
+}
