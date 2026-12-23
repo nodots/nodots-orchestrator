@@ -56,6 +56,72 @@ const DEFAULTS = {
   models: { cheapest: 'haiku', default: null, strongest: 'opus' },
 };
 
+// Worker permissions (decisions F-D2, F-D3, F-D4 on #492): the rules every
+// worker gets, as Claude Code permission rules. launch.js passes them to
+// `claude -p` as --allowedTools and --disallowedTools, which add to the target
+// repo's own settings and drop no settings source. A target adds its own with
+// targets[].permissions; permissions.defaults: false drops the shipped allow
+// list, never the shipped deny list. A deny from any source wins.
+const DEFAULT_WORKER_ALLOW = Object.freeze([
+  ...['status', 'diff', 'log', 'show', 'add', 'commit', 'fetch', 'rm', 'mv', 'rev-parse', 'merge', 'push'].map(c => `Bash(git ${c}:*)`),
+  ...['view', 'list', 'checks', 'create', 'edit', 'comment'].map(c => `Bash(gh pr ${c}:*)`),
+  ...['view', 'list', 'download'].map(c => `Bash(gh run ${c}:*)`),
+  'Bash(gh issue view:*)',
+]);
+const DEFAULT_WORKER_DENY = Object.freeze([
+  'Bash(git push --force*)',
+  'Bash(git push -f*)',
+  'Bash(git push * --force*)',
+  'Bash(git push * -f*)',
+  'Bash(git push * +*)',
+  'Bash(gh pr merge:*)',
+]);
+const PERMISSION_KEYS = new Set(['allow', 'deny', 'defaults']);
+
+// The keys fleet reads. Any other key fails validation, so a misspelled key is
+// refused rather than ignored. The set is every cfg.*, target and worker key
+// read in src/ and bin/, among them the keys validate() derives (skillRoot,
+// scriptsDir, contractPath, forges, workerIds, ownedIds), which a config may
+// carry and validate() overwrites. tests/worker-permissions.test.sh pins it.
+const KNOWN_KEYS = Object.freeze({
+  top: new Set([
+    'repo', 'epic', 'programLabel', 'protectedBranches', 'targets', 'workers', 'coordinators', 'reviewers', 'notify',
+    'wipCap', 'permissionMode', 'permissionPrompts', 'maxBudgetUsd', 'sessionTimeoutMinutes', 'killGraceSeconds',
+    'maxEscalations', 'noMovementLimit', 'maxCycleMinutes', 'externalStartTimeoutMinutes', 'ciMaxAgeDays',
+    'approvalEnforcement', 'isolateWorkers', 'readyForReview', 'workerTerminal', 'models', 'daemonIntervalMinutes',
+    'worktreesDir', 'stateDir', 'pluginRoot', 'bins', 'forge', 'forges',
+    'skillRoot', 'scriptsDir', 'contractPath', 'workerIds', 'ownedIds',
+  ]),
+  target: new Set(['repo', 'localPath', 'defaultBranch', 'ci', 'verify', 'standards', 'integrationBranch', 'autoMerge', 'forge', 'permissions']),
+  worker: new Set(['mode']),
+});
+// A key that moved: the message names where it went.
+const MOVED_TARGET_KEYS = { workerAllow: 'permissions.allow' };
+
+function rejectUnknown(obj, known, at) {
+  for (const k of Object.keys(obj)) if (!known.has(k)) fail(`${at(k)} is not a fleet config key`);
+}
+
+const union = (...lists) => [...new Set(lists.flat())];
+function ruleList(v, at) {
+  if (v === undefined) return [];
+  if (!Array.isArray(v) || !v.every(r => typeof r === 'string' && r.trim())) fail(`${at} must be an array of non-empty strings (Claude Code permission rules, such as "Bash(npm test:*)")`);
+  return v;
+}
+// validatePermissions(p, i) -> { allow, deny }: the shipped lists merged with
+// the target's, order kept, duplicates dropped.
+function validatePermissions(p, i) {
+  const at = `targets[${i}].permissions`;
+  if (p === undefined) p = {};
+  if (!p || typeof p !== 'object' || Array.isArray(p)) fail(`${at} must be an object {allow, deny, defaults}`);
+  for (const k of Object.keys(p)) if (!PERMISSION_KEYS.has(k)) fail(`${at}.${k} is not a permissions key (${[...PERMISSION_KEYS].join(', ')})`);
+  const defaults = p.defaults === undefined ? true : p.defaults;
+  if (typeof defaults !== 'boolean') fail(`${at}.defaults [${p.defaults}] must be true or false`);
+  const allow = ruleList(p.allow, `${at}.allow`);
+  const deny = ruleList(p.deny, `${at}.deny`);
+  return { allow: union(defaults ? DEFAULT_WORKER_ALLOW : [], allow), deny: union(DEFAULT_WORKER_DENY, deny) };
+}
+
 function fail(msg) {
   const e = new Error(`fleet config: ${msg}`);
   e.code = 'ECONFIG';
@@ -262,6 +328,8 @@ function validateNotify(n) {
 }
 
 function validate(raw, baseDir) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail('the config must be a JSON object');
+  rejectUnknown(raw, KNOWN_KEYS.top, k => k);
   const c = { ...DEFAULTS, ...raw, models: { ...DEFAULTS.models, ...(raw.models || {}) } };
 
   if (typeof c.repo !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(c.repo)) fail('repo must be "owner/name"');
@@ -281,6 +349,10 @@ function validate(raw, baseDir) {
   c.targets = c.targets.map((t, i) => {
     if (!t || typeof t.repo !== 'string') fail(`targets[${i}].repo is required`);
     if (typeof t.localPath !== 'string') fail(`targets[${i}].localPath is required`);
+    for (const [old, now] of Object.entries(MOVED_TARGET_KEYS)) {
+      if (t[old] !== undefined) fail(`targets[${i}].${old} is not a fleet config key; use targets[${i}].${now}`);
+    }
+    rejectUnknown(t, KNOWN_KEYS.target, k => `targets[${i}].${k}`);
     // ci: where this target's changes are verified. "github-actions" (the default) makes launch
     // require an enabled workflow and a recent run on defaultBranch. "external" is for a target
     // whose verification runs outside GitHub Actions (another CI, a lab, a device farm); launch
@@ -300,6 +372,7 @@ function validate(raw, baseDir) {
     if (t.verify !== undefined) target.verify = validateVerify(t.verify, ci, i);
     target.standards = validateStandardsField(t.standards, i);
     validateIntegration(c, t, target, i);
+    target.permissions = validatePermissions(t.permissions, i);
     return target;
   });
 
@@ -307,6 +380,7 @@ function validate(raw, baseDir) {
   for (const [id, w] of Object.entries(c.workers)) {
     if (!WORKER_ID.test(id)) fail(`worker id [${id}] may use letters, digits, _ and - only`);
     if (!w || !MODES.has(w.mode)) fail(`workers.${id}.mode must be one of local, cloud, external`);
+    rejectUnknown(w, KNOWN_KEYS.worker, k => `workers.${id}.${k}`);
   }
 
   for (const k of ['wipCap', 'sessionTimeoutMinutes', 'killGraceSeconds', 'maxEscalations', 'noMovementLimit', 'maxCycleMinutes', 'externalStartTimeoutMinutes']) {
@@ -431,4 +505,4 @@ function saveConfigFile(file, body) {
   return writeConfigFile(file, body);
 }
 
-module.exports = { checkConfigChange, writeConfigFile, saveConfigFile, CONFIG_LOCKED, loadConfig, validate, requireReviewers, requireFleetCoordinator, loginKey, defaultPluginRoot, approvalGate, approvalPayload, isProtected, DEFAULTS, MODES };
+module.exports = { checkConfigChange, writeConfigFile, saveConfigFile, CONFIG_LOCKED, loadConfig, validate, requireReviewers, requireFleetCoordinator, loginKey, defaultPluginRoot, approvalGate, approvalPayload, isProtected, DEFAULTS, MODES, DEFAULT_WORKER_ALLOW, DEFAULT_WORKER_DENY, KNOWN_KEYS };

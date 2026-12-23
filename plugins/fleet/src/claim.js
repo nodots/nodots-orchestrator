@@ -93,7 +93,7 @@ function claim(cfg, { issue: number, worker, dryRun, interactive, resume }, deps
   const prep = launchMod.prepareWorktree(cfg, tracker, { target, id, sc, identity: pre.identity });
   if (!prep.ok) return prep;
 
-  return start(cfg, { issue, id, sc, worker, interactive, plan, prompt: promptFor(prep.worktree), worktree: prep.worktree, kept: 'the branch is pushed and the worktree kept' });
+  return start(cfg, { issue, id, sc, worker, target, interactive, plan, prompt: promptFor(prep.worktree), worktree: prep.worktree, kept: 'the branch is pushed and the worktree kept' });
 }
 
 function planFor(cfg, { issue, id, sc, target, worktree, pre, interactive }) {
@@ -108,7 +108,9 @@ function planFor(cfg, { issue, id, sc, target, worktree, pre, interactive }) {
 // The claude session in the worktree: interactive in this terminal, else
 // detached with its log under <stateDir>/claims. kept: what a session that
 // does not start leaves behind, for the message.
-function start(cfg, { issue, id, sc, worker, interactive, plan, prompt, worktree, kept }) {
+// target: its permissions go to the detached session's argv (buildArgs); the
+// interactive session passes no flags.
+function start(cfg, { issue, id, sc, worker, target, interactive, plan, prompt, worktree, kept }) {
   const env = launchMod.workerEnv({ workerId: worker, issue, id });
 
   if (interactive) {
@@ -123,7 +125,7 @@ function start(cfg, { issue, id, sc, worker, interactive, plan, prompt, worktree
   const logPath = `${base}.log`;
   const exitPath = `${base}.exit`;
   const tier = (sc.execution && sc.execution.model) || 'default';
-  const args = launchMod.buildArgs(cfg, { prompt, tier, sessionId: crypto.randomUUID() });
+  const args = launchMod.buildArgs(cfg, { prompt, tier, sessionId: crypto.randomUUID(), target });
   const { pid } = spawnDetached(cfg.bins.claude, args, { cwd: worktree, env, logPath, exitPath });
   return { ok: true, plan, prompt, pid, logPath, exitPath };
 }
@@ -239,7 +241,7 @@ function resumeClaim(cfg, { issue, id, sc, target, worker, remote, dryRun, inter
   if (co.headSha !== head) return refuse('worktree', `${co.worktree} is at ${co.headSha.slice(0, 7)} after checkout, not PR #${pr.number}'s head ${head.slice(0, 7)}; the worktree is kept and no session started`);
   if (!fs.existsSync(path.join(co.worktree, cell, 'SCOPE.json'))) return refuse('scope-missing', `${co.worktree} has no ${cell}/SCOPE.json after checkout; the worktree is kept and no session started`);
 
-  return start(cfg, { issue, id, sc, worker, interactive, plan, prompt: promptFor(co.worktree), worktree: co.worktree, kept: 'nothing was pushed and the worktree is kept' });
+  return start(cfg, { issue, id, sc, worker, target, interactive, plan, prompt: promptFor(co.worktree), worktree: co.worktree, kept: 'nothing was pushed and the worktree is kept' });
 }
 
 module.exports = { claim, resumeReason };
