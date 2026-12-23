@@ -14,6 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const forgeConfig = require('./forge/config');
 const { run } = require('./exec');
+const scopeMod = require('./scope');
 
 const MODES = new Set(['local', 'cloud', 'external']);
 const PERMISSION_MODES = new Set(['acceptEdits', 'auto', 'dontAsk', 'default', 'plan', 'bypassPermissions']);
@@ -78,6 +79,12 @@ const DEFAULT_WORKER_DENY = Object.freeze([
 ]);
 const PERMISSION_KEYS = new Set(['allow', 'deny', 'defaults']);
 
+// Worker variables (F0.4): what launch.js sets in a worker's environment when
+// neither the inherited environment nor config (targets[].env, a package's
+// execution.env) sets the name. A lint that runs out of heap is the commonest
+// stop that config can prevent. A config value of "" removes the variable.
+const DEFAULT_WORKER_ENV = Object.freeze({ NODE_OPTIONS: '--max-old-space-size=6144' });
+
 // The keys fleet reads. Any other key fails validation, so a misspelled key is
 // refused rather than ignored. The set is every cfg.*, target and worker key
 // read in src/ and bin/, among them the keys validate() derives (skillRoot,
@@ -92,7 +99,7 @@ const KNOWN_KEYS = Object.freeze({
     'worktreesDir', 'stateDir', 'pluginRoot', 'bins', 'forge', 'forges',
     'skillRoot', 'scriptsDir', 'contractPath', 'workerIds', 'ownedIds',
   ]),
-  target: new Set(['repo', 'localPath', 'defaultBranch', 'ci', 'verify', 'standards', 'integrationBranch', 'autoMerge', 'forge', 'permissions']),
+  target: new Set(['repo', 'localPath', 'defaultBranch', 'ci', 'verify', 'standards', 'integrationBranch', 'autoMerge', 'forge', 'permissions', 'env']),
   worker: new Set(['mode']),
 });
 // A key that moved: the message names where it went.
@@ -373,6 +380,11 @@ function validate(raw, baseDir) {
     target.standards = validateStandardsField(t.standards, i);
     validateIntegration(c, t, target, i);
     target.permissions = validatePermissions(t.permissions, i);
+    // env: variables set in every worker's environment for this target
+    // (launch.js workerEnv). Kept only when present, as written.
+    const envProblems = scopeMod.envProblems(t.env, `targets[${i}].env`);
+    if (envProblems.length) fail(envProblems[0]);
+    if (t.env !== undefined) target.env = { ...t.env };
     return target;
   });
 
@@ -505,4 +517,4 @@ function saveConfigFile(file, body) {
   return writeConfigFile(file, body);
 }
 
-module.exports = { checkConfigChange, writeConfigFile, saveConfigFile, CONFIG_LOCKED, loadConfig, validate, requireReviewers, requireFleetCoordinator, loginKey, defaultPluginRoot, approvalGate, approvalPayload, isProtected, DEFAULTS, MODES, DEFAULT_WORKER_ALLOW, DEFAULT_WORKER_DENY, KNOWN_KEYS };
+module.exports = { checkConfigChange, writeConfigFile, saveConfigFile, CONFIG_LOCKED, loadConfig, validate, requireReviewers, requireFleetCoordinator, loginKey, defaultPluginRoot, approvalGate, approvalPayload, isProtected, DEFAULTS, MODES, DEFAULT_WORKER_ALLOW, DEFAULT_WORKER_DENY, DEFAULT_WORKER_ENV, KNOWN_KEYS };

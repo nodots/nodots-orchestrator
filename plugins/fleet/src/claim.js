@@ -109,9 +109,11 @@ function planFor(cfg, { issue, id, sc, target, worktree, pre, interactive }) {
 // detached with its log under <stateDir>/claims. kept: what a session that
 // does not start leaves behind, for the message.
 // target: its permissions go to the detached session's argv (buildArgs); the
-// interactive session passes no flags.
+// interactive session passes no flags. Both get the worker environment a
+// launch gets (workerEnv): the target and package variables, without the ntfy
+// token.
 function start(cfg, { issue, id, sc, worker, target, interactive, plan, prompt, worktree, kept }) {
-  const env = launchMod.workerEnv({ workerId: worker, issue, id });
+  const env = launchMod.workerEnv({ workerId: worker, issue, id, sc, target }, cfg);
 
   if (interactive) {
     const r = spawnSync(cfg.bins.claude, [prompt], { cwd: worktree, env, stdio: 'inherit' });

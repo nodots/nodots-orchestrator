@@ -57,6 +57,7 @@ profile at dispatch and logs any change.
 | `window` | The context window the worker runs with, or the autocompact setting. Choosing a model chooses a window, and the window drives cost more than the per-token price does |
 | `agents` | Optional named agent types, where the repo defines them |
 | `verifiedBy` | Optional. A non-empty string naming the check that verifies the output: a test command, a schema, a build or a gate. Required when `model` is `cheapest`; the fleet runtime refuses a cheapest package without it as `unlaunchable`. The runtime checks that the field is present, not that the named check exists or covers the change |
+| `env` | Optional. An object of variable name to string value, such as `{"API_PORT": "5100"}`, set in the worker's environment. The fleet runtime sets it over the target's `targets[].env`, names each variable in the worker prompt, and refuses the package as `unlaunchable` on a name that is not `[A-Z_][A-Z0-9_]*`, a `FLEET_*` name, `CLAUDECODE`, a name that reads as a credential (`TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `API_KEY`, `CREDENTIAL`, `PRIVATE_KEY`), or a value that is not one line of text. A value of `""` removes the variable. No secret goes in an issue |
 
 Not checked: the blast radius of a package. Nothing here or in the fleet
 runtime measures how much a package can touch beyond what `allowedPaths`

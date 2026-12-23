@@ -1,7 +1,8 @@
 # fleet config
 
 `fleet.config.json` is validated when each command loads it (`src/config.js`).
-This file covers worker permissions and the unknown-key rule.
+This file covers worker permissions, the worker environment and the
+unknown-key rule.
 `fleet.config.example.json` shows every key.
 
 ## Worker permissions: `targets[].permissions`
@@ -89,6 +90,73 @@ Bash(gh pr merge:*)
 `git push` is allowed, but a forced push is denied. This covers `--force`,
 `--force-with-lease`, `-f`, and a `+` refspec. A worker never merges its own PR.
 
+## Worker environment: `targets[].env`
+
+A worker inherits the environment of the process that launched it. A target
+that needs more (a larger Node heap for its lint, or ports other than the
+defaults that another stack holds) names the variables here:
+
+```json
+"targets": [
+  {
+    "repo": "acme/api", "localPath": "../api",
+    "env": { "NODE_OPTIONS": "--max-old-space-size=8192", "API_PORT": "4100" }
+  }
+]
+```
+
+`env` is an object of name to string value. A package sets its own in its
+`SCOPE.json` as `execution.env`, which has the same shape and overrides the
+target's value for the same name.
+
+The worker's environment is built in this order:
+
+1. a copy of the environment fleet runs in;
+2. the target's `env`, then the package's `execution.env`;
+3. the shipped default (below), only for a name that neither step 1 nor step 2 sets;
+4. the `FLEET_WORKER_ID`, `FLEET_ISSUE` and `FLEET_PACKAGE` ids.
+
+`CLAUDECODE` and the variable that `notify.ntfy.tokenEnv` names are removed,
+whatever config sets. A value of `""` removes the variable, inherited or
+shipped.
+
+This holds for a cycle launch under both values of `workerTerminal` and for
+`fleet claim`, headless and interactive.
+
+When the target's `env` or the package's `execution.env` sets at least one
+variable, the prompt names each one with its value, so the worker runs
+commands without prefixing them:
+
+```
+Set in your environment: NODE_OPTIONS=--max-old-space-size=8192, API_PORT=4100; run commands without prefixing them.
+```
+
+The shipped default alone adds no line.
+
+### Shipped default (`DEFAULT_WORKER_ENV`)
+
+```
+NODE_OPTIONS=--max-old-space-size=6144
+```
+
+It applies only when neither the inherited environment nor config sets
+`NODE_OPTIONS`. An inherited `NODE_OPTIONS` is kept. A target `"NODE_OPTIONS": ""`
+removes it.
+
+### Refusals
+
+Validation fails and names the key, such as `targets[0].env.GH_TOKEN`, for:
+
+- a name that does not match `[A-Z_][A-Z0-9_]*`;
+- a `FLEET_*` name or `CLAUDECODE`, which are fleet's own;
+- a name that matches `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `API_KEY`,
+  `APIKEY`, `CREDENTIAL`, `PRIVATE_KEY` or `PRIVATEKEY`, in any case. A secret
+  does not go in the config. A worker inherits one from fleet's environment;
+- a value that is not a string, or that holds a newline or a NUL.
+
+The same names in a package's `execution.env` make the package unlaunchable,
+with the key named as `execution.env.<NAME>`.
+
 ## Unknown keys are refused
 
 Validation fails on a key that fleet does not read, so a misspelled key is
@@ -116,7 +184,7 @@ known sets are `KNOWN_KEYS` in `src/config.js`, and
   `scriptsDir`, `contractPath`, `workerIds`, `ownedIds`). Validation overwrites
   them.
 - **`targets[i]`:** `repo`, `localPath`, `defaultBranch`, `ci`, `verify`,
-  `standards`, `integrationBranch`, `autoMerge`, `forge`, `permissions`.
+  `standards`, `integrationBranch`, `autoMerge`, `forge`, `permissions`, `env`.
 - **`workers.<id>`:** `mode`.
 
 `targets[i].workerAllow` was never read. It now fails with a message that names

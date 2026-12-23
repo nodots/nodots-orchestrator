@@ -60,6 +60,30 @@ function safeBranch(b) {
   return /^[A-Za-z0-9._\/-]+$/.test(b);
 }
 
+// Worker variables (F0.4): targets[].env in fleet config (config.js) and
+// execution.env here, the same shape and the same refusals. A name is an
+// environment variable name; FLEET_* and CLAUDECODE are fleet's own, which it
+// sets or removes for every worker; a name that reads as a credential is
+// refused, because a config file and an issue body are no place for a secret.
+// A value is one line of text; "" removes the variable from the worker's
+// environment (launch.js configEnv).
+const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
+const SECRET_NAME = /(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|PRIVATE_?KEY)/i;
+function envProblems(env, at) {
+  if (env === undefined) return [];
+  if (!env || typeof env !== 'object' || Array.isArray(env)) return [`${at} must be an object of NAME: "value" strings`];
+  const out = [];
+  for (const [k, v] of Object.entries(env)) {
+    const key = `${at}.${k}`;
+    if (!ENV_NAME.test(k)) out.push(`${key} is not a variable name: it must match ${ENV_NAME}`);
+    else if (k.startsWith('FLEET_') || k === 'CLAUDECODE') out.push(`${key} is fleet's own variable, set or removed for every worker; it cannot be set from config`);
+    else if (SECRET_NAME.test(k)) out.push(`${key} names a credential (${SECRET_NAME}); a secret does not go in fleet config or a package issue`);
+    if (typeof v !== 'string') out.push(`${key} must be a string`);
+    else if (/[\0\r\n]/.test(v)) out.push(`${key} must be one line, without a newline or NUL`);
+  }
+  return out;
+}
+
 // validate(scope) -> [] or a list of reasons the package cannot be launched.
 function validate(scope) {
   const problems = [];
@@ -91,6 +115,7 @@ function validate(scope) {
   // The check that verifies the output is what lets a cheaper tier run unattended.
   if (ex.verifiedBy !== undefined && (typeof ex.verifiedBy !== 'string' || !ex.verifiedBy.trim())) problems.push('execution.verifiedBy must be a non-empty string naming the check that verifies the output');
   else if (ex.model === 'cheapest' && ex.verifiedBy === undefined) problems.push('execution.verifiedBy is required when execution.model is cheapest: name the test, schema, build or gate that verifies the output');
+  problems.push(...envProblems(ex.env, 'execution.env'));
   return problems;
 }
 
@@ -114,4 +139,4 @@ function packageBranches(issues) {
   return out;
 }
 
-module.exports = { NO_BLOCK, packageId, partOf, slug, worktreePath, extract, validate, describe, safeBranch, packageBranches, PATTERNS, TIERS };
+module.exports = { NO_BLOCK, packageId, partOf, slug, worktreePath, extract, validate, describe, safeBranch, packageBranches, envProblems, PATTERNS, TIERS };
