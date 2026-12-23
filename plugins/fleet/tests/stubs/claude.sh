@@ -11,6 +11,7 @@
 #   fail     exit 3
 #   blocker  write BLOCKER.md with a known Kind, exit 0
 #   sleep    stay alive for CLAUDE_STUB_SLEEP seconds (default 20)
+# CLAUDE_STUB_DENY_<PACKAGE> adds refused commands to the result (see result()).
 # CLAUDE_STUB_DELAY (seconds, default 0) sleeps before the argv file is written,
 # so a suite that reads it without waiting fails on any host, not only a slow one.
 set -u
@@ -24,7 +25,30 @@ n=1; while [ -e "$LOG/$PKG.$n.argv" ]; do n=$((n + 1)); done
 printf '%s\n' "$@" > "$LOG/$PKG.$n.argv"
 { echo "cwd=$PWD"; echo "CLAUDECODE=${CLAUDECODE-<unset>}"; echo "FLEET_WORKER_ID=${FLEET_WORKER_ID-}"; echo "FLEET_ISSUE=${FLEET_ISSUE-}"; echo "FLEET_PACKAGE=$PKG"; echo "mode=$MODE"; } > "$LOG/$PKG.$n.env"
 
-result() { printf '{"type":"result","is_error":false,"result":"%s","session_id":"stub","total_cost_usd":0.01}\n' "$1"; }
+FORMAT=json; prev=
+for a in "$@"; do [ "$prev" = --output-format ] && FORMAT=$a; prev=$a; done
+DKEY="CLAUDE_STUB_DENY_${PKG//./_}"
+DENY="${!DKEY:-}"
+
+# CLAUDE_STUB_DENY_<PACKAGE>: Bash commands, one per line, that were refused.
+# Each goes into the result's permission_denials ({ tool_name, tool_use_id,
+# tool_input }, the shape of fixtures/refused-commands/derived-denial.ndjson).
+# Under --output-format stream-json each refusal is first streamed as the
+# tool_use and its error tool_result, one event per line, as the CLI does.
+result() {
+  if [ -z "$DENY" ]; then
+    printf '{"type":"result","is_error":false,"result":"%s","session_id":"stub","total_cost_usd":0.01}\n' "$1"
+    return
+  fi
+  node -e '
+    const [text, format, deny] = process.argv.slice(1);
+    const denials = deny.split("\n").filter(Boolean).map((command, i) => ({ tool_name: "Bash", tool_use_id: "toolu_stub" + i, tool_input: { command } }));
+    if (format === "stream-json") for (const d of denials) {
+      console.log(JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: d.tool_use_id, name: d.tool_name, input: d.tool_input }] }, session_id: "stub" }));
+      console.log(JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: d.tool_use_id, content: "Claude requested permissions to use Bash, but you have not granted it yet.", is_error: true }] }, session_id: "stub" }));
+    }
+    console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: text, session_id: "stub", total_cost_usd: 0.01, permission_denials: denials }));' "$1" "$FORMAT" "$DENY"
+}
 
 case "$MODE" in
   pr)

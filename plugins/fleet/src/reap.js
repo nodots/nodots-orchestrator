@@ -66,6 +66,75 @@ function prFor(session, pulls) {
   return (pulls || []).find(p => p.headRefName === session.branch) || null;
 }
 
+// ruleMatches(rule, tool, command) -> boolean. Claude Code's permission rule
+// forms: a bare tool name matches every use of that tool; `Bash(<prefix> *)`
+// and the older `Bash(<prefix>:*)` match the prefix alone or followed by a
+// space and more (so `Bash(ps *)` does not match `psql`); `Bash(<exact>)`
+// matches that command only. Used by F0.9 to decide whether a rule approves a
+// refused command.
+function ruleMatches(rule, tool, command) {
+  const m = /^([A-Za-z_][\w-]*)(?:\(([\s\S]*)\))?$/.exec(String(rule).trim());
+  if (!m || m[1] !== tool) return false;
+  if (m[2] === undefined) return true;
+  const cmd = String(command == null ? '' : command).trim();
+  const spec = m[2].trim();
+  const prefix = spec.endsWith(':*') ? spec.slice(0, -2) : spec.endsWith(' *') ? spec.slice(0, -2) : null;
+  if (prefix === null) return cmd === spec;
+  const p = prefix.trim();
+  return cmd === p || cmd.startsWith(`${p} `);
+}
+
+// The narrowest prefix rule that would have allowed a refused use:
+// `Bash(<first two words> *)`, `Bash(<word>)` for a one-word command, and the
+// bare tool name for any other tool.
+function refusalRule(tool, command) {
+  if (tool !== 'Bash') return tool;
+  const words = String(command == null ? '' : command).trim().split(/\s+/).filter(Boolean);
+  return words.length <= 1 ? `Bash(${words[0] || ''})` : `Bash(${words.slice(0, 2).join(' ')} *)`;
+}
+
+// What a refused use did, in one string: the Bash command, else the path,
+// URL or pattern its input names.
+function refusalCommand(input) {
+  const i = input && typeof input === 'object' ? input : {};
+  for (const k of ['command', 'file_path', 'notebook_path', 'url', 'pattern', 'query']) {
+    if (typeof i[k] === 'string') return i[k];
+  }
+  return null;
+}
+
+// readRefused(logPath, fromByte) -> [{ tool, command, rule }] | null
+// The session log holds claude's JSON (one object, or stream-json events one
+// per line) mixed with its stderr and fleet's own lines, and a same-attempt
+// relaunch appends to it; so only the bytes from fromByte are read, and the
+// last line there that parses as a `result` event is the one used. null when
+// this run wrote no such line (a crash, a kill): nothing to record.
+function readRefused(logPath, fromByte = 0) {
+  let buf;
+  try { buf = fs.readFileSync(logPath); } catch { return null; }
+  const lines = buf.subarray(Math.min(fromByte, buf.length)).toString('utf8').split('\n');
+  let result = null;
+  for (const line of lines) {
+    const t = line.trim();
+    if (!t.startsWith('{') || !t.includes('"result"')) continue;
+    let ev;
+    try { ev = JSON.parse(t); } catch { continue; }
+    if (ev && ev.type === 'result') result = ev;
+  }
+  if (!result) return null;
+  const out = [];
+  const seen = new Set();
+  for (const d of Array.isArray(result.permission_denials) ? result.permission_denials : []) {
+    if (!d || typeof d.tool_name !== 'string') continue;
+    const command = refusalCommand(d.tool_input);
+    const key = `${d.tool_name}\0${command}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ tool: d.tool_name, command, rule: refusalRule(d.tool_name, command) });
+  }
+  return out;
+}
+
 // classify(session, facts) -> { outcome, detail, next }
 //   outcome: pr | parked | stopped | escalate | relaunch | vanished
 //   next:    'escalate' | 'relaunch' | null
@@ -211,6 +280,9 @@ function reap(cfg, state, pulls, now = Date.now(), blockerOnBranch = null) {
     // the size now less the size when this attempt last vanished.
     const prior = ((state.vanished || {})[session.id] || []).filter(v => v.attempt === session.attempt && v.logPath === session.logPath).pop();
     const runBytes = Math.max(0, logSize - (prior ? prior.logSize : 0));
+    // What the run's permission rules refused (F0.8), from this run's bytes only.
+    const refused = log ? readRefused(session.logPath, prior ? prior.logSize : 0) : null;
+    if (refused) session.refused = refused;
     const facts = {
       exitCode: readExit(session.exitPath),
       blocker: blockerFor(session),
@@ -246,4 +318,4 @@ function reap(cfg, state, pulls, now = Date.now(), blockerOnBranch = null) {
   return { live, reaped, requests };
 }
 
-module.exports = { reap, classify, blockerFor, blockerCandidates, prFor, readExit, groupAlive, KINDS };
+module.exports = { reap, classify, blockerFor, blockerCandidates, prFor, readExit, groupAlive, ruleMatches, refusalRule, readRefused, KINDS };

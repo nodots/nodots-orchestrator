@@ -1,0 +1,38 @@
+{
+  "feature": "refused-commands-read",
+  "project": "nodots-orchestrator",
+  "branch": "feat/f0-8-refused-commands-read",
+  "allowedPaths": [
+    "plugins/fleet/src/reap.js",
+    "plugins/fleet/tests/stubs/claude.sh",
+    "plugins/fleet/tests/refused-read.test.sh",
+    "plugins/fleet/tests/fixtures/refused-commands/**",
+    "plugins/fleet/tests/reap.test.sh"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/config.js",
+    "plugins/fleet/src/launch.js",
+    "plugins/fleet/src/unblock.js",
+    "plugins/fleet/src/cycle.js",
+    "plugins/fleet/src/report.js",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/ui/**",
+    "plugins/agentic-work-packages/**",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [
+    "fix/f0-2-parked-after-pr",
+    "fix/f0-3-relay-idle-exit"
+  ],
+  "estimatedScope": "a log scan at reap, one matcher, one stub mode",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test",
+    "window": "autocompact default",
+    "agents": []
+  }
+}
