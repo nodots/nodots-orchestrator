@@ -1,0 +1,31 @@
+{
+  "feature": "relay-idle-exit",
+  "project": "nodots-orchestrator",
+  "branch": "fix/f0-3-relay-idle-exit",
+  "allowedPaths": [
+    "plugins/fleet/bin/fleet-worker-tty.js",
+    "plugins/fleet/bin/fleet.js",
+    "plugins/fleet/README.md",
+    "plugins/fleet/tests/relay-idle-exit.test.sh",
+    "plugins/fleet/tests/fixtures/relay-idle-exit/**",
+    "plugins/fleet/tests/stubs/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/**",
+    "plugins/fleet/ui/**",
+    "plugins/agentic-work-packages/**",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [],
+  "estimatedScope": "one relay timer, an exit-code rule, a result-time file, one status field",
+  "execution": {
+    "model": "strongest",
+    "pattern": "implement+test",
+    "window": "autocompact default",
+    "agents": []
+  }
+}
