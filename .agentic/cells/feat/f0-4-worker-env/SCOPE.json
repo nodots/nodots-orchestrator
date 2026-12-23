@@ -1,0 +1,42 @@
+{
+  "feature": "worker-env",
+  "project": "nodots-orchestrator",
+  "branch": "feat/f0-4-worker-env",
+  "allowedPaths": [
+    "plugins/fleet/src/config.js",
+    "plugins/fleet/src/scope.js",
+    "plugins/fleet/src/launch.js",
+    "plugins/fleet/src/claim.js",
+    "plugins/fleet/CONFIG.md",
+    "plugins/fleet/fleet.config.example.json",
+    "plugins/fleet/tests/worker-env.test.sh",
+    "plugins/fleet/tests/scope.test.sh",
+    "plugins/fleet/tests/fixtures/worker-env/**",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/references/scope-contract.md"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/reap.js",
+    "plugins/fleet/src/unblock.js",
+    "plugins/fleet/src/cycle.js",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/README.md",
+    "plugins/fleet/ui/**",
+    "plugins/agentic-work-packages/hooks/**",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/**",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [
+    "feat/f0-1-worker-permissions"
+  ],
+  "estimatedScope": "one target key, one SCOPE field, workerEnv and one prompt line",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test",
+    "window": "autocompact default",
+    "agents": []
+  }
+}
