@@ -27,15 +27,28 @@
  *   - closes claude's stdin on the first `result` received after the last
  *     message it wrote. A message sent mid-turn joins the running turn
  *     (N-D7 c), so that result ends the worker's last turn;
- *   - writes claude's exit code, or 128 + signal number, to <exit>.tmp, renames
- *     it to --exit, and exits with it. SIGTERM and SIGHUP go on to claude;
- *     a claude still alive FLEET_RELAY_KILL_GRACE_MS (default 5000) later is
- *     SIGKILLed, and the relay ends with 128 + the signal it received (T-D8);
+ *   - writes the time of each result event (ISO, one line) to <exit>.result,
+ *     through <exit>.result.tmp and a rename; `fleet status` shows it;
+ *   - ends a claude that stays up after its last turn (a background task or a
+ *     scheduled wakeup pending; F0.3, F-D5). Once claude's stdin is closed, a
+ *     claude that writes nothing to stdout for FLEET_RELAY_IDLE_EXIT_MS
+ *     (default 60000) is sent SIGTERM, and SIGKILL after the kill grace below;
+ *     each stdout event restarts that wait, since a wakeup that fires after the
+ *     result does real work. The exit file then holds 0 when the last event
+ *     was a result with subtype success and is_error false, and 1 otherwise
+ *     (an error result, or an assistant or tool event after the last result:
+ *     the kill landed mid-turn); never 128 + signal;
+ *   - otherwise writes claude's exit code, or 128 + signal number, to
+ *     <exit>.tmp, renames it to --exit, and exits with it. SIGTERM and SIGHUP
+ *     go on to claude; a claude still alive FLEET_RELAY_KILL_GRACE_MS (default
+ *     5000) later is SIGKILLed, and the relay ends with 128 + the signal it
+ *     received (T-D8);
  *   - treats its TTY hanging up (EOF or EIO on it) as SIGHUP. Ctrl-D under a
  *     TTY is a key: the worker and its input go on.
  *
- * Bad argv, or a FLEET_RELAY_KILL_GRACE_MS that is not a number, exits 64
- * with a usage line, and starts, reads and writes nothing.
+ * Bad argv, or a FLEET_RELAY_KILL_GRACE_MS or FLEET_RELAY_IDLE_EXIT_MS that is
+ * not a number, exits 64 with a usage line, and starts, reads and writes
+ * nothing.
  * A missing or unreadable env file, prompt file or --cwd exits 66 after
  * writing the error to the log and the exit file.
  */
@@ -76,6 +89,8 @@ function parseArgs(argv) {
 const opts = parseArgs(process.argv.slice(2));
 const graceMs = Number(process.env.FLEET_RELAY_KILL_GRACE_MS || 5000);
 if (!Number.isFinite(graceMs) || graceMs < 0) usage(`FLEET_RELAY_KILL_GRACE_MS is not a number of ms: ${process.env.FLEET_RELAY_KILL_GRACE_MS}`);
+const idleMs = Number(process.env.FLEET_RELAY_IDLE_EXIT_MS || 60000);
+if (!Number.isFinite(idleMs) || idleMs < 0) usage(`FLEET_RELAY_IDLE_EXIT_MS is not a number of ms: ${process.env.FLEET_RELAY_IDLE_EXIT_MS}`);
 const logFd = fs.openSync(opts.log, 'a', 0o600);
 const tty = Boolean(process.stdin.isTTY);
 
@@ -246,6 +261,7 @@ child.stdout.on('data', (chunk) => {
     pending = pending.slice(nl + 1);
     handleLine(line);
   }
+  armIdle(); // any stdout from claude restarts the idle wait
 });
 child.stdout.on('end', () => {
   if (pending) handleLine(pending);
@@ -267,15 +283,67 @@ function handleLine(line) {
     return;
   }
   for (const l of render(ev)) print(l);
+  if (ev.type === 'result') {
+    seenResult = true;
+    lastResultOk = ev.subtype === 'success' && ev.is_error === false;
+    eventAfterResult = false;
+    writeResultTime();
+  } else if (ev.type === 'assistant' || (ev.type === 'user' && ev.message && Array.isArray(ev.message.content) && ev.message.content.some((b) => b && b.type === 'tool_result'))) {
+    if (seenResult) eventAfterResult = true;
+  }
   if (ev.type === 'result' && wroteSinceResult) {
     wroteSinceResult = false;
     closeStdin();
   }
 }
 
+// --- last result and idle exit (F0.3) --------------------------------------
+
+let seenResult = false;
+let lastResultOk = false;     // the last result was subtype success, is_error false
+let eventAfterResult = false; // an assistant or tool event came after it
+let idleTimer = null;
+let idleGraceTimer = null;
+let idleEnding = false;       // the relay is ending an idle claude
+
+function writeResultTime() {
+  const file = `${opts.exit}.result`;
+  try {
+    fs.writeFileSync(`${file}.tmp`, `${new Date().toISOString()}\n`);
+    fs.renameSync(`${file}.tmp`, file);
+  } catch (e) {
+    logError(`cannot write the result file ${file}: ${e.message}`);
+  }
+}
+
+function idleExitCode() {
+  return seenResult && lastResultOk && !eventAfterResult ? 0 : 1;
+}
+
+// (Re)starts the wait once claude's stdin is closed; a no-op before that.
+function armIdle() {
+  if (!stdinClosed || idleEnding || ending || graceTimer) return;
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = setTimeout(endIdle, idleMs);
+}
+
+function endIdle() {
+  idleTimer = null;
+  if (ending || graceTimer) return;
+  idleEnding = true;
+  logError(`claude idle ${idleMs} ms after its last event; ending it`);
+  try { child.kill('SIGTERM'); } catch (e) { logError(`cannot send SIGTERM to claude: ${e.message}`); }
+  idleGraceTimer = setTimeout(() => {
+    logError(`claude outlived SIGTERM by ${graceMs} ms; sending SIGKILL`);
+    try { child.kill('SIGKILL'); } catch (e) { logError(`cannot SIGKILL claude: ${e.message}`); }
+    finish(idleExitCode());
+  }, graceMs);
+}
+
 child.on('close', (code, signal) => {
   if (spawnFailed) return;
-  const rc = code !== null ? code : 128 + (os.constants.signals[signal] || 0);
+  if (idleTimer) clearTimeout(idleTimer);
+  const rc = idleEnding ? idleExitCode() : code !== null ? code : 128 + (os.constants.signals[signal] || 0);
   ending = true;
   if (rl) rl.close();
   finish(rc);
@@ -285,6 +353,11 @@ child.on('close', (code, signal) => {
 // period is SIGKILLed, and the relay ends with 128 + the signal it received.
 let graceTimer = null;
 function onSignal(sig) {
+  // A signal to the relay wins over an idle end in progress: the relay ends
+  // as any signaled relay does.
+  if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+  if (idleGraceTimer) { clearTimeout(idleGraceTimer); idleGraceTimer = null; }
+  idleEnding = false;
   try { child.kill(sig); } catch (e) { logError(`cannot pass ${sig} on: ${e.message}`); }
   if (graceTimer) return;
   graceTimer = setTimeout(() => {

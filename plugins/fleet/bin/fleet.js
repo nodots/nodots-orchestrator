@@ -417,12 +417,22 @@ function main() {
     const cfg = config(flags);
     const store = new Store(cfg.stateDir);
     const state = store.load();
-    const sessions = Object.values(state.sessions).map(s => ({ ...s, alive: ['launching', 'running'].includes(s.status) && isAlive(s.pid) }));
+    // lastResultAt: the time of the session's last result event, which a tmux
+    // worker's relay writes to <exit>.result (bin/fleet-worker-tty.js).
+    const lastResultAt = s => {
+      if (!s.exitPath) return null;
+      try { return fs.readFileSync(`${s.exitPath}.result`, 'utf8').trim() || null; } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+    };
+    // Only a session that has one carries the field.
+    const sessions = Object.values(state.sessions).map(s => {
+      const at = lastResultAt(s);
+      return { ...s, alive: ['launching', 'running'].includes(s.status) && isAlive(s.pid), ...(at ? { lastResultAt: at } : {}) };
+    });
     const view = { stateDir: cfg.stateDir, streak: state.streak, latched: state.latched, lastCycleId: state.lastCycleId, unposted: state.unposted, sessions, dispatches: state.dispatches };
     if (flags.json) process.stdout.write(JSON.stringify(view, null, 2) + '\n');
     else {
       process.stdout.write(`state: ${cfg.stateDir}\nstreak: ${state.streak}${state.latched ? `  LATCHED at ${state.latched.at}: ${state.latched.reason}` : ''}\nlast cycle: ${state.lastCycleId || 'none'}\n`);
-      for (const s of sessions) process.stdout.write(`  #${s.issue} ${s.id} worker:${s.worker} ${s.status}${s.alive ? ' (alive)' : ''} attempt ${s.attempt} tier ${s.tier} ${s.branch} pid ${s.pid || '-'} ${s.outcome || ''}\n`);
+      for (const s of sessions) process.stdout.write(`  #${s.issue} ${s.id} worker:${s.worker} ${s.status}${s.alive ? ' (alive)' : ''} attempt ${s.attempt} tier ${s.tier} ${s.branch} pid ${s.pid || '-'} ${s.outcome || ''}${s.lastResultAt ? ` last result ${s.lastResultAt}` : ''}\n`);
     }
     process.exit(EXIT.ok);
   }
