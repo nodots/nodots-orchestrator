@@ -327,7 +327,12 @@ function buildPrompt(cfg, { issue, id, sc, workerId, target, attempt, reason, ha
 // permission, budget, session and model flags are the same for both.
 // terminal is passed, not read from cfg: fleet claim (claim.js) always starts
 // a detached worker, whatever workerTerminal says.
-function buildArgs(cfg, { prompt, tier, sessionId, terminal = 'detached' }) {
+// target: the validated target (config.js). Its permissions, the shipped rules
+// merged with the target's, go to claude as --allowedTools and
+// --disallowedTools, each rule its own argv element after the flag (F-D2).
+// They add to the repo's settings; --setting-sources is not touched, so the
+// repo's hooks still load.
+function buildArgs(cfg, { prompt, tier, sessionId, terminal = 'detached', target }) {
   const args = terminal === 'tmux'
     ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose']
     : ['-p', prompt, '--output-format', 'json'];
@@ -336,6 +341,9 @@ function buildArgs(cfg, { prompt, tier, sessionId, terminal = 'detached' }) {
   const model = cfg.models[tier || 'default'];
   if (model) args.push('--model', model);
   if (cfg.isolateWorkers) args.push('--setting-sources', 'project,local');
+  const perms = (target && target.permissions) || { allow: [], deny: [] };
+  if (perms.allow.length) args.push('--allowedTools', ...perms.allow);
+  if (perms.deny.length) args.push('--disallowedTools', ...perms.deny);
   return args;
 }
 
@@ -531,7 +539,7 @@ function launch(cfg, tracker, store, req, persist) {
   const handoffPresent = fs.existsSync(path.join(prep.worktree, 'HANDOFF.md'))
     || fs.existsSync(path.join(prep.worktree, '.agentic', 'cells', ...req.sc.branch.split('/'), 'HANDOFF.md'));
   const prompt = buildPrompt(cfg, { issue: req.issue, id: req.id, sc: req.sc, workerId: req.workerId, target, attempt, reason: req.reason, handoffPresent, worktree: prep.worktree, standards: worktreeStandards });
-  const args = buildArgs(cfg, { prompt, tier: req.tier, sessionId, terminal: cfg.workerTerminal });
+  const args = buildArgs(cfg, { prompt, tier: req.tier, sessionId, terminal: cfg.workerTerminal, target });
 
   const record = {
     issue: req.issue.number, id: req.id, worker: req.workerId, mode, target: target.repo,
