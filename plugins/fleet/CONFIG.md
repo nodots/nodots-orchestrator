@@ -1,9 +1,95 @@
 # fleet config
 
 `fleet.config.json` is validated when each command loads it (`src/config.js`).
-This file covers worker permissions, the worker environment and the
-unknown-key rule.
+This file covers the config layers, worker permissions, the worker environment
+and the unknown-key rule.
 `fleet.config.example.json` shows every key.
+
+## Layers
+
+A setting can come from several layers. From lowest to highest:
+
+1. **shipped:** the defaults in `src/config.js` (`DEFAULTS`,
+   `DEFAULT_WORKER_ALLOW`, `DEFAULT_WORKER_DENY`, `DEFAULT_WORKER_ENV`);
+2. **user:** the operator's own file, read by every fleet (below);
+3. **fleet:** the fleet's `fleet.config.json`;
+4. **target:** a `targets[i]` entry in the fleet file;
+5. **repo files:** the target repo's `.claude/settings.json`, which the worker's
+   `claude` reads itself;
+6. **package:** the package's `SCOPE.json` (`execution.env`).
+
+### The user file
+
+Fleet reads `FLEET_USER_CONFIG` if it is set, else
+`~/.config/fleet/defaults.json`. A file that is not there is not an error. A
+file that cannot be read, or is not JSON, fails every command and names the
+file.
+
+It holds the settings an operator keeps the same in every fleet:
+
+```json
+{
+  "workerTerminal": "tmux",
+  "notify": { "desktop": true },
+  "models": { "strongest": "opus" },
+  "permissions": { "allow": ["Bash(npm test:*)"], "deny": ["Bash(npm publish:*)"] },
+  "env": { "NODE_OPTIONS": "--max-old-space-size=8192" }
+}
+```
+
+The keys it may hold are `notify`, `workerTerminal`, `models`, `permissions`
+(`allow` and `deny` only), `env`, `decisionPolicy`, `decisionPolicyAllow` and
+`decisionPolicyMaxPerPackage`. Any other key, such as `repo` or `targets`,
+fails and names the file and the key. Each value is checked as the same key in
+the fleet file is, and a bad one fails naming the file. The three
+decision-policy keys are passed through unchecked for now.
+
+The fixture tests (`tests/lib.sh`) and the UI end-to-end tests
+(`ui/playwright.config.js`) set `FLEET_USER_CONFIG` to a file that cannot
+exist, so no test reads the operator's own file.
+
+### How each key merges
+
+| Key | Rule |
+| --- | --- |
+| `workerTerminal`, the decision-policy keys, and every other scalar | The highest layer that sets it wins: fleet over user over shipped. |
+| `notify` | Replaced whole: a fleet `notify` replaces the user `notify`. |
+| `models` | Key by key: `models.strongest` from the user file and `models.cheapest` from the fleet file both apply. |
+| `permissions.allow`, `permissions.deny` | Union, shipped then user then target, each rule once. A deny from any layer wins at launch; it removes nothing from the allow list. `targets[i].permissions.defaults: false` drops the shipped allow list only. |
+| `env` | Key by key: shipped, then user, then target, then the package's `execution.env`. |
+
+A UI save (`checkConfigChange`) validates the fleet file alone, without the
+user layer, so a save never writes a user value into the fleet file.
+
+### Where a value came from: `cfg.sources` and `fleet doctor`
+
+The validated config carries `sources`, a map from each setting path to its
+layer: `shipped`, `user:<file>`, `fleet:<file>` or `target`. Paths include
+`wipCap`, `workerTerminal`, `models.strongest`, `notify`,
+`targets[0].env.NODE_OPTIONS`, and the rule lists
+`targets[0].permissions.allow` and `targets[0].permissions.deny`, each of which
+maps to `[{ rule, layer }]`.
+
+`fleet doctor` prints the section `effective config` first, one line per
+setting (one per rule for a rule list):
+
+```
+effective config:
+  wipCap 3 (fleet:/home/me/fleets/api/fleet.config.json)
+  workerTerminal tmux (user:/home/me/.config/fleet/defaults.json)
+  targets[0].permissions.allow Bash(npm test:*) (user:/home/me/.config/fleet/defaults.json)
+```
+
+A shipped `targets[i].env` value applies only when fleet's own environment does
+not set the name (see [Worker environment](#worker-environment-targetsenv)).
+
+`fleet doctor --json` prints one object instead of lines:
+`{ "checks": [{ "level", "label", "detail" }], "effectiveConfig": [{ "path", "value", "layer" }] }`.
+
+The broad-rule warning covers the config layers too. A rule such as
+`Bash(docker *)` in the user file, or in a target's `permissions.allow`, draws a
+`WARN` naming the rule and its layer, as one in the target repo's
+`.claude/settings.json` does.
 
 ## Worker permissions: `targets[].permissions`
 
@@ -35,8 +121,8 @@ other key in `permissions` fails validation and names that key.
 
 The validated target carries the merged lists:
 
-- allow: the shipped allow list (unless `defaults` is `false`), then the target's `allow`.
-- deny: the shipped deny list, then the target's `deny`.
+- allow: the shipped allow list (unless `defaults` is `false`), then the user file's `allow`, then the target's `allow`.
+- deny: the shipped deny list, then the user file's `deny`, then the target's `deny`.
 
 The order is kept, and a rule listed twice is kept once.
 

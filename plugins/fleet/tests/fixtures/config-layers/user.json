@@ -1,0 +1,10 @@
+{
+  "workerTerminal": "tmux",
+  "models": { "strongest": "user-strongest" },
+  "permissions": {
+    "allow": ["Bash(npm test:*)", "Bash(docker *)"],
+    "deny": ["Bash(git push:*)"]
+  },
+  "env": { "NODE_OPTIONS": "--max-old-space-size=4096", "LAYER_TEST": "user" },
+  "decisionPolicy": "recommended"
+}

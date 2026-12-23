@@ -6,6 +6,12 @@
 TESTS_RUN=0
 TESTS_FAILED=0
 
+# The user config layer (src/config.js loadUserLayer) is read from
+# FLEET_USER_CONFIG, else ~/.config/fleet/defaults.json. Point it at a file that
+# cannot exist, so no suite reads the operator's own file. A test that wants a
+# user layer sets FLEET_USER_CONFIG for its own command.
+export FLEET_USER_CONFIG=/dev/null/fleet-tests-no-user-config.json
+
 _pass() { TESTS_RUN=$((TESTS_RUN + 1)); printf '  ok    %s\n' "$1"; }
 _fail() {
   TESTS_RUN=$((TESTS_RUN + 1))

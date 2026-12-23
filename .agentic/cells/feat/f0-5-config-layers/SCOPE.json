@@ -1,0 +1,42 @@
+{
+  "feature": "config-layers",
+  "project": "nodots-orchestrator",
+  "branch": "feat/f0-5-config-layers",
+  "allowedPaths": [
+    "plugins/fleet/src/config.js",
+    "plugins/fleet/bin/fleet.js",
+    "plugins/fleet/CONFIG.md",
+    "plugins/fleet/README.md",
+    "plugins/fleet/tests/config-layers.test.sh",
+    "plugins/fleet/tests/config.test.sh",
+    "plugins/fleet/tests/fixtures/config-layers/**",
+    "plugins/fleet/tests/lib.sh",
+    "plugins/fleet/ui/playwright.config.js"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/launch.js",
+    "plugins/fleet/src/reap.js",
+    "plugins/fleet/src/unblock.js",
+    "plugins/fleet/src/cycle.js",
+    "plugins/fleet/bin/fleet-worker-tty.js",
+    "plugins/fleet/ui/src/**",
+    "plugins/fleet/ui/dist/**",
+    "plugins/agentic-work-packages/**",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [
+    "feat/f0-4-worker-env",
+    "fix/f0-3-relay-idle-exit"
+  ],
+  "estimatedScope": "a user config file, a merge with provenance, one doctor section",
+  "execution": {
+    "model": "strongest",
+    "pattern": "implement+test",
+    "window": "autocompact default",
+    "agents": []
+  }
+}
