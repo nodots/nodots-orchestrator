@@ -518,7 +518,12 @@ how to end one.
 **The worker exits when its last turn ends.** After the result that answers
 the last message it was sent, the worker's input is closed, it exits, and its
 window closes. A reply typed after that goes nowhere. The cycle reaps the exit
-as it does a detached worker's.
+as it does a detached worker's. A worker that stays up after that result, with
+a background task or a scheduled wakeup pending, is ended once it has written
+nothing for `FLEET_RELAY_IDLE_EXIT_MS` (default 60000 ms); each event it writes
+starts that wait again. Its exit code is then 0 when its last event was a
+successful result, and 1 otherwise. `fleet status` shows each session's
+`last result <time>`, and `--json` carries it as `lastResultAt`.
 
 **Detach.** `C-b d` detaches your terminal and leaves the worker running.
 `fleet attach` again to come back.

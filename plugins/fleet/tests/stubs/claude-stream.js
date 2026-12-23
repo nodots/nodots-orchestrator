@@ -35,10 +35,16 @@
  *                   to stderr, exit <n>.
  *   sigterm-record  never end the turn; on SIGTERM write SIGTERM to
  *                   <dir>/<key>.signal and exit 143.
+ *   linger-blocker:<kind>
+ *                   write BLOCKER.md with that Kind in the cwd, commit and
+ *                   push it, end the turn, and stay up after stdin closes, as
+ *                   a claude with a background task or a scheduled wakeup
+ *                   pending does (F0.3). On SIGTERM write SIGTERM to
+ *                   <dir>/<key>.signal and exit 143.
  *
  * Exits added so no test leaves a stub behind (T0.2); each mode otherwise
  * behaves as before:
- *   - stdin closing in every mode except sigterm-record: a hold:<ms> in
+ *   - stdin closing in every mode except sigterm-record and linger-blocker: a hold:<ms> in
  *     progress ends at once, the turn's result is written, and the stub exits
  *     0. A message already queued is still answered first (b);
  *   - SIGHUP in sigterm-record: write SIGHUP to <dir>/<key>.signal, exit 129;
@@ -84,7 +90,7 @@ try {
 const mode = String((pkg && modes[pkg]) || '');
 const [modeName, ...rest] = mode.split(':');
 const modeArg = rest.join(':');
-if (!['', 'hold', 'blocker', 'exit', 'sigterm-record'].includes(modeName)) {
+if (!['', 'hold', 'blocker', 'exit', 'sigterm-record', 'linger-blocker'].includes(modeName)) {
   process.stderr.write(`claude-stream stub: unknown mode ${mode}\n`);
   process.exit(2);
 }
@@ -150,7 +156,7 @@ const sleep = (ms) => new Promise((r) => {
   wake = () => { clearTimeout(t); wake = null; r(); };
 });
 
-if (modeName === 'sigterm-record') {
+if (modeName === 'sigterm-record' || modeName === 'linger-blocker') {
   for (const [sig, code] of [['SIGTERM', 143], ['SIGHUP', 129]]) {
     process.on(sig, () => {
       if (recDir) fs.writeFileSync(path.join(recDir, `${key}.signal`), sig);
@@ -188,8 +194,14 @@ async function turn() {
     if (holdMs && !eof) await sleep(holdMs);
     if (!queue.length) break;
   }
-  if (modeName === 'blocker') {
+  if (modeName === 'blocker' || modeName === 'linger-blocker') {
     fs.writeFileSync('BLOCKER.md', `# BLOCKER: ${pkg} — stub\n\n**Bucket:** on a decision\n**Kind:** ${modeArg}\n**Reference:** #${process.env.FLEET_ISSUE || ''}\n**Owner:** the coordinator\n**Un-blocks when:** a decision is recorded\n`);
+  }
+  if (modeName === 'linger-blocker') {
+    const git = (...a) => require('child_process').execFileSync('git', a, { stdio: ['ignore', 'ignore', 'pipe'] });
+    git('add', 'BLOCKER.md');
+    git('commit', '-qm', `${pkg}: blocker`);
+    git('push', '-q', 'origin', 'HEAD');
   }
   turns += 1;
   emit({
@@ -210,6 +222,10 @@ async function turn() {
     process.exit(Number(modeArg));
   }
   if (modeName === 'blocker') process.exit(0);
+  if (modeName === 'linger-blocker') {
+    setInterval(() => {}, 1 << 30);
+    return;
+  }
   if (queue.length) return turn();
   if (eof) process.exit(0);
 }
@@ -232,6 +248,7 @@ rl.on('line', (line) => {
 });
 rl.on('close', () => {
   eof = true;
+  if (modeName === 'linger-blocker') return;
   if (wake) wake();
   if (!inTurn && !queue.length) process.exit(0);
 });
