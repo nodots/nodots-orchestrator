@@ -32,7 +32,8 @@ const CHANNELS = ['ntfy', 'desktop'];
 const clip = (s, n) => { const t = String(s); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 const headerValue = v => String(v).replace(/[\r\n]/g, '');
 
-// eventsOf(report, state) -> [{ key, title, body, view, issue? }], one per key.
+// eventsOf(report, state) -> [{ key, title, body, view, issue? }], one per key:
+// each alarm, each parked session, each policy decision (report.decided), the latch.
 function eventsOf(report, state) {
   const out = [];
   const seen = new Set();
@@ -57,6 +58,17 @@ function eventsOf(report, state) {
       body: clip(`${s.id} (#${s.issue}) is parked and waits on a decision${p && p.detail ? `: ${p.detail}` : ''}`, BODY_MAX),
       view: 'board',
       issue: s.issue,
+    });
+  }
+  // Each decision the decide stage applied (cycle.js decideStage, F0.7).
+  for (const d of (report && !report.dryRun && report.decided) || []) {
+    const has = d.issue !== undefined && d.issue !== null;
+    add({
+      key: `decided:${d.id}`,
+      title: `decided ${d.id}${has ? ` on #${d.issue}` : ''}`,
+      body: clip(`${d.id}${d.package ? ` (${d.package})` : ''} decided by policy recommended: ${d.option} (${d.label}), class ${d.class}`, BODY_MAX),
+      view: 'board',
+      ...(has ? { issue: d.issue } : {}),
     });
   }
   if (state && state.latched) {

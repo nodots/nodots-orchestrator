@@ -228,6 +228,9 @@ const ENTRIES = {
   'notice-failed': fix(
     'A notice (notify in fleet.config.json) was not sent on one channel: the ntfy POST failed, its token was refused or unset, the desktop notifier failed, or notified.json could not be read. The detail names the event and the channel. The cycle\'s outcome and exit code are unchanged, and this alarm is never itself a notice.',
     'Fix the cause in the detail; the next cycle sends that channel again, and only that channel.'),
+  'decision-policy-failed': fix(
+    'Under decisionPolicy "recommended", the cycle\'s decide stage could not apply the recommended option of a blocked item: a step of its plan failed (the detail names the item, the step, what ran and what did not), or the blocked items could not be read. The stage went on to the next item. The attempt counts toward decisionPolicyMaxPerPackage.',
+    'Fix the cause in the detail, then decide the item with fleet unblock apply, or let a later cycle try it again while the package is under the cap.'),
 
   ...LAUNCH,
 };

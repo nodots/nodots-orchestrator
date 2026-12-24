@@ -328,4 +328,33 @@ for p in preview apply; do
 done
 assert_empty "$(writes)" "the peer's refused routes wrote nothing"
 
+# --- applyPlan and the policy record (F0.7) ----------------------------------------------------
+# applyPlan works on the state object passed in: a resume step clears its latch
+# and touches no file; a failed step stops the plan and names what did not run.
+UB="require('$FLEET_DIR/src/unblock.js')"
+assert_eq 'null|policy recommended|true' "$(node -e "
+  const u = $UB; const fs = require('fs');
+  const state = { sessions: {}, latched: { at: 'x', reason: 'r' }, streak: 3 };
+  const it = u.latchItem(state.latched);
+  const tracker = { login: () => ({ ok: true, login: 'me' }), comment: () => ({ ok: true, url: 'u' }) };
+  const p = u.plan({ repo: 'acme/host', epic: 1 }, it, 'resume', u.POLICY_DECIDER, { tracker, by: u.POLICY_DECIDER });
+  const out = u.applyPlan({}, it, p, { state, tracker });
+  console.log([JSON.stringify(state.latched), state.resumes[0].reason, out.ok].join('|'));")" "applyPlan: resume clears the latch on the state passed in"
+assert_eq 'false|record|resume' "$(node -e "
+  const u = $UB;
+  const state = { sessions: {}, latched: { at: 'x', reason: 'r' } };
+  const it = u.latchItem(state.latched);
+  const tracker = { login: () => ({ ok: true, login: 'me' }), comment: () => ({ ok: false, error: 'HTTP 502' }) };
+  const p = u.plan({ repo: 'acme/host', epic: 1 }, it, 'resume', 'n', { tracker });
+  const out = u.applyPlan({}, it, p, { state, tracker });
+  console.log([out.ok, out.failed.step, out.notRun.join(',')].join('|'));")" "applyPlan: a failed record stops the plan before resume"
+assert_eq "latched decided (policy recommended, 2026-12-23): Resume." "$(node -e "
+  const u = $UB;
+  const tracker = { login: () => ({ ok: true, login: 'me' }) };
+  const p = u.plan({ repo: 'acme/host', epic: 1 }, u.latchItem({ at: 'x' }), 'resume', u.POLICY_DECIDER, { tracker, by: u.POLICY_DECIDER, now: () => Date.parse('2026-12-23T10:00:00Z') });
+  console.log(p.steps[0].body);")" "plan by the policy: the record line"
+assert_eq '[["P1.1-a",[{"option":"b.","at":null}]],["P1.2-a",[{"option":"a. note","at":null}]]]' "$(node -e "
+  const u = $UB;
+  console.log(JSON.stringify([...u.decisions([{ body: 'P1.1-a decided (policy recommended, 2026-12-23): b.' }, { body: 'P1.2-a decided (coordinator me, 2026-12-23): a. note' }])]));")" "decisions reads a policy record and a coordinator record"
+
 finish

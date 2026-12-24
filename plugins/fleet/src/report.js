@@ -22,7 +22,33 @@ function summarize(r) {
     : r.outcome === 'exhaustion'
       ? `EXHAUSTION open=${c.open} queued=${c.queued} active=${c.active} review=${c.awaitingReview} blocked=${c.blocked} merged=${c.merged} live=${c.live} free=${c.wipFree}${hasLab(c) ? ` lab=${c.awaitingLab} verifying=${c.verifying}` : ''}${hasReview(c) ? ` reviewer=${c.awaitingReviewer} reviewing=${c.reviewing}` : ''}`
       : `ALARM ${r.alarms.map(a => a.code).join(', ') || 'see report'}`;
-  return `fleet cycle ${r.cycleId}: ${head}; streak=${r.streak}${r.latched ? ' LATCHED' : ''}`;
+  return `fleet cycle ${r.cycleId}: ${head}${decidedNote(r)}; streak=${r.streak}${r.latched ? ' LATCHED' : ''}`;
+}
+
+// The decide stage's decisions (cycle.js decideStage) in the one-line summary,
+// or nothing when there are none: "; decided <id>=<option>, ..."
+function decidedNote(r) {
+  const d = r.decided || [];
+  return d.length ? `; ${r.dryRun ? 'would decide' : 'decided'} ${d.map(x => `${x.id}=${x.option}`).join(', ')}` : '';
+}
+
+// The decide stage's section: each decision, then each note (an item at its
+// cap, a latch that stays). Nothing when the stage did not run or had neither.
+function decidedLines(r) {
+  const out = [];
+  const d = r.decided || [];
+  if (d.length) {
+    out.push(r.dryRun ? '**Would decide by policy**' : '**Decided by policy**');
+    for (const x of d) out.push(`- ${x.package ? `${x.package} (#${x.issue}) ` : ''}${x.id}: ${x.option} (${x.label}) — class ${x.class}`);
+    out.push('');
+  }
+  const notes = r.decideNotes || [];
+  if (notes.length) {
+    out.push('**Decision policy**');
+    for (const n of notes) out.push(`- ${n}`);
+    out.push('');
+  }
+  return out;
 }
 
 // The launched row's standards record (launch.js): "off", or the check names
@@ -66,6 +92,7 @@ function render(r) {
     for (const a of r.alarms) lines.push(`- ${a.code}${a.issue ? ` (#${a.issue})` : ''}: ${a.detail}`);
     lines.push('');
   }
+  lines.push(...decidedLines(r));
   if (r.launched.length) {
     lines.push('**Launched**');
     for (const l of r.launched) lines.push(`- ${l.id} (#${l.issue}) → worker:${l.worker} ${l.mode} tier=${l.tier} attempt=${l.attempt} on ${l.branch}${l.ci && l.ci.gate === 'external' ? ` · CI external: ${l.ci.verifiedBy}` : ''}${standardsNote(l.standards)}`);

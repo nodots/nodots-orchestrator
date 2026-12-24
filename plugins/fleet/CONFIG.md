@@ -96,7 +96,7 @@ The broad-rule warning covers the config layers too. A rule such as
 Every item of `fleet unblock list` (a parked ask, the latch, a decision alarm,
 a held package) has a decision class and a policy verdict. The policy says
 which items fleet may decide on a person's behalf by applying the recommended
-option. This release only reports the verdict; nothing applies it yet.
+option. Under `"recommended"`, the cycle's decide stage applies it (below).
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -141,6 +141,54 @@ of these hold, and otherwise `stay (<why>)` naming the first that does not:
 `fleet unblock list` prints `class <c> · policy: <verdict>` under each item;
 `--json` carries `class` and `policy` on each item. `fleet doctor` prints one
 line: `decision policy: <policy>; classes <allow list>; at most <n> per package`.
+
+### The decide stage
+
+Under `decisionPolicy: "recommended"`, every full `fleet cycle` (not
+`fleet launch <issue>`) runs a decide stage after it takes the lock and loads
+the state, and before it checks the latch. A closed fleet decides nothing.
+With `"manual"` the stage does not run, and the cycle's output is what it was.
+
+1. It lists the blocked items as `fleet unblock list` does, from the cycle's
+   in-memory state.
+2. For each item whose verdict is `apply`, re-judged with the counts so far, it
+   applies the recommended option through the same plan `fleet unblock apply`
+   runs (`applyPlan` in `src/unblock.js`). The asks, alarms and held packages
+   come first, in list order, and the latch last.
+3. The latch is resumed only when no item of a parked session (an ask, or an
+   unpark) is left undecided after the others. Otherwise it stays latched, and
+   the report's **Decision policy** section names each undecided item and why:
+   `latched stays: <id> is undecided (<verdict>)`. A resumed latch is recorded
+   with the reason `policy recommended`, and the cycle goes on in the same run.
+
+The record step writes one comment on the epic:
+
+```
+<id> decided (policy recommended, <date>): <option label>.
+```
+
+`fleet unblock` reads it as a decision, like a coordinator's record, so the
+item is not listed again.
+
+**The cap.** Each attempt, applied or failed, adds one to
+`state.policyDecisions[<package id>]` in `state.json` (the latch counts under
+`latched`). A package at `decisionPolicyMaxPerPackage` stays for a person:
+`stay (cap <n> reached for <package>)`, and the report notes it. A package's
+count is dropped once its PR has merged (its issue carries `cell:merged`).
+
+**A failed step** stops that item's plan, raises `decision-policy-failed`
+naming the item, the step, what ran and what did not, and the stage goes on to
+the next item.
+
+**What reaches whom.** `decided: [{ id, issue, package, option, label, class }]`
+is in the cycle's JSON and its cycle file; the epic report has a
+**Decided by policy** section; the epic progress line ends
+`; decided <id>=<option>, ...`; and each decision is one notice (`decided <id>`)
+on the configured channels.
+
+**Dry run.** `fleet cycle` without `--apply` lists the would-be decisions
+(**Would decide by policy**) and applies none: no comment, no commit, and
+`state.json` unchanged.
 
 ## Worker permissions: `targets[].permissions`
 

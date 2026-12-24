@@ -1,8 +1,9 @@
 'use strict';
 
 /*
- * One pass: lock → sync → promote → assign → reap → verify → review → rework → merge → ready → launch → epic → report → unlock.
+ * One pass: lock → decide → sync → promote → assign → reap → verify → review → rework → merge → ready → launch → epic → report → unlock.
  * epic edits the epic body in fleet-owned places only (epicStage, epic #460 T-D1).
+ * decide runs only under decisionPolicy "recommended" (decideStage, F0.7).
  * verify runs only for targets with `verify` (src/verify.js); review only
  * with `reviewers` configured, or a review still in flight (src/review.js);
  * merge only for targets with `autoMerge` (src/merge.js); ready only with
@@ -41,6 +42,7 @@ const readyMod = require('./ready');
 const notifyMod = require('./notify');
 const { requireReviewers, requireFleetCoordinator } = require('./config');
 const epicBody = require('./epic-body');
+const unblockMod = require('./unblock');
 
 // GitHub's limit on an issue body; a longer one is not sent (T-D5).
 const EPIC_BODY_MAX = 65536;
@@ -128,12 +130,14 @@ function readyStage({ cfg, state, apply, tracker, synced, issues, live, held, al
 // this cycle's line: its report.summarize text on movement, its latch reason
 // when it latched. No line for an alarm or exhaustion cycle. A key already
 // queued is not queued twice. The caller keeps the result only under --apply.
+// A cycle with policy decisions (r.decided) queues its line as well.
 function epicQueue(state, r) {
   const pending = (state.epicPending || []).slice();
   const add = line => { if (!pending.some(p => p.key === line.key)) pending.push(line); };
   const resumes = state.resumes || [];
   for (const x of resumes.slice(state.epicResumesQueued || 0)) add({ key: `resume@${x.at}`, at: x.at, text: `resumed: ${x.reason}` });
-  if (r.outcome === 'movement') add({ key: r.cycleId, at: r.at, text: report.summarize(r) });
+  // A cycle that moved, or that the decision policy decided in (r.decided).
+  if (r.outcome === 'movement' || (r.decided && r.decided.length)) add({ key: r.cycleId, at: r.at, text: report.summarize(r) });
   else if (state.latched && state.latched.at === r.at) add({ key: r.cycleId, at: r.at, text: state.latched.reason });
   return { pending, resumesQueued: resumes.length };
 }
@@ -178,6 +182,75 @@ function epicStage({ cfg, apply, tracker, store, state, first, merged, pending, 
   return out;
 }
 
+// The decide stage (F0.7, #486), under decisionPolicy "recommended" on a full
+// cycle: the blocked items (unblock.list, on the cycle's in-memory state), and
+// for each whose policy verdict is apply, its recommended option applied through
+// unblock.applyPlan, recorded "<id> decided (policy recommended, <date>)". The
+// asks and alarms first, the latch last: the latch is resumed only when no item
+// of a parked session (an ask, or an unpark) is left undecided; otherwise it
+// stays and r.decideNotes says why. Each attempt, applied or failed, counts in
+// state.policyDecisions[<package, or the item id>] toward the cap. A failed
+// step stops that item and raises decision-policy-failed; the stage goes on.
+// Records r.decided = [{ id, issue, package, option, label, class }] and
+// r.decideNotes. A dry run lists the would-be decisions and changes nothing.
+// Returns whether the state changed.
+function decideStage({ cfg, apply, state, store, tracker, alarm, r }) {
+  r.decided = [];
+  r.decideNotes = [];
+  let items;
+  try { ({ items } = unblockMod.list(cfg, { store, tracker, state })); }
+  catch (e) {
+    if (e.code !== 'EREAD') throw e;
+    alarm('decision-policy-failed', `the blocked items cannot be read: ${e.message}; nothing was decided`);
+    return false;
+  }
+  const counts = { ...(state.policyDecisions || {}) };
+  let changed = false;
+  // decide(item) -> "applied" | "failed" | the verdict that kept it.
+  const decide = it => {
+    const verdict = unblockMod.policyVerdict(cfg, it, counts);
+    if (verdict !== 'apply') {
+      if (/^stay \(cap /.test(verdict)) r.decideNotes.push(`${it.id} stays for a person: ${verdict}`);
+      return verdict;
+    }
+    let p;
+    try { p = unblockMod.plan(cfg, it, it.recommended, unblockMod.POLICY_DECIDER, { tracker, by: unblockMod.POLICY_DECIDER }); }
+    catch (e) {
+      if (e.code !== 'EUSAGE' && e.code !== 'EREAD') throw e;
+      alarm('decision-policy-failed', `${it.id}: no plan for option ${it.recommended}: ${e.message}; nothing ran`, it.issue === null ? undefined : it.issue);
+      return 'failed';
+    }
+    const key = it.package || it.id;
+    counts[key] = (counts[key] || 0) + 1;
+    const row = { id: it.id, issue: it.issue, package: it.package, option: it.recommended, label: p.option.label, class: it.class };
+    if (!apply) { r.decided.push(row); return 'applied'; }
+    const out = unblockMod.applyPlan(cfg, it, p, { state, tracker, configFile: null });
+    state.policyDecisions = { ...counts };
+    changed = true;
+    if (!out.ok) {
+      alarm('decision-policy-failed', out.summary, it.issue === null ? undefined : it.issue);
+      return 'failed';
+    }
+    r.decided.push(row);
+    return 'applied';
+  };
+  const latch = items.find(it => it.source === 'latch') || null;
+  const left = [];
+  for (const it of items) {
+    if (it === latch) continue;
+    const v = decide(it);
+    if (v !== 'applied' && it.source === 'blocker') left.push(`${it.id} is undecided (${v})`);
+  }
+  if (latch) {
+    if (left.length) r.decideNotes.push(`latched stays: ${left.join('; ')}`);
+    else {
+      const v = decide(latch);
+      if (v !== 'applied' && v !== 'failed') r.decideNotes.push(`latched stays: ${v}`);
+    }
+  }
+  return changed;
+}
+
 function runCycle(cfg, { apply = false, log = () => {} } = {}) {
   const store = new Store(cfg.stateDir);
   const tracker = new Tracker(cfg.bins, cfg.forges);
@@ -217,6 +290,12 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
       alarm('fleet-closed', `the fleet is closed (${closed}); run \`fleet reopen --reason <text>\` to cycle it again`);
       r.outcome = 'alarm';
       return early({ report: r, exit: EXIT.closed });
+    }
+    // 0. decide (decisionPolicy "recommended", a full cycle): before the latch
+    // check, which reads the same in-memory state. Saved at once, so an early
+    // return below keeps what was applied.
+    if (cfg.decisionPolicy === 'recommended' && !process.env.FLEET_ONLY_ISSUE) {
+      if (decideStage({ cfg, apply, state, store, tracker, alarm, r }) && apply) store.save(state);
     }
     if (state.latched && apply) {
       alarm('latched', `stop condition fired at ${state.latched.at} after ${state.latched.streak} cycles without movement; run \`fleet resume --reason <text>\``);
@@ -266,6 +345,14 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
     // The epic's packages only, matching the sync's --epic: promotion, launch,
     // reap and the counts never act on another program in the same host repo.
     const epicIssues = list.issues.filter(i => scope.partOf(i.body) === cfg.epic);
+    // A package's policy-decision count (decideStage) resets once its PR has
+    // merged: its issue carries cell:merged, as the sync above derives it.
+    if (apply && state.policyDecisions) {
+      for (const i of epicIssues) {
+        const pid = scope.packageId(i.title);
+        if (pid && Object.hasOwn(state.policyDecisions, pid) && (i.labels || []).includes('cell:merged')) delete state.policyDecisions[pid];
+      }
+    }
 
     // 1b. provenance: a package whose agent-ready, cell:* or worker:* came from
     // an account not in coordinators, or whose timeline cannot be read, is
