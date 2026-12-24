@@ -1,7 +1,9 @@
 # HANDOFF: F0.6 — decision classes
 
-Stopped on BLOCKER.md (this directory): `.claude/worker-contract.md` could not
-be written from the worker session. Everything else is done.
+Done; PR `[READY]: F0.6` open against `development` (Closes #493). The
+BLOCKER on `.claude/worker-contract.md` was decided (F0.6-a): the coordinator
+copied the asset into it (779e09b); it is byte-identical to
+`assets/worker-contract.md`.
 
 ## Done
 
@@ -22,20 +24,23 @@ be written from the worker session. Everything else is done.
   nothing and would never mark the item decided.
 - `bin/fleet.js`: `unblock list` prints `class <c> · policy: <verdict>`;
   `doctor` prints `decision policy: ...` as an ok check.
-- Docs: `CONFIG.md` (keys, classes, verdict, step whitelist),
-  `fleet.config.example.json`, `assets/worker-contract.md`,
-  `references/coordination.md`.
-- Tests: `tests/decision-classes.test.sh` (first, cc033f7) and fixtures under
-  `tests/fixtures/decision-classes/`.
+- Docs: `CONFIG.md`, `fleet.config.example.json`, `assets/worker-contract.md`,
+  `.claude/worker-contract.md`, `references/coordination.md`.
+- Tests: `tests/decision-classes.test.sh` (written first, cc033f7) and fixtures
+  under `tests/fixtures/decision-classes/`.
+
+## Targeted runs (before the PR)
+
+- `tests/decision-classes.test.sh`: 37 checks, 0 failed
+- `tests/unblock.test.sh`: 127 checks, 0 failed
+- `tests/unblock-parse.test.sh`: 37 checks, 0 failed
+- `tests/config.test.sh`: 39 checks, 0 failed
 
 ## Next
 
-1. `cp plugins/agentic-work-packages/skills/agentic-work-packages/assets/worker-contract.md .claude/worker-contract.md`, commit.
-2. Remove BLOCKER.md, push, open `[READY]: F0.6` against `development` with
-   `Closes #493`, wait on CI, stamp VERIFIED.
-
-`docs/agentic-work-packages.md` also shows the BLOCKER header; it is outside the
-lane, and `references/coordination.md` governs it.
+- Wait on the PR's CI checks at the head and stamp VERIFIED against the run.
+- `docs/agentic-work-packages.md` also shows the BLOCKER header; it is outside
+  the lane, and `references/coordination.md` governs it (follow-up).
 
 ## Plan check
 
