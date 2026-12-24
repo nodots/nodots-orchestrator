@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": ["Bash(npm test:*)"],
+    "deny": ["Bash(gh pr view --web:*)"]
+  },
+  "env": { "FV0_USER_VAR": "from-user", "FV0_OVERRIDE": "from-user" }
+}
