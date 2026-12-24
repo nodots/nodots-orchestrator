@@ -36,9 +36,21 @@ copied the asset into it (779e09b); it is byte-identical to
 - `tests/unblock-parse.test.sh`: 37 checks, 0 failed
 - `tests/config.test.sh`: 39 checks, 0 failed
 
+## Stopped on BLOCKER.md (F0.6-b)
+
+PR #503's `standards` check is red on the sv0 gate: development's `npm test`
+example rule (from F0.5, #502). This branch fixes the in-lane copies
+(`CONFIG.md`, `src/config.js` now say `Bash(make check:*)`). The copy in
+`fleet.config.example.json` is pinned by `tests/worker-permissions.test.sh:144`,
+which is outside the lane. See BLOCKER.md. Locally, after the in-lane fix:
+sv0 gate 86/0 with the example also changed; config 39/0; config-layers 59/0.
+
 ## Next
 
-- Wait on the PR's CI checks at the head and stamp VERIFIED against the run.
+- Once F0.6-b is decided: (a) merge development once it carries the fix, or
+  (b) change the example rule and `worker-permissions.test.sh:144` together.
+  Then remove BLOCKER.md, push, wait on the PR's checks at the head, and stamp
+  VERIFIED against the CI run.
 - `docs/agentic-work-packages.md` also shows the BLOCKER header; it is outside
   the lane, and `references/coordination.md` governs it (follow-up).
 
