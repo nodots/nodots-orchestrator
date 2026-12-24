@@ -32,7 +32,7 @@ It holds the settings an operator keeps the same in every fleet:
   "workerTerminal": "tmux",
   "notify": { "desktop": true },
   "models": { "strongest": "opus" },
-  "permissions": { "allow": ["Bash(make check:*)"], "deny": ["Bash(npm publish:*)"] },
+  "permissions": { "allow": ["Bash(gh pr view:*)"], "deny": ["Bash(npm publish:*)"] },
   "env": { "NODE_OPTIONS": "--max-old-space-size=8192" }
 }
 ```
@@ -77,7 +77,7 @@ setting (one per rule for a rule list):
 effective config:
   wipCap 3 (fleet:/home/me/fleets/api/fleet.config.json)
   workerTerminal tmux (user:/home/me/.config/fleet/defaults.json)
-  targets[0].permissions.allow Bash(make check:*) (user:/home/me/.config/fleet/defaults.json)
+  targets[0].permissions.allow Bash(gh pr view:*) (user:/home/me/.config/fleet/defaults.json)
 ```
 
 A shipped `targets[i].env` value applies only when fleet's own environment does
@@ -153,7 +153,7 @@ of rules, so a target repo does not have to change its own settings.
   {
     "repo": "acme/api", "localPath": "../api",
     "permissions": {
-      "allow": ["Bash(make check:*)"],
+      "allow": ["Bash(gh pr view:*)"],
       "deny": ["Bash(npm publish:*)"],
       "defaults": true
     }
@@ -167,7 +167,7 @@ of rules, so a target repo does not have to change its own settings.
 | `deny` | array of non-empty strings | `[]` | Rules added to the shipped deny list. |
 | `defaults` | boolean | `true` | `false` drops the shipped allow list. The shipped deny list stays. |
 
-Each rule is a Claude Code permission rule, such as `Bash(make check:*)`. Any
+Each rule is a Claude Code permission rule, such as `Bash(gh pr view:*)`. Any
 other key in `permissions` fails validation and names that key.
 
 The validated target carries the merged lists:

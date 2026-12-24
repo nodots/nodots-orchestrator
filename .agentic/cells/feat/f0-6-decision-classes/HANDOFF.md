@@ -36,21 +36,25 @@ copied the asset into it (779e09b); it is byte-identical to
 - `tests/unblock-parse.test.sh`: 37 checks, 0 failed
 - `tests/config.test.sh`: 39 checks, 0 failed
 
-## Stopped on BLOCKER.md (F0.6-b)
+## Stopped on BLOCKER.md (F0.6-c)
 
-PR #503's `standards` check is red on the sv0 gate: development's `npm test`
-example rule (from F0.5, #502). This branch fixes the in-lane copies
-(`CONFIG.md`, `src/config.js` now say `Bash(make check:*)`). The copy in
-`fleet.config.example.json` is pinned by `tests/worker-permissions.test.sh:144`,
-which is outside the lane. See BLOCKER.md. Locally, after the in-lane fix:
-sv0 gate 86/0 with the example also changed; config 39/0; config-layers 59/0.
+Attempt 3 took the REWORK on PR #503 (nodots @ 9c51555): the in-lane example
+rule is now `Bash(gh pr view:*)`, as the review suggests (`make check` names a
+build tool): `CONFIG.md` (4 places), `src/config.js:138`. The review also asks
+to keep tests that assert the old text consistent; the one that does,
+`tests/worker-permissions.test.sh:144`, pins `fleet.config.example.json:7` and
+is outside the lane. See BLOCKER.md. Local runs after this change: config 39/0,
+config-layers 59/0, worker-permissions 39/0, sv0 gate 86 checks / 2 failed
+(only `fleet.config.example.json:7`).
 
 ## Next
 
-- Once F0.6-b is decided: (a) merge development once it carries the fix, or
-  (b) change the example rule and `worker-permissions.test.sh:144` together.
-  Then remove BLOCKER.md, push, wait on the PR's checks at the head, and stamp
-  VERIFIED against the CI run.
+- Once F0.6-c is decided: (a) with the lane widened, change
+  `fleet.config.example.json:7` and `worker-permissions.test.sh:144` to
+  `Bash(gh pr view:*)`; or (b) merge development once it carries that change.
+  Then remove BLOCKER.md, run `bash scripts/test.sh` to ALL PASS (the review
+  asks for it), push, wait on the PR's checks at the head, and stamp VERIFIED
+  against the CI run.
 - `docs/agentic-work-packages.md` also shows the BLOCKER header; it is outside
   the lane, and `references/coordination.md` governs it (follow-up).
 

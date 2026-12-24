@@ -1,45 +1,44 @@
-# BLOCKER: F0.6 — the sv0 standards gate is red on development (F0.5's `npm test` example), and the last match is pinned by a test outside the lane
+# BLOCKER: F0.6 — the REWORK on PR #503 needs `plugins/fleet/tests/worker-permissions.test.sh:144` changed, and that file is outside the lane
 
 **Bucket:** blocked on a decision
 **Kind:** human-decision
-**Class:** baseline
-**Reference:** PR #503 standards run https://github.com/nodots/nodots-orchestrator/actions/runs/51470219029 ; origin/development 766e0ad (#502, F0.5)
+**Class:** forbidden-path
+**Reference:** PR #503 REWORK by nodots @ 9c51555; origin/development 766e0ad (#502, F0.5)
 **Owner:** coordinator
-**Un-blocks when:** `plugins/fleet/fleet.config.example.json` and `plugins/fleet/tests/worker-permissions.test.sh:144` no longer name `npm test` on development or on this branch
+**Un-blocks when:** `plugins/fleet/tests/worker-permissions.test.sh` is in this branch's `allowedPaths`, or development no longer names `npm test` in `fleet.config.example.json` and `worker-permissions.test.sh:144`
 
 ## What was needed, and why
 
-The `standards` check on PR #503 fails in
-`plugins/agentic-work-packages/skills/agentic-work-packages/assets/tests/sv0-standards-gate.test.sh:148-154`.
-That gate forbids `npm test` in `plugins` and `docs` outside tests. F0.5 (#502)
-put the example rule `Bash(npm test:*)` into `plugins/fleet/CONFIG.md`,
-`plugins/fleet/fleet.config.example.json` and `plugins/fleet/src/config.js`. Those lines are on
-origin/development 766e0ad, and this branch changes none of them. F0.5's
-`--changed` run did not select the gate. This PR touches the contract asset, so
-the gate runs here and fails (2 checks of 86).
+The REWORK asks to replace the example rule `Bash(npm test:*)` with one that
+names no build tool (for example `Bash(gh pr view:*)`) in `CONFIG.md`,
+`fleet.config.example.json` and `src/config.js`, and to "keep tests that assert
+the old text consistent". It says all three files are in the lane. They are;
+the test that asserts the old text is not:
 
-The CONFIG.md and config.js lines are inside this lane. This branch changes them
-to `Bash(make check:*)`. The example file's rule is pinned by
-`plugins/fleet/tests/worker-permissions.test.sh:144`
-(`assert_eq "Bash(npm test:*)" ... "fleet.config.example.json carries a permissions block"`),
-which is outside `allowedPaths`. With the example file changed, that test fails
-(39 checks, 1 failed). With it unchanged, the gate still fails on
-`fleet.config.example.json:7`.
+- `plugins/fleet/tests/worker-permissions.test.sh:144`:
+  `assert_eq "Bash(npm test:*)" "$(load "$FLEET_DIR/fleet.config.example.json" 'c.targets[0].permissions.allow.slice(-1)[0]')"`
+
+Done in the lane (this commit): `CONFIG.md` (4 places) and `src/config.js:138`
+now say `Bash(gh pr view:*)`. Local runs: config 39/0, config-layers 59/0,
+worker-permissions 39/0, sv0 gate 86 checks / 2 failed, both on
+`plugins/fleet/fleet.config.example.json:7` only.
+
+`fleet.config.example.json` is left as on development: changing it alone turns
+`worker-permissions.test.sh` red (1 of 39) instead.
 
 ## Alternatives searched
 
-- Change only the in-lane files. Done; the gate still matches `fleet.config.example.json:7`.
-- Change the example file too. `worker-permissions.test.sh:144` fails, and that file is outside the lane.
-- Spell the rule so the gate's pattern misses it, such as `npm  test`. It still breaks the pinned value at :144, and it would only dodge the gate's intent.
-- Stamp anyway. The `standards` check on the head is red, and §6 requires every check other than the stamp to pass.
+- Change the example file only. `worker-permissions.test.sh:144` fails; that file is outside `allowedPaths`, and the lane hook denies the edit.
+- Leave the example file. The sv0 gate still matches it; `standards` stays red.
+- Write the rule as `"Bash(npm\u0020test:*)"` in the JSON, so it parses to the pinned value and the grep misses it. It dodges the gate's intent; rejected.
+- Edit the test through a shell redirect. §1 of the worker contract forbids routing around the lane.
 
 ## The ask
 
-F0.6-b: how is the baseline red cleared? (a) the coordinator fixes it on
-development: the example rule becomes `Bash(make check:*)`, and so does
-`worker-permissions.test.sh:144`; this branch then merges development. (b) Widen
-this lane to `plugins/fleet/tests/worker-permissions.test.sh`, and this branch
-makes both changes. : (a), since it is a red already on the base branch, and
-every PR that selects the gate fails on it until development is fixed :
-decide-by the next coordinator cycle : cost-of-waiting F0.6 (PR #503) cannot be
-stamped or merged, and every package that depends on it waits.
+F0.6-c: (a) widen this lane to `plugins/fleet/tests/worker-permissions.test.sh`;
+the worker changes `fleet.config.example.json:7` and `:144` to
+`Bash(gh pr view:*)`, then pushes and stamps. (b) the coordinator makes those two
+one-line changes on development; this branch merges development. :
+(a), since the REWORK already asks this branch to make the change, and it is
+two lines : decide-by the next coordinator cycle : cost-of-waiting PR #503
+cannot be stamped or merged; every package that depends on F0.6 waits.

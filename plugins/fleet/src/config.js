@@ -135,7 +135,7 @@ function rejectUnknown(obj, known, at) {
 
 function ruleList(v, at) {
   if (v === undefined) return [];
-  if (!Array.isArray(v) || !v.every(r => typeof r === 'string' && r.trim())) fail(`${at} must be an array of non-empty strings (Claude Code permission rules, such as "Bash(make check:*)")`);
+  if (!Array.isArray(v) || !v.every(r => typeof r === 'string' && r.trim())) fail(`${at} must be an array of non-empty strings (Claude Code permission rules, such as "Bash(gh pr view:*)")`);
   return v;
 }
 // layeredRules([[layer, rules], ...]) -> [{ rule, layer }]: the lists in order,
