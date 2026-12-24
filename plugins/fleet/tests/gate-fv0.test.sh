@@ -173,7 +173,12 @@ JS
 # --- helpers ----------------------------------------------------------------------
 fleet() { (cd "$FX" && node "$FLEET" "$@" --config "$FX/fleet.config.json"); }
 # cycle: one applied cycle; OUT its report, EXIT its code. The relays are registered for the reap.
-cycle() { N=$((N + 1)); OUT=$(fleet cycle --apply --json 2> "$FX/cycle-$N.err"); EXIT=$?; register_sessions; }
+# A cycle's alarms are printed as a note, so a red names what the cycle saw.
+cycle() {
+  N=$((N + 1)); OUT=$(fleet cycle --apply --json 2> "$FX/cycle-$N.err"); EXIT=$?; register_sessions
+  local a; a=$(out 'b.alarms.map(x => x.code + " #" + x.issue + ": " + x.detail).join("\n")')
+  [ -z "$a" ] || printf '  note  %s cycle %s alarms:\n%s\n' "${FX##*/}" "$N" "$(printf '%s\n' "$a" | sed 's/^/          /')"
+}
 js() { node -e "let v; try { const b = JSON.parse(require('fs').readFileSync(0, 'utf8')); v = ($1); } catch (e) { v = 'js error: ' + e.message; } console.log(typeof v === 'string' ? v : JSON.stringify(v));"; }
 out() { printf '%s' "$OUT" | js "$1"; }
 state() { node -e "const s = JSON.parse(require('fs').readFileSync('$FX/state/state.json', 'utf8')); const v = ($1); console.log(typeof v === 'string' ? v : JSON.stringify(v));"; }
