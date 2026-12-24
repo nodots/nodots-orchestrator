@@ -399,6 +399,7 @@ function main() {
         if (!r.items.length) process.stdout.write('nothing is blocked\n');
         for (const i of r.items) {
           process.stdout.write(`${i.id}  ${i.source}${i.package ? ` ${i.package}` : ''}${i.issue ? ` #${i.issue}` : ''}: ${i.question || i.raw || ''}\n`);
+          process.stdout.write(`    class ${i.class || 'none'} · policy: ${i.policy}\n`);
           for (const o of i.options) process.stdout.write(`    ${o.key === i.recommended ? '*' : ' '} ${o.key}: ${o.label}\n`);
         }
       }
@@ -512,6 +513,8 @@ function main() {
       process.stdout.write('effective config:\n');
       for (const e of effective) process.stdout.write(`  ${e.path} ${typeof e.value === 'string' ? e.value : JSON.stringify(e.value)} (${e.layer})\n`);
     }
+    // The decision policy (F0.6): what `fleet unblock list` marks policy: apply.
+    check(true, 'decision policy', `${cfg.decisionPolicy}; classes ${cfg.decisionPolicyAllow.join(', ') || 'none'}; at most ${cfg.decisionPolicyMaxPerPackage} per package`);
     // tmux takes -V and has no --version (#476).
     for (const [name, bin] of Object.entries(cfg.bins)) { const r = run(bin, name === 'tmux' ? ['-V'] : ['--version'], { timeoutMs: 15000 }); check(r.status === 0, `${name} (${bin})`, r.status === 0 ? r.stdout.trim().split('\n')[0] : (r.error || r.stderr.trim())); }
     // The forge of each repo, where it came from, and for Gitea the token's login.

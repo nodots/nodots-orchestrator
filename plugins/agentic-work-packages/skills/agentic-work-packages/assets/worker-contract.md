@@ -121,6 +121,8 @@ Three specific habits:
 **Bucket:** blocked on a merge | on a missing capability | on a decision |
             because we stopped looking
 **Kind:** tracked-task | human-decision | external | foreign-lease | not-before
+**Class:** resume | redispatch | ci-rerun | lane-test | baseline | allow-rule |
+           scope | forbidden-path | target-repo | budget | epic
 **Reference:** <the issue, person, service, branch or time>
 **Owner:** <who can clear it>
 **Un-blocks when:** <an observable event>
@@ -138,6 +140,23 @@ cost-of-waiting <what stalls>
 and any tool that enumerates the backlog reads a kindless blocker as
 **actionable**, never as excused. If the alternatives list is empty, the blocker
 is not ready to file.
+
+**Class** is the kind of decision the ask needs. Write exactly one of these:
+
+- `resume` — the fleet's stop latch is cleared and the work goes on.
+- `redispatch` — the package runs again as cut: a crash, a timeout, a stale base.
+- `ci-rerun` — a red that is infrastructure, not the change; one re-run decides it.
+- `lane-test` — how a test inside the lane is written or run.
+- `baseline` — a red or a baseline (snapshot, fixture) already on the base branch.
+- `allow-rule` — a permission rule the worker needs and does not have.
+- `scope` — the package's scope or lane changes: the issue or `SCOPE.json`.
+- `forbidden-path` — an edit under `forbiddenPaths` or outside `allowedPaths`.
+- `target-repo` — a change in the target repo outside the package: config, hooks, settings.
+- `budget` — a spending or escalation cap.
+- `epic` — a decision for the program as a whole, the epic's owner's.
+
+A blocker with no `Class:`, or a class outside the list, waits for a person
+whatever the fleet's decision policy.
 
 ## 6. Completion protocol
 

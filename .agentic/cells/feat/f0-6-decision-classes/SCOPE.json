@@ -1,0 +1,48 @@
+{
+  "feature": "decision-classes",
+  "project": "nodots-orchestrator",
+  "branch": "feat/f0-6-decision-classes",
+  "allowedPaths": [
+    "plugins/fleet/src/config.js",
+    "plugins/fleet/src/unblock.js",
+    "plugins/fleet/src/blocker-parse.js",
+    "plugins/fleet/bin/fleet.js",
+    "plugins/fleet/CONFIG.md",
+    "plugins/fleet/fleet.config.example.json",
+    "plugins/fleet/tests/decision-classes.test.sh",
+    "plugins/fleet/tests/fixtures/decision-classes/**",
+    "plugins/fleet/tests/unblock.test.sh",
+    "plugins/fleet/tests/unblock-parse.test.sh",
+    "plugins/fleet/tests/config.test.sh",
+    "plugins/fleet/tests/worker-permissions.test.sh",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/worker-contract.md",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/references/coordination.md",
+    ".claude/worker-contract.md"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/cycle.js",
+    "plugins/fleet/src/launch.js",
+    "plugins/fleet/src/reap.js",
+    "plugins/fleet/src/store.js",
+    "plugins/fleet/bin/fleet-worker-tty.js",
+    "plugins/fleet/ui/**",
+    "plugins/agentic-work-packages/hooks/**",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/hooks/**",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [
+    "feat/f0-5-config-layers",
+    "fix/f0-2-parked-after-pr"
+  ],
+  "estimatedScope": "three config keys, a class per item, one verdict function, list/doctor output, the contract field",
+  "execution": {
+    "model": "strongest",
+    "pattern": "implement+test",
+    "window": "autocompact default",
+    "agents": []
+  }
+}

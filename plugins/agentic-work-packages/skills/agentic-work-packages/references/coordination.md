@@ -253,6 +253,8 @@ the worker rather than to the coordinator's queue.
 **Bucket:** blocked on a merge | on a missing capability | on a decision |
             because we stopped looking
 **Kind:** tracked-task | human-decision | external | foreign-lease | not-before
+**Class:** resume | redispatch | ci-rerun | lane-test | baseline | allow-rule |
+           scope | forbidden-path | target-repo | budget | epic
 **Reference:** <the issue, the person, the service, the branch, or the time>
 **Owner:** <who can clear it>
 **Un-blocks when:** <the observable condition — an event, not a feeling>
@@ -285,6 +287,29 @@ It fails review, and any tool that enumerates the backlog reads a blocker with
 no structured kind as *actionable* rather than excused. A worker that has run
 out of ideas has not found a blocker; it has found the end of its own search,
 and the alternatives-searched section is where that shows.
+
+**Class** names the kind of decision the ask needs, so a decision policy can
+tell the routine ones from the rest. The vocabulary is closed; the worker writes
+exactly one:
+
+| Class | The ask is about |
+|---|---|
+| `resume` | clearing the fleet's stop latch so the work goes on |
+| `redispatch` | running the package again as cut: a crash, a timeout, a stale base |
+| `ci-rerun` | a red that is infrastructure, not the change; one re-run decides it |
+| `lane-test` | how a test inside the lane is written or run |
+| `baseline` | a red or a baseline (snapshot, fixture) already on the base branch |
+| `allow-rule` | a permission rule the worker needs and does not have |
+| `scope` | a change to the package's scope or lane: the issue or `SCOPE.json` |
+| `forbidden-path` | an edit under `forbiddenPaths` or outside `allowedPaths` |
+| `target-repo` | a change in the target repo outside the package: config, hooks, settings |
+| `budget` | a spending or escalation cap |
+| `epic` | a decision for the program as a whole, the epic's owner's |
+
+A blocker with no `Class:`, or a class outside the table, waits for a person
+whatever the decision policy. fleet gives its own items a class too: the latch
+is `resume`, an escalation-cap alarm `budget`, the other decision alarms
+`epic`, and a held package `scope`.
 
 **A complete package blocked on something that cannot land this wave is parked
 as a merged, tracked artifact** — a skipped test carrying its un-skip condition

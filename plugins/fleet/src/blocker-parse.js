@@ -6,7 +6,8 @@
  *
  * parseBlocker(text) -> {
  *   package, headline,            from "# BLOCKER: <package> — <headline>"
- *   fields: { bucket, kind, reference, owner, unblocksWhen },   null when absent
+ *   fields: { bucket, kind, class, reference, owner, unblocksWhen },   null when absent
+ *                                 (class: the decision class, F0.6; src/unblock.js reads it)
  *   asks: [ask],                  one per "<id>: ..." paragraph under "## The ask"
  *   notes: [string],              any other paragraph under "## The ask"
  * }
@@ -31,7 +32,7 @@
  * and an ask section with no "<id>: " paragraph is one such ask with id null.
  */
 
-const FIELDS = { bucket: 'Bucket', kind: 'Kind', reference: 'Reference', owner: 'Owner', unblocksWhen: 'Un-blocks when' };
+const FIELDS = { bucket: 'Bucket', kind: 'Kind', class: 'Class', reference: 'Reference', owner: 'Owner', unblocksWhen: 'Un-blocks when' };
 const ASK_START = /^([A-Z][A-Za-z0-9.]*-[A-Za-z0-9]+):\s+/;
 const NO_FIELDS = 'no recommendation, decide-by and cost-of-waiting fields';
 const NO_ASK = 'no line of the form <id>: <question> : <recommendation> : decide-by <event> : cost-of-waiting <what>';
