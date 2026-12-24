@@ -1,0 +1,40 @@
+{
+  "feature": "decision-policy",
+  "project": "nodots-orchestrator",
+  "branch": "feat/f0-7-decision-policy",
+  "allowedPaths": [
+    "plugins/fleet/src/cycle.js",
+    "plugins/fleet/src/unblock.js",
+    "plugins/fleet/src/store.js",
+    "plugins/fleet/src/report.js",
+    "plugins/fleet/src/notify.js",
+    "plugins/fleet/ui/src/alarm-codes.js",
+    "plugins/fleet/CONFIG.md",
+    "plugins/fleet/tests/decision-policy.test.sh",
+    "plugins/fleet/tests/fixtures/decision-policy/**",
+    "plugins/fleet/tests/unblock.test.sh"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/config.js",
+    "plugins/fleet/src/launch.js",
+    "plugins/fleet/src/reap.js",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/ui/dist/**",
+    "plugins/agentic-work-packages/**",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [
+    "feat/f0-6-decision-classes"
+  ],
+  "estimatedScope": "one lock-free plan runner, one cycle stage, a per-package count, one alarm",
+  "execution": {
+    "model": "strongest",
+    "pattern": "implement+test",
+    "window": "autocompact default",
+    "agents": []
+  }
+}
