@@ -1,8 +1,8 @@
 # fleet config
 
 `fleet.config.json` is validated when each command loads it (`src/config.js`).
-This file covers the config layers, worker permissions, the worker environment
-and the unknown-key rule.
+This file covers the config layers, worker permissions and refused commands, the
+worker environment and the unknown-key rule.
 `fleet.config.example.json` shows every key.
 
 ## Layers
@@ -274,6 +274,46 @@ Bash(gh pr merge:*)
 
 `git push` is allowed, but a forced push is denied. This covers `--force`,
 `--force-with-lease`, `-f`, and a `+` refspec. A worker never merges its own PR.
+
+### Refused commands
+
+When the rules refuse a worker's command, the reap records it on the session
+(`session.refused`: the tool, the command and the narrowest rule that would
+allow it, such as `Bash(docker compose *)` for `docker compose up`).
+
+A refusal is **approved** when its command matches a rule in the target's
+allow list (shipped, user and target layers, as merged above) or in the
+package's own list (`state.packageAllow[<package id>]`, below), and matches no
+rule in the target's deny list. A deny still wins.
+
+- **All approved: re-dispatch.** A parked package whose refusals are all
+  approved, and whose `BLOCKER.md` has `Class: allow-rule` or no ask, is
+  unblocked by the next `fleet cycle --apply`. The epic gets the record
+  `<id> refused decided (fleet, <date>): refused commands approved: <rules>.`,
+  `BLOCKER.md` is removed and pushed, and the worker is re-dispatched in the same
+  cycle. With an open PR, a `REWORK:` line on it sends the worker back. This
+  happens once per rule per package (`state.refusalRedispatch`). If the same
+  approved rule is refused again, the package stays parked and the cycle raises
+  `refusal-repeat`.
+- **One not approved: ask.** `fleet unblock list` shows the item
+  `refused:<package id>` with class `allow-rule` and the derived rules. Its
+  options are:
+  - `package` (recommended): add the rules to `state.packageAllow[<package id>]`,
+    then unpark. Only this package's launches carry them, after
+    `--allowedTools`, in a cycle launch and in a headless `fleet claim`.
+  - `target`: append the rules to `targets[i].permissions.allow` in the fleet
+    config through the config-save path, which keeps the old file as
+    `<file>.bak-<time>`. The next cycle finds the refusal approved and
+    re-dispatches the package.
+  - `keep`: keep it parked.
+
+  Neither `package-allow` nor `config-allow` is a step the decision policy
+  runs, so under `decisionPolicy: "recommended"` a `refused:` item stays for a
+  person.
+
+The cycle report has a **Refused commands** section in every cycle that reaps
+a refusal. Each row gives the refused command, its rule, the package, and
+`approved` or `asked`.
 
 ## Worker environment: `targets[].env`
 

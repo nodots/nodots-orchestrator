@@ -231,6 +231,12 @@ const ENTRIES = {
   'decision-policy-failed': fix(
     'Under decisionPolicy "recommended", the cycle\'s decide stage could not apply the recommended option of a blocked item: a step of its plan failed (the detail names the item, the step, what ran and what did not), or the blocked items could not be read. The stage went on to the next item. The attempt counts toward decisionPolicyMaxPerPackage.',
     'Fix the cause in the detail, then decide the item with fleet unblock apply, or let a later cycle try it again while the package is under the cap.'),
+  'refusal-repeat': fix(
+    'A parked worker was refused a command again on an allow rule the cycle had already re-dispatched it on. Fleet re-dispatches once per rule per package, so it stays parked.',
+    'Read the worker\'s log under <stateDir>/logs/ for why the rule did not let the command run, then decide its BLOCKER.md with fleet unblock.'),
+  'refusal-redispatch-failed': fix(
+    'The cycle could not re-dispatch a parked worker whose refused commands are all approved: a step of the plan (record, unpark, rework) failed. The detail names the step, what ran and what did not.',
+    'Fix the cause in the detail; the next cycle tries again, or decide its BLOCKER.md with fleet unblock.'),
 
   ...LAUNCH,
 };

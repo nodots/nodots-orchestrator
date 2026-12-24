@@ -1,5 +1,10 @@
 # refused-commands fixtures
 
+`setup.sh` builds the fixture fleet of `tests/refused-commands.test.sh` (F0.9)
+at test time, outside the tree. `claude-wrap.sh` runs the claude stub and then
+commits and pushes the `BLOCKER.md` it wrote, as a parking worker does, so that
+an unpark has a tracked file to remove.
+
 `derived-denial.ndjson` is **not** a recording. It is the real `result` line
 from `../worker-tty/real-2.1.353.ndjson` (claude 2.1.353, line 23) with one
 entry put into its empty `permission_denials` array, in the documented shape

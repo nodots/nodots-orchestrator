@@ -1,7 +1,8 @@
 'use strict';
 
 /*
- * One pass: lock → decide → sync → promote → assign → reap → verify → review → rework → merge → ready → launch → epic → report → unlock.
+ * One pass: lock → decide → sync → promote → assign → reap → refused → verify → review → rework → merge → ready → launch → epic → report → unlock.
+ * refused re-dispatches a parked package whose refused commands are all approved (refusalStage, F0.9).
  * epic edits the epic body in fleet-owned places only (epicStage, epic #460 T-D1).
  * decide runs only under decisionPolicy "recommended" (decideStage, F0.7).
  * verify runs only for targets with `verify` (src/verify.js); review only
@@ -43,6 +44,7 @@ const notifyMod = require('./notify');
 const { requireReviewers, requireFleetCoordinator } = require('./config');
 const epicBody = require('./epic-body');
 const unblockMod = require('./unblock');
+const { parseBlocker } = require('./blocker-parse');
 
 // GitHub's limit on an issue body; a longer one is not sent (T-D5).
 const EPIC_BODY_MAX = 65536;
@@ -251,6 +253,71 @@ function decideStage({ cfg, apply, state, store, tracker, alarm, r }) {
   return changed;
 }
 
+// The refusal stage (F0.9, #490), after reap. Each refused command a session
+// reaped this cycle recorded (session.refused, F0.8) is a row of r.refused:
+// { id, issue, command, rule, status }, status approved (rule: the allow rule
+// that approves it) or asked (rule: the rule `fleet unblock` asks for), or
+// refused for a session that is not parked. Then each parked session whose
+// refusals are all approved (unblock.refusalApproval), and whose BLOCKER.md
+// has Class: allow-rule or no ask, is unblocked through unblock.applyPlan:
+// record "<id> refused decided (fleet, <date>): refused commands approved:
+// <rules>.", unpark, and rework when a PR is open. Once per rule per package
+// (state.refusalRedispatch): a session reaped this cycle refused again on a
+// rule it was re-dispatched on stays parked and raises refusal-repeat. A
+// failed step raises refusal-redispatch-failed. Without a PR, the session is
+// closed and an unpark request returned, so this cycle's launch stage
+// re-dispatches it; with one, the rework line does. A dry run lists, applies
+// nothing. Returns the requests.
+function refusalStage({ cfg, apply, state, tracker, pulls, reaped, alarm, r }) {
+  r.refused = [];
+  const requests = [];
+  const reapedNow = new Set(reaped.map(x => x.issue));
+  for (const s of Object.values(state.sessions)) {
+    if (!Array.isArray(s.refused) || !s.refused.length) continue;
+    const judged = unblockMod.refusalsOf(cfg, state, s);
+    const parked = s.status === 'parked';
+    if (reapedNow.has(s.issue)) {
+      for (const x of judged) r.refused.push({ id: s.id, issue: s.issue, command: x.command, rule: x.approved ? x.by : x.rule, status: x.approved ? 'approved' : parked ? 'asked' : 'refused' });
+    }
+    if (!parked || !judged.every(x => x.approved)) continue;
+    const file = unblockMod.readBlocker(s);
+    if (!file) continue;
+    const b = parseBlocker(file.text);
+    if (unblockMod.blockerClass(b.fields.class) !== 'allow-rule' && b.asks.length) continue;
+    const rules = [...new Set(judged.map(x => x.by))];
+    const done = (state.refusalRedispatch || {})[s.id] || [];
+    const again = rules.filter(x => done.includes(x));
+    if (again.length) {
+      if (reapedNow.has(s.issue)) alarm('refusal-repeat', `${s.id} was refused ${judged.map(x => `\`${x.command}\``).join(', ')} again after a re-dispatch on ${again.join(', ')}; it stays parked for a person`, s.issue);
+      continue;
+    }
+    const pr = pulls.filter(p => p.headRefName === s.branch && String(p.state).toUpperCase() === 'OPEN')
+      .reduce((best, p) => (!best || p.number > best.number ? p : best), null);
+    const label = `refused commands approved: ${rules.join(', ')}`;
+    const item = {
+      id: `refused:${s.id}`, source: 'blocker', issue: s.issue, package: s.id, decisionId: `${s.id} refused`,
+      blocker: { path: file.path }, pr: pr ? { repo: pr.repo, number: pr.number } : null,
+      options: [{ key: 'redispatch', label, steps: [{ kind: 'record' }, { kind: 'unpark' }, ...(pr ? [{ kind: 'rework' }] : [])] }],
+    };
+    let p;
+    try { p = unblockMod.plan(cfg, item, 'redispatch', '', { tracker, by: unblockMod.REFUSAL_DECIDER }); }
+    catch (e) {
+      if (e.code !== 'EUSAGE' && e.code !== 'EREAD') throw e;
+      alarm('refusal-redispatch-failed', `${item.id}: no plan: ${e.message}; nothing ran`, s.issue);
+      continue;
+    }
+    if (!apply) continue;
+    const out = unblockMod.applyPlan(cfg, item, p, { state, tracker, configFile: null });
+    if (!out.ok) { alarm('refusal-redispatch-failed', out.summary, s.issue); continue; }
+    state.refusalRedispatch = { ...(state.refusalRedispatch || {}), [s.id]: [...done, ...rules] };
+    const at = new Date().toISOString();
+    if (pr) { s.status = 'closed'; s.outcome = 'pr'; s.endedAt = at; continue; }
+    s.status = 'closed'; s.outcome = 'unparked'; s.endedAt = at;
+    requests.push({ session: s, next: 'unpark', reason: label });
+  }
+  return requests;
+}
+
 function runCycle(cfg, { apply = false, log = () => {} } = {}) {
   const store = new Store(cfg.stateDir);
   const tracker = new Tracker(cfg.bins, cfg.forges);
@@ -436,6 +503,9 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
     // second launch path. It launches only, so it runs no verify stage.
     const only = process.env.FLEET_ONLY_ISSUE ? Number(process.env.FLEET_ONLY_ISSUE) : null;
 
+    // 4a. refused commands (F0.9): an approved refusal re-dispatches its parked package.
+    if (only === null) reaped.requests.push(...refusalStage({ cfg, apply, state, tracker, pulls, reaped: reaped.reaped, alarm, r }));
+
     // 4b. verify: one run in flight per verify target; a failure's re-dispatch
     // joins this cycle's launch requests below. It reads the sync without the
     // held packages, as review and merge do, so a held package's PR is neither
@@ -611,7 +681,7 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
       if (d.problems.length) { alarm('unlaunchable', d.problems.join('; '), s.issue); s.status = 'retry'; s.retry = { next: q.next, reason: q.reason, why: d.problems.join('; ') }; continue; }
       const prior = state.dispatches[s.id] || [];
       if (q.next === 'unpark') {
-        requests.push({ issue: iss, id: s.id, sc: d.scope, workerId: s.worker, attempt: s.attempt + 1, tier: s.tier, reason: 'unparked', from: s, next: 'unpark' });
+        requests.push({ issue: iss, id: s.id, sc: d.scope, workerId: s.worker, attempt: s.attempt + 1, tier: s.tier, reason: q.reason || 'unparked', from: s, next: 'unpark' });
         dispatchable += 1;
         continue;
       }
@@ -664,7 +734,7 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
         if (q.from) { q.from.status = 'retry'; q.from.retry = { next: q.next, reason: q.reason, why: 'wip-cap' }; }
         continue;
       }
-      const out = launchMod.launch(cfg, tracker, store, { ...q, dryRun: !apply }, persist);
+      const out = launchMod.launch(cfg, tracker, store, { ...q, dryRun: !apply, packageAllow: ((state.packageAllow || {})[q.id]) || [] }, persist);
       if (!out.ok) {
         alarm(`launch-${out.stage}`, out.error, q.issue.number);
         if (q.from) { q.from.status = 'retry'; q.from.retry = { next: q.next, reason: q.reason, why: `launch-${out.stage}: ${out.error}` }; }
@@ -695,7 +765,7 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
     r.counts = counts(epicIssues, sync.state, { length: liveAfter }, cfg, vr.verifying, rv.reviewing);
     // Faults that make the cycle an alarm when nothing moved. A WIP-cap hold
     // is not one: a full fleet with nothing else to do is exhaustion.
-    const FAULT = /(-failed$|^locked$|^latched$|^escalation-cap$|^launch-|^unlaunchable$|^worker-vanished(-repeat)?$|^verify-(unreachable|refused|not-reverted|bad-sha)$)/;
+    const FAULT = /(-failed$|^locked$|^latched$|^escalation-cap$|^launch-|^unlaunchable$|^worker-vanished(-repeat)?$|^refusal-repeat$|^verify-(unreachable|refused|not-reverted|bad-sha)$)/;
     // A verify or review fault is an alarm even beside movement: each one
     // needs a look (a lab not reverted, a verifier that cannot be reached, a
     // refused PR, a record that cannot be stamped, a reviewer that wrote,

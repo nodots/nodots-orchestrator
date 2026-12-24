@@ -30,7 +30,23 @@ const EMPTY = () => ({
   // decide stage's attempts per package (cycle.js decideStage, F0.7), read by
   // unblock.policyVerdict against decisionPolicyMaxPerPackage. Absent until the
   // stage first applies an item; a package's entry is dropped once its PR merges.
+  // packageAllow: { <package id>: [rule] }, the allow rules a coordinator gave
+  // one package (`fleet unblock` allow for this package, F0.9); launch.js adds
+  // them after --allowedTools for that package only. Absent until first set.
+  // refusalRedispatch: { <package id>: [rule] }, each approved rule the cycle
+  // has re-dispatched the package on (cycle.js refusalStage, F0.9): once per rule.
 });
+
+// packageAllowFor(stateDir, id) -> [rule]: state.packageAllow[id] read from
+// <stateDir>/state.json without a Store (which creates directories), for a
+// launch outside the cycle (claim.js). No state file: none.
+function packageAllowFor(stateDir, id) {
+  let s;
+  try { s = JSON.parse(fs.readFileSync(path.join(stateDir, 'state.json'), 'utf8')); }
+  catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  const rules = s && s.packageAllow && s.packageAllow[id];
+  return Array.isArray(rules) ? rules : [];
+}
 
 function bootId() {
   // Linux has a stable per-boot id. macOS has the boot time. Either one
@@ -145,4 +161,4 @@ function resumeLatch(state, reason, now = Date.now()) {
   return was;
 }
 
-module.exports = { Store, atomicWrite, bootId, resumeLatch, EMPTY };
+module.exports = { Store, atomicWrite, bootId, resumeLatch, packageAllowFor, EMPTY };
