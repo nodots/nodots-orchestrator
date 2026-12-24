@@ -43,6 +43,19 @@ No defect found in the F0 packages; no BLOCKER.md.
   the first run had one red, a wrong expectation in the gate (REWORK author),
   fixed in the test.
 
+## Open: one intermittent red in CI
+
+CI run 51493395958 (head 656c583) failed the gate 14 of 102: in the policy
+fleet's first cycle, F3.1 and F3.2 launched and F3.3 did not, and every F3.3
+check after that followed from it. The report was not kept, so its alarms are
+unknown. It did not repeat in three local runs (one with CI set) or in CI run
+51495289921 (head d0ae5ad, 98 checks, 0 failed). Since d0ae5ad the gate prints
+each cycle's alarms as a `note`, so a repeat names its cause in the CI log. The
+suspect, not proven, is a race in the shared clone between fleet's
+launch-time git work for the third package and the first two workers'
+immediate pushes. If it repeats, read the note and file it against the launch
+stage. Do not loosen the check.
+
 ## Next
 
 CI runs the fleet suite (non-.md files under `plugins/fleet/` select it). Stamp
