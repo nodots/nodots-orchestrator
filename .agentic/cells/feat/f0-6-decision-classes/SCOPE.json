@@ -14,6 +14,7 @@
     "plugins/fleet/tests/unblock.test.sh",
     "plugins/fleet/tests/unblock-parse.test.sh",
     "plugins/fleet/tests/config.test.sh",
+    "plugins/fleet/tests/worker-permissions.test.sh",
     "plugins/agentic-work-packages/skills/agentic-work-packages/assets/worker-contract.md",
     "plugins/agentic-work-packages/skills/agentic-work-packages/references/coordination.md",
     ".claude/worker-contract.md"
