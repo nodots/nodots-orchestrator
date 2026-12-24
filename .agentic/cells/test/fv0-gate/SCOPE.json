@@ -1,0 +1,41 @@
+{
+  "feature": "gate-fv0",
+  "project": "nodots-orchestrator",
+  "branch": "test/fv0-gate",
+  "allowedPaths": [
+    "plugins/fleet/tests/gate-fv0.test.sh",
+    "plugins/fleet/tests/fixtures/gate-fv0/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/ui/**",
+    "plugins/fleet/tests/stubs/**",
+    "plugins/fleet/tests/lib.sh",
+    "plugins/fleet/*.md",
+    "plugins/agentic-work-packages/**",
+    ".github/**",
+    "scripts/**",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json"
+  ],
+  "dependsOn": [
+    "feat/f0-1-worker-permissions",
+    "fix/f0-2-parked-after-pr",
+    "fix/f0-3-relay-idle-exit",
+    "feat/f0-4-worker-env",
+    "feat/f0-5-config-layers",
+    "feat/f0-6-decision-classes",
+    "feat/f0-7-decision-policy",
+    "feat/f0-8-refused-commands-read",
+    "feat/f0-9-refused-commands"
+  ],
+  "estimatedScope": "one end-to-end suite over a fixture fleet with its own worker stub",
+  "execution": {
+    "model": "strongest",
+    "pattern": "gate-verify",
+    "window": "autocompact default",
+    "agents": []
+  }
+}
