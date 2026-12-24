@@ -141,7 +141,9 @@ assert_eq "$TOP" "$(node -e "console.log([...$CFG.KNOWN_KEYS.top].sort().join(',
 assert_eq "autoMerge,ci,defaultBranch,env,forge,integrationBranch,localPath,permissions,repo,standards,verify" "$(node -e "console.log([...$CFG.KNOWN_KEYS.target].sort().join(','))")" "the known target keys are pinned"
 assert_eq "mode" "$(node -e "console.log([...$CFG.KNOWN_KEYS.worker].sort().join(','))")" "the known worker keys are pinned"
 assert_eq "acme/program-host" "$(load "$FLEET_DIR/fleet.config.example.json" 'c.repo')" "fleet.config.example.json validates"
-assert_eq "Bash(npm test:*)" "$(load "$FLEET_DIR/fleet.config.example.json" 'c.targets[0].permissions.allow.slice(-1)[0]')" "fleet.config.example.json carries a permissions block"
+# Bash(gh pr view:*) is also a shipped rule, so the merged list drops the
+# target's copy; the example file's own block is read as written.
+assert_eq "Bash(gh pr view:*)" "$(node -e 'console.log(require(process.argv[1]).targets[0].permissions.allow.join("|"))' "$FLEET_DIR/fleet.config.example.json")" "fleet.config.example.json carries a permissions block"
 assert_eq "acme/host" "$(load "$HERE/fixtures/ui/fleet/fleet.config.json" 'c.repo')" "tests/fixtures/ui/fleet/fleet.config.json validates"
 conf "$TMP/k1.json" '' ', "daemonIntervalMinutes": 10'
 assert_eq "10" "$(load "$TMP/k1.json" 'c.daemonIntervalMinutes')" "a config with daemonIntervalMinutes validates"

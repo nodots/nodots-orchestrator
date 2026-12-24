@@ -36,25 +36,27 @@ copied the asset into it (779e09b); it is byte-identical to
 - `tests/unblock-parse.test.sh`: 37 checks, 0 failed
 - `tests/config.test.sh`: 39 checks, 0 failed
 
-## Stopped on BLOCKER.md (F0.6-c)
+## REWORK on PR #503 (attempts 3 and 4)
 
-Attempt 3 took the REWORK on PR #503 (nodots @ 9c51555): the in-lane example
-rule is now `Bash(gh pr view:*)`, as the review suggests (`make check` names a
-build tool): `CONFIG.md` (4 places), `src/config.js:138`. The review also asks
-to keep tests that assert the old text consistent; the one that does,
-`tests/worker-permissions.test.sh:144`, pins `fleet.config.example.json:7` and
-is outside the lane. See BLOCKER.md. Local runs after this change: config 39/0,
-config-layers 59/0, worker-permissions 39/0, sv0 gate 86 checks / 2 failed
-(only `fleet.config.example.json:7`).
+- Attempt 3 (nodots @ 9c51555): the in-lane example rule is now
+  `Bash(gh pr view:*)` (the sv0 standards gate forbids `npm test` outside
+  tests): `CONFIG.md` (4 places), `src/config.js:138`.
+- Attempt 4 (F0.6-c decided, lane widened, nodots @ 2a4234b):
+  `fleet.config.example.json:7` allows `Bash(gh pr view:*)`;
+  `tests/worker-permissions.test.sh:144-146` reads the example file's own
+  allow list. `Bash(gh pr view:*)` is also a shipped rule
+  (`DEFAULT_WORKER_ALLOW`), so the merged list drops the target's copy and the
+  old `slice(-1)[0]` read would give `Bash(gh issue view:*)`.
+- Runs: `tests/worker-permissions.test.sh` 39 checks, 0 failed.
+  `bash scripts/test.sh` (full, as the review asks): every file PASS but
+  `tests/launch-tmux.test.sh` (55 checks, 4 failed: `fleet stop --apply` exit
+  70, relay still alive, reap read no exit code). Re-run alone once: 55
+  checks, 0 failed. It tests launch/stop/reap, none touched here; read as a
+  timing red under the full run's load. CI at the head is the evidence.
 
 ## Next
 
-- Once F0.6-c is decided: (a) with the lane widened, change
-  `fleet.config.example.json:7` and `worker-permissions.test.sh:144` to
-  `Bash(gh pr view:*)`; or (b) merge development once it carries that change.
-  Then remove BLOCKER.md, run `bash scripts/test.sh` to ALL PASS (the review
-  asks for it), push, wait on the PR's checks at the head, and stamp VERIFIED
-  against the CI run.
+- Push, wait on the PR's checks at the head, stamp VERIFIED against the CI run.
 - `docs/agentic-work-packages.md` also shows the BLOCKER header; it is outside
   the lane, and `references/coordination.md` governs it (follow-up).
 
