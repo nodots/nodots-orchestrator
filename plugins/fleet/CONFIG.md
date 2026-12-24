@@ -41,8 +41,8 @@ The keys it may hold are `notify`, `workerTerminal`, `models`, `permissions`
 (`allow` and `deny` only), `env`, `decisionPolicy`, `decisionPolicyAllow` and
 `decisionPolicyMaxPerPackage`. Any other key, such as `repo` or `targets`,
 fails and names the file and the key. Each value is checked as the same key in
-the fleet file is, and a bad one fails naming the file. The three
-decision-policy keys are passed through unchecked for now.
+the fleet file is, and a bad one fails naming the file, among them the three
+decision-policy keys (see [Decision policy](#decision-policy-and-decision-classes)).
 
 The fixture tests (`tests/lib.sh`) and the UI end-to-end tests
 (`ui/playwright.config.js`) set `FLEET_USER_CONFIG` to a file that cannot
@@ -90,6 +90,57 @@ The broad-rule warning covers the config layers too. A rule such as
 `Bash(docker *)` in the user file, or in a target's `permissions.allow`, draws a
 `WARN` naming the rule and its layer, as one in the target repo's
 `.claude/settings.json` does.
+
+## Decision policy and decision classes
+
+Every item of `fleet unblock list` (a parked ask, the latch, a decision alarm,
+a held package) has a decision class and a policy verdict. The policy says
+which items fleet may decide on a person's behalf by applying the recommended
+option. This release only reports the verdict; nothing applies it yet.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `decisionPolicy` | `"manual"` | `"manual"`: every item stays for a person. `"recommended"`: an eligible item's recommended option may be applied. Any other value fails. |
+| `decisionPolicyAllow` | `["resume", "redispatch", "ci-rerun", "lane-test", "baseline"]` | The classes the policy applies. A class outside the known set fails, naming its index. |
+| `decisionPolicyMaxPerPackage` | `3` | A positive integer: the policy decisions on one package before its items stay for a person. |
+
+All three may be set in the user file or the fleet file; the fleet file wins.
+
+### Classes
+
+The known set: `resume`, `redispatch`, `ci-rerun`, `lane-test`, `baseline`,
+`allow-rule`, `scope`, `forbidden-path`, `target-repo`, `budget`, `epic`. The
+worker contract says what each one means.
+
+| Item | Class |
+| --- | --- |
+| a parked ask (and the unpark item of a BLOCKER.md whose asks are all decided) | the `**Class:**` header field of its `BLOCKER.md`; backticks and a trailing period are dropped. No field, or a value outside the set: not eligible |
+| the latch | `resume` |
+| `escalation-cap` alarm | `budget` |
+| `no-progress`, `label-foreign-actor`, `blocker-overdue` alarms | `epic` |
+| a held package | `scope` |
+
+### The verdict
+
+`policyVerdict(cfg, item, counts)` in `src/unblock.js` returns `apply` when all
+of these hold, and otherwise `stay (<why>)` naming the first that does not:
+
+1. `decisionPolicy` is `recommended` (`stay (policy manual)`);
+2. the item has a class (`stay (no class)`) in the known set
+   (`stay (unknown class <c>)`) and in `decisionPolicyAllow`
+   (`stay (class <c> not allowed)`);
+3. its options were parsed (`stay (options not parsed)`) and one is
+   recommended (`stay (no recommended option)`), and that option is not a hold
+   (`stay (recommended option is a hold)`);
+4. the package has fewer than `decisionPolicyMaxPerPackage` policy decisions
+   (`stay (cap <n> reached for <package>)`);
+5. every step of the recommended option's plan is one of the step whitelist:
+   `record`, `unpark`, `rework`, `label`, `resume` (`stay (step <kind>)`).
+   A `manual` or `config` step, or any step kind added later, stays.
+
+`fleet unblock list` prints `class <c> · policy: <verdict>` under each item;
+`--json` carries `class` and `policy` on each item. `fleet doctor` prints one
+line: `decision policy: <policy>; classes <allow list>; at most <n> per package`.
 
 ## Worker permissions: `targets[].permissions`
 
@@ -265,7 +316,9 @@ known sets are `KNOWN_KEYS` in `src/config.js`, and
   `externalStartTimeoutMinutes`, `ciMaxAgeDays`, `approvalEnforcement`,
   `isolateWorkers`, `readyForReview`, `workerTerminal`, `models`,
   `daemonIntervalMinutes`, `worktreesDir`, `stateDir`, `pluginRoot`, `bins`,
-  `forge`.
+  `forge`. The three decision-policy keys (`decisionPolicy`,
+  `decisionPolicyAllow`, `decisionPolicyMaxPerPackage`) are known as well; they
+  are listed in `DECISION_POLICY_KEYS`, not in the pinned `KNOWN_KEYS.top`.
   Fleet also accepts the keys that validation derives (`forges`, `skillRoot`,
   `scriptsDir`, `contractPath`, `workerIds`, `ownedIds`). Validation overwrites
   them.

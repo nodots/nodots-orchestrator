@@ -46,6 +46,14 @@
  *            reported with the issue's URL, nothing run
  * --apply runs under the cycle lock (EXIT.locked when a cycle holds it).
  *
+ * Each item has a decision class (F0.6) and a policy verdict:
+ *   class    an ask (or unpark) item: the **Class:** field of its BLOCKER.md,
+ *            backticks and a trailing period dropped, or null; the latch:
+ *            resume; escalation-cap: budget; no-progress, label-foreign-actor
+ *            and blocker-overdue: epic; a held package: scope.
+ *   policy   policyVerdict(cfg, item, counts): "apply" or "stay (<why>)", what
+ *            the decision policy would do with the item. Nothing here applies it.
+ *
  * Exit: 0 planned or applied · 1 a step failed, or no such item · 64 usage ·
  * 70 a read failed · 79 another cycle holds the lock.
  */
@@ -56,13 +64,18 @@ const { run } = require('./exec');
 const scope = require('./scope');
 const { blockerCandidates } = require('./reap');
 const { parseBlocker } = require('./blocker-parse');
-const { saveConfigFile } = require('./config');
+const { saveConfigFile, DECISION_CLASSES } = require('./config');
 const { resumeLatch } = require('./store');
 
 const EXIT = { ok: 0, failed: 1, usage: 64, internal: 70, locked: 79 };
 const READY = 'agent-ready';
 const DECISION_CODES = ['escalation-cap', 'no-progress', 'label-foreign-actor', 'blocker-overdue', 'latched'];
-const RECORD_LINE = /^(.+?) decided \(coordinator [^,]+, [0-9-]+\): (.*)$/;
+// The class of each decision alarm (F0.6).
+const ALARM_CLASS = { 'escalation-cap': 'budget', 'no-progress': 'epic', 'label-foreign-actor': 'epic', 'blocker-overdue': 'epic' };
+// The step kinds the decision policy may run. Any other kind (manual, config,
+// and any kind added later) leaves the item for a person.
+const POLICY_STEPS = ['record', 'unpark', 'rework', 'label', 'resume'];
+const RECORD_LINE =/^(.+?) decided \(coordinator [^,]+, [0-9-]+\): (.*)$/;
 
 function usageError(msg) { const e = new Error(msg); e.code = 'EUSAGE'; return e; }
 function readError(msg) { const e = new Error(msg); e.code = 'EREAD'; return e; }
@@ -118,7 +131,7 @@ function alarmOptions(code, ctx) {
 function latchItem(latched) {
   return {
     id: 'latched', source: 'latch', decisionId: 'latched', issue: null, package: null, title: null, url: null,
-    gate: false, since: latched.at || null, latch: latched,
+    gate: false, since: latched.at || null, latch: latched, class: 'resume',
     question: `The fleet is latched (since ${latched.at || 'an unknown time'}): ${latched.reason || 'no reason recorded'}. No cycle runs until it is resumed.`,
     decideBy: null, costOfWaiting: 'every cycle exits 78 (latched) and does nothing',
     optionsParsed: true, recommended: 'resume',
@@ -172,6 +185,7 @@ function alarmItems(open, { cfg, packages = new Map(), askItemFor = () => null }
       gate: Boolean(pkg && pkg.gate),
       since: a.at || null,
       alarm: { code: a.code, detail: a.detail, firstSeen: a.firstSeen || null },
+      class: ALARM_CLASS[a.code],
       question: a.detail,
       decideBy: null,
       costOfWaiting: null,
@@ -293,6 +307,7 @@ function list(cfg, { store, tracker }) {
     covered.add(s.issue);
     const b = parseBlocker(file.text);
     const blocker = { path: file.path, package: b.package, headline: b.headline, fields: b.fields, notes: b.notes };
+    base.class = blockerClass(b.fields.class);
     const asks = b.asks.map((a, n) => ({ a, decisionId: a.id || `${base.package} ask ${n + 1}` }));
     const keep = option('keep', 'Keep parked', [record()], { hold: true });
     // An ask's holds: Keep parked, and each parsed option that holds it.
@@ -352,7 +367,7 @@ function list(cfg, { store, tracker }) {
     const depsMerged = deps.every(d => d.merged);
     items.push({
       id: `held:${p.issue.number}`, source: 'held', decisionId: `${p.id} hold`, issue: p.issue.number, package: p.id, title: p.title,
-      url: issueUrl(cfg, p.issue.number), gate: p.gate, since: null,
+      url: issueUrl(cfg, p.issue.number), gate: p.gate, since: null, class: 'scope',
       held: { dependsOn: deps, dependencyLine: dependencyLine(p.issue.body), depsMerged },
       question: `${p.id} is open without ${READY}.`,
       decideBy: null, costOfWaiting: null, optionsParsed: true,
@@ -374,10 +389,49 @@ function list(cfg, { store, tracker }) {
     if (!decidedAfter(decided, it)) items.unshift(it);
   }
   items.forEach(withManualSteps);
+  // The policy verdict, on the final plans (after withManualSteps). counts: the
+  // policy decisions per package so far (state.policyDecisions, kept by the
+  // cycle stage that applies them; none before it).
+  const counts = state.policyDecisions || {};
+  for (const it of items) it.policy = policyVerdict(cfg, it, counts);
   return { items };
 }
 
-// The plan of one option: its steps, each with what it will do.
+// The class a BLOCKER.md's **Class:** value names: the value, backticks and a
+// trailing period dropped, lower-cased; null when the field is absent or empty.
+// A value outside DECISION_CLASSES is kept as written, and policyVerdict reads
+// it as unknown.
+function blockerClass(value) {
+  if (value === null || value === undefined) return null;
+  const v = String(value).replace(/`/g, '').replace(/[\s.]+$/, '').trim().toLowerCase();
+  return v || null;
+}
+
+// policyVerdict(cfg, item, counts) -> "apply" | "stay (<why>)": whether the
+// decision policy would apply the item's recommended option. counts maps a
+// package id (the item's id when it has none) to the policy decisions taken on
+// it. apply needs every one of: decisionPolicy recommended, a known class in
+// decisionPolicyAllow, a parsed recommended option that is not a hold, the
+// package under decisionPolicyMaxPerPackage, and only POLICY_STEPS in its plan.
+function policyVerdict(cfg, item, counts = {}) {
+  const stay = why => `stay (${why})`;
+  if (cfg.decisionPolicy !== 'recommended') return stay(`policy ${cfg.decisionPolicy || 'manual'}`);
+  if (!item.class) return stay('no class');
+  if (!DECISION_CLASSES.includes(item.class)) return stay(`unknown class ${item.class}`);
+  if (!(cfg.decisionPolicyAllow || []).includes(item.class)) return stay(`class ${item.class} not allowed`);
+  if (item.optionsParsed === false) return stay('options not parsed');
+  const o = item.recommended ? (item.options || []).find(x => x.key === item.recommended) : null;
+  if (!o) return stay('no recommended option');
+  if (o.hold) return stay('recommended option is a hold');
+  const key = item.package || item.id;
+  const max = cfg.decisionPolicyMaxPerPackage;
+  if ((counts[key] || 0) >= max) return stay(`cap ${max} reached for ${key}`);
+  const other = o.steps.find(st => !POLICY_STEPS.includes(st.kind));
+  if (other) return stay(`step ${other.kind}`);
+  return 'apply';
+}
+
+// The plan of one option:its steps, each with what it will do.
 function plan(cfg, item, key, note, { tracker, now = () => Date.now() }) {
   const o = item.options.find(x => x.key === key);
   if (!o) throw usageError(`${item.id} has no option ${JSON.stringify(key)}; its options are ${item.options.map(x => x.key).join(', ') || 'none'}${item.goto ? `; decide ${item.goto} instead` : ''}`);
@@ -502,4 +556,4 @@ function apply(cfg, { item: id, option: key, note, apply: doApply = false, confi
   }
 }
 
-module.exports = { list, plan, apply, alarmItems, latchItem, withManualSteps, LANE_CHANGE, HOLD_OPTION, alarmOptions, openAlarms, decisions, dependencyLine, EXIT, DECISION_CODES };
+module.exports = { list, plan, apply, policyVerdict, blockerClass, POLICY_STEPS, ALARM_CLASS, alarmItems, latchItem, withManualSteps, LANE_CHANGE, HOLD_OPTION, alarmOptions, openAlarms, decisions, dependencyLine, EXIT, DECISION_CODES };

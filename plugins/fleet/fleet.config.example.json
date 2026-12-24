@@ -25,6 +25,9 @@
   "noMovementLimit": 3,
   "maxCycleMinutes": 30,
   "workerTerminal": "detached",
+  "decisionPolicy": "manual",
+  "decisionPolicyAllow": ["resume", "redispatch", "ci-rerun", "lane-test", "baseline"],
+  "decisionPolicyMaxPerPackage": 3,
   "models": { "cheapest": "haiku", "default": null, "strongest": "opus" },
   "notify": {
     "desktop": true,

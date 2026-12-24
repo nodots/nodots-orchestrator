@@ -54,8 +54,32 @@ const DEFAULTS = {
   // package in fleet's own tmux server, through bin/fleet-worker-tty.js, so a
   // person can attach, read and reply (N-D3, N-D5).
   workerTerminal: 'detached',
+  // The decision policy (F0.6, decision classes): which blocked items of
+  // `fleet unblock list` the policy would apply (src/unblock.js policyVerdict).
+  // "manual" applies none. The allow list names decision classes
+  // (DECISION_CLASSES); the cap is the policy decisions per package.
+  decisionPolicy: 'manual',
+  decisionPolicyAllow: Object.freeze(['resume', 'redispatch', 'ci-rerun', 'lane-test', 'baseline']),
+  decisionPolicyMaxPerPackage: 3,
   models: { cheapest: 'haiku', default: null, strongest: 'opus' },
 };
+
+// The decision classes: the `**Class:**` field of a BLOCKER.md, and the class
+// unblock.js gives the latch, the alarms and held packages.
+const DECISION_CLASSES = Object.freeze(['resume', 'redispatch', 'ci-rerun', 'lane-test', 'baseline', 'allow-rule', 'scope', 'forbidden-path', 'target-repo', 'budget', 'epic']);
+const DECISION_POLICIES = Object.freeze(['manual', 'recommended']);
+
+// validateDecisionPolicy(obj): the three keys where obj sets them, the same
+// rules in the fleet file and the user layer.
+function validateDecisionPolicy(o) {
+  if (o.decisionPolicy !== undefined && !DECISION_POLICIES.includes(o.decisionPolicy)) fail(`decisionPolicy [${o.decisionPolicy}] must be one of ${DECISION_POLICIES.join(', ')}`);
+  if (o.decisionPolicyAllow !== undefined) {
+    if (!Array.isArray(o.decisionPolicyAllow)) fail(`decisionPolicyAllow must be an array of decision classes (${DECISION_CLASSES.join(', ')})`);
+    o.decisionPolicyAllow.forEach((k, i) => { if (!DECISION_CLASSES.includes(k)) fail(`decisionPolicyAllow[${i}] [${k}] is not a decision class (${DECISION_CLASSES.join(', ')})`); });
+  }
+  const max = o.decisionPolicyMaxPerPackage;
+  if (max !== undefined && (!Number.isInteger(max) || max <= 0)) fail(`decisionPolicyMaxPerPackage [${max}] must be a positive integer`);
+}
 
 // Worker permissions (decisions F-D2, F-D3, F-D4 on #492): the rules every
 // worker gets, as Claude Code permission rules. launch.js passes them to
@@ -166,8 +190,8 @@ function defaultPluginRoot(fromDir = __dirname) {
 // lowest first: shipped defaults, user, fleet, target, repo files, package.
 // FLEET_USER_CONFIG names it, else ~/.config/fleet/defaults.json. An absent
 // file is no layer; a file that cannot be read or is not JSON fails, naming it.
-// It may hold only the settings an operator keeps the same in every fleet. The
-// decision-policy keys pass through unvalidated until F0.6 validates them.
+// It may hold only the settings an operator keeps the same in every fleet,
+// each validated as in the fleet file.
 const USER_KEYS = new Set(['notify', 'workerTerminal', 'models', 'permissions', 'env', 'decisionPolicy', 'decisionPolicyAllow', 'decisionPolicyMaxPerPackage']);
 const DECISION_POLICY_KEYS = ['decisionPolicy', 'decisionPolicyAllow', 'decisionPolicyMaxPerPackage'];
 const USER_PERMISSION_KEYS = new Set(['allow', 'deny']);
@@ -208,6 +232,7 @@ function loadUserLayer(file = userConfigFile()) {
     const envProblems = scopeMod.envProblems(raw.env, 'env');
     if (envProblems.length) fail(envProblems[0]);
     validateNotify(raw.notify);
+    validateDecisionPolicy(raw);
   });
   return { file, raw };
 }
@@ -402,7 +427,9 @@ function validateNotify(n) {
 // list (targets[i].permissions.allow, .deny) maps to [{ rule, layer }].
 function validate(raw, baseDir, layers = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail('the config must be a JSON object');
-  rejectUnknown(raw, KNOWN_KEYS.top, k => k);
+  // The decision-policy keys are known too; they are kept out of KNOWN_KEYS.top,
+  // which tests/worker-permissions.test.sh pins, and listed in DECISION_POLICY_KEYS.
+  rejectUnknown(raw, new Set([...KNOWN_KEYS.top, ...DECISION_POLICY_KEYS]), k => k);
   const user = (layers.user && layers.user.raw) || {};
   const USER = layers.user ? `user:${layers.user.file}` : null;
   const FLEET = layers.file ? `fleet:${layers.file}` : 'fleet';
@@ -413,7 +440,8 @@ function validate(raw, baseDir, layers = {}) {
   const layerOf = (inFleet, inUser) => inFleet ? FLEET : inUser ? USER : 'shipped';
   for (const k of Object.keys(DEFAULTS)) if (k !== 'models') sources[k] = layerOf(raw[k] !== undefined, user[k] !== undefined);
   for (const k of Object.keys(c.models)) sources[`models.${k}`] = layerOf(raw.models && raw.models[k] !== undefined, user.models && user.models[k] !== undefined);
-  for (const k of DECISION_POLICY_KEYS) if (c[k] !== undefined) sources[k] = layerOf(raw[k] !== undefined, true);
+  validateDecisionPolicy(raw);
+  c.decisionPolicyAllow = [...c.decisionPolicyAllow];
 
   if (typeof c.repo !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(c.repo)) fail('repo must be "owner/name"');
   if (!Number.isInteger(c.epic) || c.epic <= 0) fail('epic must be a positive issue number');
@@ -626,4 +654,4 @@ function saveConfigFile(file, body) {
   return writeConfigFile(file, body);
 }
 
-module.exports = { checkConfigChange, writeConfigFile, saveConfigFile, CONFIG_LOCKED, loadConfig, loadUserLayer, userConfigFile, effectiveConfig, USER_KEYS, validate, requireReviewers, requireFleetCoordinator, loginKey, defaultPluginRoot, approvalGate, approvalPayload, isProtected, DEFAULTS, MODES, DEFAULT_WORKER_ALLOW, DEFAULT_WORKER_DENY, DEFAULT_WORKER_ENV, KNOWN_KEYS };
+module.exports = { checkConfigChange, writeConfigFile, saveConfigFile, CONFIG_LOCKED, loadConfig, loadUserLayer, userConfigFile, effectiveConfig, USER_KEYS, validate, requireReviewers, requireFleetCoordinator, loginKey, defaultPluginRoot, approvalGate, approvalPayload, isProtected, DEFAULTS, MODES, DEFAULT_WORKER_ALLOW, DEFAULT_WORKER_DENY, DEFAULT_WORKER_ENV, KNOWN_KEYS, DECISION_CLASSES, DECISION_POLICY_KEYS };
