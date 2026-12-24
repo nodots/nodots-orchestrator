@@ -140,6 +140,13 @@ function render(r) {
     for (const x of ready) lines.push(`- ${x.target}#${x.pr}: ${x.state}${x.change !== 'none' ? ` (${x.change})` : ''}`);
     lines.push('');
   }
+  // The refusal stage's rows (cycle.js refusalStage, F0.9): each command a
+  // session reaped this cycle was refused, its rule, and approved or asked.
+  if (r.refused && r.refused.length) {
+    lines.push('**Refused commands**');
+    for (const x of r.refused) lines.push(`- ${x.id} (#${x.issue}): \`${x.command}\` — rule ${x.rule} — ${x.status}`);
+    lines.push('');
+  }
   if (r.parked && r.parked.length) {
     lines.push('**Parked (coordinator decision needed)**');
     for (const p of r.parked) lines.push(`- ${p.id} (#${p.issue}): ${p.detail}`);

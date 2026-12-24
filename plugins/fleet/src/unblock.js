@@ -26,6 +26,10 @@
  *      one item `latched`, listed first: Resume (note required) or Stay latched.
  *   3. a held package: an open package of the epic without agent-ready, not
  *      merged, and not already an item of another source.
+ *   4. a refused command (F0.9): a parked session whose session.refused (F0.8,
+ *      reap.js) holds a refusal no rule approves (refusalApproval) is one item
+ *      refused:<package id>, class allow-rule, naming the derived rules: allow
+ *      for this package (recommended), allow for this target, or keep parked.
  * An item is decided, and left out, when the epic carries a record of it (the
  * record step's comment) with an option other than a hold (Keep parked, Stay
  * latched, Keep held, an alarm's Hold, or an ask's own hold option), posted
@@ -44,6 +48,10 @@
  *   config   set one key of fleet.config.json through config.saveConfigFile
  *            (validated, the old file kept as <file>.bak-<time>)
  *   resume   clear the stop latch, the reason the note (store.resumeLatch)
+ *   package-allow  add rules to state.packageAllow[<package id>]: that
+ *            package's launches carry them after --allowedTools (launch.js)
+ *   config-allow   append rules to targets[i].permissions.allow of the fleet
+ *            config through config.saveConfigFile (the old file kept as a backup)
  *   manual   for an option whose text asks for a lane change (allowedPaths,
  *            SCOPE.json, re-cut, widen): re-cut the lane in the issue by hand;
  *            reported with the issue's URL, nothing run
@@ -66,7 +74,7 @@ const fs = require('fs');
 const path = require('path');
 const { run } = require('./exec');
 const scope = require('./scope');
-const { blockerCandidates } = require('./reap');
+const { blockerCandidates, ruleMatches } = require('./reap');
 const { parseBlocker } = require('./blocker-parse');
 const { saveConfigFile, DECISION_CLASSES } = require('./config');
 const { resumeLatch } = require('./store');
@@ -77,12 +85,15 @@ const DECISION_CODES = ['escalation-cap', 'no-progress', 'label-foreign-actor', 
 // The class of each decision alarm (F0.6).
 const ALARM_CLASS = { 'escalation-cap': 'budget', 'no-progress': 'epic', 'label-foreign-actor': 'epic', 'blocker-overdue': 'epic' };
 // The step kinds the decision policy may run. Any other kind (manual, config,
-// and any kind added later) leaves the item for a person.
+// package-allow, config-allow, and any kind added later) leaves the item for a
+// person.
 const POLICY_STEPS = ['record', 'unpark', 'rework', 'label', 'resume'];
 // Who decided, as the record step writes it: a coordinator by hand, or the
 // cycle's decide stage under decisionPolicy "recommended" (POLICY_DECIDER).
 const POLICY_DECIDER = 'policy recommended';
-const RECORD_LINE = /^(.+?) decided \((?:coordinator [^,]+|policy recommended), [0-9-]+\): (.*)$/;
+// Who decided a re-dispatch on approved refused commands (cycle.js, F0.9).
+const REFUSAL_DECIDER = 'fleet';
+const RECORD_LINE = /^(.+?) decided \((?:coordinator [^,]+|policy recommended|fleet), [0-9-]+\): (.*)$/;
 
 function usageError(msg) { const e = new Error(msg); e.code = 'EUSAGE'; return e; }
 function readError(msg) { const e = new Error(msg); e.code = 'EREAD'; return e; }
@@ -227,6 +238,31 @@ function openAlarms(stateDir) {
   });
 }
 
+// refusalApproval(target, packageRules, refusal) -> { approved, by, denied }
+// A refused command (session.refused, F0.8) is approved when it matches a rule
+// of the target's effective allow list (config.js: shipped, user and target
+// layers) or of packageRules (state.packageAllow[<id>]), under reap.js
+// ruleMatches, and matches no rule of the target's effective deny list. by is
+// the first allow rule that matches, denied the first deny rule; null for none.
+function refusalApproval(target, packageRules, refusal) {
+  const perms = (target && target.permissions) || {};
+  const allow = [...(perms.allow || []), ...(packageRules || [])];
+  const match = rule => ruleMatches(rule, refusal.tool, refusal.command);
+  const by = allow.find(match) || null;
+  const denied = (perms.deny || []).find(match) || null;
+  return { approved: Boolean(by) && !denied, by, denied };
+}
+
+// refusalsOf(cfg, state, session) -> [{ tool, command, rule, approved, by, denied }]
+// Each refusal the session recorded, judged against its own target (the
+// launch record's target) and its package's rules. A session whose target is
+// not in cfg.targets has no allow list: nothing of it is approved.
+function refusalsOf(cfg, state, session) {
+  const target = (cfg.targets || []).find(t => t.repo === session.target) || null;
+  const pkg = ((state.packageAllow || {})[session.id]) || [];
+  return (Array.isArray(session.refused) ? session.refused : []).map(x => ({ ...x, ...refusalApproval(target, pkg, x) }));
+}
+
 function readBlocker(session) {
   for (const p of blockerCandidates(session)) {
     if (fs.existsSync(p)) return { path: p, text: fs.readFileSync(p, 'utf8') };
@@ -317,6 +353,23 @@ function list(cfg, { store, tracker, state: given = null }) {
     const b = parseBlocker(file.text);
     const blocker = { path: file.path, package: b.package, headline: b.headline, fields: b.fields, notes: b.notes };
     base.class = blockerClass(b.fields.class);
+    // A refusal no rule approves: one item asking for the exact rules (F0.9).
+    const asked = refusalsOf(cfg, state, s).filter(x => !x.approved);
+    if (asked.length) {
+      const rules = [...new Set(asked.map(x => x.rule))];
+      const it = {
+        ...base, id: `refused:${base.package}`, decisionId: `${base.package} refused`, blocker, class: 'allow-rule',
+        refused: asked.map(x => ({ tool: x.tool, command: x.command, rule: x.rule, ...(x.denied ? { denied: x.denied } : {}) })), rules,
+        question: `${base.package} was refused ${asked.map(x => `\`${x.command}\``).join(', ')}; no allow rule approves ${asked.length === 1 ? 'it' : 'them'}. Allow ${rules.join(', ')}?`,
+        decideBy: null, costOfWaiting: 'the package stays parked', optionsParsed: true, recommended: 'package',
+        options: [
+          option('package', `Allow for this package: ${rules.join(', ')}`, [record(), { kind: 'package-allow', rules }, ...unparkSteps.slice(1)]),
+          option('target', `Allow for this target: ${rules.join(', ')}`, [record(), { kind: 'config-allow', repo: s.target || null, rules }]),
+          option('keep', 'Keep parked', [record()], { hold: true }),
+        ],
+      };
+      if (!decidedAfter(decided, it)) items.push(it);
+    }
     const asks = b.asks.map((a, n) => ({ a, decisionId: a.id || `${base.package} ask ${n + 1}` }));
     const keep = option('keep', 'Keep parked', [record()], { hold: true });
     // An ask's holds: Keep parked, and each parsed option that holds it.
@@ -465,6 +518,8 @@ function plan(cfg, item, key, note, { tracker, now = () => Date.now(), by = null
     if (s.kind === 'config') return { kind: 'config', key: s.key, from: s.from, to: s.to, detail: `set ${s.key} from ${s.from} to ${s.to} in the fleet config (backup kept)` };
     if (s.kind === 'manual') return { kind: 'manual', url: issueUrl(cfg, item.issue), detail: `re-cut the lane in #${item.issue}'s \`### SCOPE.json\` before the next cycle; this wizard does not edit issue bodies` };
     if (s.kind === 'resume') return { kind: 'resume', reason: text, detail: `fleet resume --reason ${JSON.stringify(text)}` };
+    if (s.kind === 'package-allow') return { kind: 'package-allow', package: item.package, rules: s.rules, detail: `add ${s.rules.join(', ')} to ${item.package}'s allow rules (its launches only)` };
+    if (s.kind === 'config-allow') return { kind: 'config-allow', repo: s.repo, rules: s.rules, detail: `append ${s.rules.join(', ')} to targets[${s.repo}].permissions.allow in the fleet config (backup kept)` };
     throw new Error(`unknown step kind ${s.kind}`);
   });
   return { option: o, steps, manual: o.manual || null };
@@ -511,6 +566,29 @@ function runStep(cfg, step, ctx) {
     const cur = raw[step.key] === undefined ? cfg[step.key] : raw[step.key];
     if (cur !== step.from) return { ok: false, error: `${step.key} is ${cur} in ${configFile}, not ${step.from}; nothing written` };
     try { return { ok: true, ...saveConfigFile(configFile, { ...raw, [step.key]: step.to }) }; }
+    catch (e) { return { ok: false, error: e.message }; }
+  }
+  if (step.kind === 'package-allow') {
+    // On the state object the caller holds; the caller saves it.
+    state.packageAllow = state.packageAllow || {};
+    const have = state.packageAllow[step.package] || [];
+    const added = step.rules.filter(x => !have.includes(x));
+    state.packageAllow[step.package] = [...have, ...added];
+    return { ok: true, added };
+  }
+  if (step.kind === 'config-allow') {
+    if (!configFile) return { ok: false, error: 'no fleet config file to write; nothing written' };
+    let raw;
+    try { raw = JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch (e) { return { ok: false, error: `${configFile} cannot be read: ${e.message}` }; }
+    const targets = Array.isArray(raw.targets) ? raw.targets : [];
+    const at = targets.findIndex(t => t && t.repo === step.repo);
+    if (at < 0) return { ok: false, error: `no target ${step.repo} in ${configFile}; nothing written` };
+    const perms = targets[at].permissions || {};
+    const have = Array.isArray(perms.allow) ? perms.allow : [];
+    const added = step.rules.filter(x => !have.includes(x));
+    if (!added.length) return { ok: true, added, unchanged: true };
+    const next = targets.map((t, i) => (i === at ? { ...t, permissions: { ...perms, allow: [...have, ...added] } } : t));
+    try { return { ok: true, added, ...saveConfigFile(configFile, { ...raw, targets: next }) }; }
     catch (e) { return { ok: false, error: e.message }; }
   }
   if (step.kind === 'manual') return { ok: true, manual: true, url: step.url };
@@ -588,4 +666,4 @@ function apply(cfg, { item: id, option: key, note, apply: doApply = false, confi
   }
 }
 
-module.exports = { list, plan, apply, applyPlan, POLICY_DECIDER, RECORD_LINE, policyVerdict, blockerClass, POLICY_STEPS, ALARM_CLASS, alarmItems, latchItem, withManualSteps, LANE_CHANGE, HOLD_OPTION, alarmOptions, openAlarms, decisions, dependencyLine, EXIT, DECISION_CODES };
+module.exports = { list, plan, apply, applyPlan, POLICY_DECIDER, REFUSAL_DECIDER, refusalApproval, refusalsOf, readBlocker, RECORD_LINE, policyVerdict, blockerClass, POLICY_STEPS, ALARM_CLASS, alarmItems, latchItem, withManualSteps, LANE_CHANGE, HOLD_OPTION, alarmOptions, openAlarms, decisions, dependencyLine, EXIT, DECISION_CODES };

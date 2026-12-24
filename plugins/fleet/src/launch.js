@@ -335,7 +335,10 @@ function buildPrompt(cfg, { issue, id, sc, workerId, target, attempt, reason, ha
 // --disallowedTools, each rule its own argv element after the flag (F-D2).
 // They add to the repo's settings; --setting-sources is not touched, so the
 // repo's hooks still load.
-function buildArgs(cfg, { prompt, tier, sessionId, terminal = 'detached', target }) {
+// packageAllow: the package's own rules (state.packageAllow[<id>], set by
+// `fleet unblock` allow for this package, F0.9), after the target's, for this
+// package's launches only.
+function buildArgs(cfg, { prompt, tier, sessionId, terminal = 'detached', target, packageAllow = [] }) {
   const args = terminal === 'tmux'
     ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose']
     : ['-p', prompt, '--output-format', 'json'];
@@ -345,7 +348,8 @@ function buildArgs(cfg, { prompt, tier, sessionId, terminal = 'detached', target
   if (model) args.push('--model', model);
   if (cfg.isolateWorkers) args.push('--setting-sources', 'project,local');
   const perms = (target && target.permissions) || { allow: [], deny: [] };
-  if (perms.allow.length) args.push('--allowedTools', ...perms.allow);
+  const allow = [...perms.allow, ...(packageAllow || []).filter(x => !perms.allow.includes(x))];
+  if (allow.length) args.push('--allowedTools', ...allow);
   if (perms.deny.length) args.push('--disallowedTools', ...perms.deny);
   return args;
 }
@@ -532,7 +536,7 @@ function spawnInTmux(cfg, req, record, args, prompt) {
 }
 
 // launch(cfg, tracker, store, req, persist) -> { ok, session } | { ok:false, stage, error }
-// req: { issue, id, sc, workerId, attempt, tier, reason, dryRun }
+// req: { issue, id, sc, workerId, attempt, tier, reason, dryRun, packageAllow? }
 // persist(record) is called with status 'launching' before the spawn and
 // 'running' after it, so the state file always leads the process.
 function launch(cfg, tracker, store, req, persist) {
@@ -571,7 +575,7 @@ function launch(cfg, tracker, store, req, persist) {
   const handoffPresent = fs.existsSync(path.join(prep.worktree, 'HANDOFF.md'))
     || fs.existsSync(path.join(prep.worktree, '.agentic', 'cells', ...req.sc.branch.split('/'), 'HANDOFF.md'));
   const prompt = buildPrompt(cfg, { issue: req.issue, id: req.id, sc: req.sc, workerId: req.workerId, target, attempt, reason: req.reason, handoffPresent, worktree: prep.worktree, standards: worktreeStandards });
-  const args = buildArgs(cfg, { prompt, tier: req.tier, sessionId, terminal: cfg.workerTerminal, target });
+  const args = buildArgs(cfg, { prompt, tier: req.tier, sessionId, terminal: cfg.workerTerminal, target, packageAllow: req.packageAllow });
 
   const record = {
     issue: req.issue.number, id: req.id, worker: req.workerId, mode, target: target.repo,

@@ -31,6 +31,7 @@ const { run, spawnDetached } = require('./exec');
 const scope = require('./scope');
 const provenance = require('./provenance');
 const launchMod = require('./launch');
+const { packageAllowFor } = require('./store');
 
 // A claim's own refusal carries source 'claim'; one from launch.js (preflight,
 // prepareWorktree) is passed through as it is, and is named launch-<stage>
@@ -127,7 +128,9 @@ function start(cfg, { issue, id, sc, worker, target, interactive, plan, prompt, 
   const logPath = `${base}.log`;
   const exitPath = `${base}.exit`;
   const tier = (sc.execution && sc.execution.model) || 'default';
-  const args = launchMod.buildArgs(cfg, { prompt, tier, sessionId: crypto.randomUUID(), target });
+  // The package's own allow rules (F0.9), as a cycle launch carries them.
+  const packageAllow = packageAllowFor(cfg.stateDir, id);
+  const args = launchMod.buildArgs(cfg, { prompt, tier, sessionId: crypto.randomUUID(), target, packageAllow });
   const { pid } = spawnDetached(cfg.bins.claude, args, { cwd: worktree, env, logPath, exitPath });
   return { ok: true, plan, prompt, pid, logPath, exitPath };
 }
