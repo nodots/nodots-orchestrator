@@ -26,6 +26,10 @@ const EMPTY = () => ({
   closed: null,     // { at, by, reason, forced, overridden } once fleet close ran (close.js)
   lastCycleId: null,
   unposted: [],     // cycle ids whose report has not reached the epic yet
+  // policyDecisions: { <package id, or the item id for the latch>: n }, the
+  // decide stage's attempts per package (cycle.js decideStage, F0.7), read by
+  // unblock.policyVerdict against decisionPolicyMaxPerPackage. Absent until the
+  // stage first applies an item; a package's entry is dropped once its PR merges.
 });
 
 function bootId() {

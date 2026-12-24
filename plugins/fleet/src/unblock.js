@@ -4,8 +4,10 @@
  * `fleet unblock` (UW): the fleet's blocked items, each with its options and
  * the recommended one, and the plan that applies a chosen option.
  *
- *   list(cfg, { store, tracker }) -> { items }
- *   plan(cfg, item, optionKey, note, { tracker }) -> { steps } (throws EUSAGE)
+ *   list(cfg, { store, tracker, state? }) -> { items }
+ *   plan(cfg, item, optionKey, note, { tracker, by? }) -> { steps } (throws EUSAGE)
+ *   applyPlan(cfg, item, plan, { state, tracker, configFile }) -> { ok, ran, failed?, notRun?, summary }
+ *     (no lock, no load, no save: the cycle's decide stage and apply both use it)
  *   apply(cfg, { item, option, note, apply }, { store, tracker }) -> { exit, summary, report }
  *
  * The sources of a blocked item:
@@ -33,7 +35,8 @@
  * A plan is a list of steps, run in order by apply; the first that fails stops
  * the plan, and the report says which steps ran. A step is never retried and
  * never replaced by another method.
- *   record   one comment on the epic: "<id> decided (coordinator <login>, <date>): <option>. <note>"
+ *   record   one comment on the epic: "<id> decided (coordinator <login>, <date>): <option>. <note>",
+ *            or, from the decide stage, "<id> decided (policy recommended, <date>): <option>."
  *   unpark   in the package worktree: git rm BLOCKER.md, commit that path only,
  *            plain push of the branch (no --force, no --no-verify)
  *   rework   on the package's open PR: "REWORK: <login> @ <pushed head sha>"
@@ -52,7 +55,8 @@
  *            resume; escalation-cap: budget; no-progress, label-foreign-actor
  *            and blocker-overdue: epic; a held package: scope.
  *   policy   policyVerdict(cfg, item, counts): "apply" or "stay (<why>)", what
- *            the decision policy would do with the item. Nothing here applies it.
+ *            the decision policy would do with the item. The cycle's decide
+ *            stage (src/cycle.js decideStage) applies it, through applyPlan.
  *
  * Exit: 0 planned or applied · 1 a step failed, or no such item · 64 usage ·
  * 70 a read failed · 79 another cycle holds the lock.
@@ -75,7 +79,10 @@ const ALARM_CLASS = { 'escalation-cap': 'budget', 'no-progress': 'epic', 'label-
 // The step kinds the decision policy may run. Any other kind (manual, config,
 // and any kind added later) leaves the item for a person.
 const POLICY_STEPS = ['record', 'unpark', 'rework', 'label', 'resume'];
-const RECORD_LINE =/^(.+?) decided \(coordinator [^,]+, [0-9-]+\): (.*)$/;
+// Who decided, as the record step writes it: a coordinator by hand, or the
+// cycle's decide stage under decisionPolicy "recommended" (POLICY_DECIDER).
+const POLICY_DECIDER = 'policy recommended';
+const RECORD_LINE = /^(.+?) decided \((?:coordinator [^,]+|policy recommended), [0-9-]+\): (.*)$/;
 
 function usageError(msg) { const e = new Error(msg); e.code = 'EUSAGE'; return e; }
 function readError(msg) { const e = new Error(msg); e.code = 'EREAD'; return e; }
@@ -260,8 +267,10 @@ function dependencyLine(body) {
   return null;
 }
 
-function list(cfg, { store, tracker }) {
-  const state = store.load();
+// list(cfg, { store, tracker, state }): state, when given, is read in place of
+// store.load() (the cycle's in-memory state).
+function list(cfg, { store, tracker, state: given = null }) {
+  const state = given || store.load();
   const issuesR = tracker.listIssues(cfg.repo, { label: cfg.programLabel });
   if (!issuesR.ok) throw readError(`issue list for ${cfg.repo} failed: ${issuesR.error}`);
   const issues = issuesR.issues.filter(i => scope.partOf(i.body) === cfg.epic);
@@ -431,8 +440,10 @@ function policyVerdict(cfg, item, counts = {}) {
   return 'apply';
 }
 
-// The plan of one option:its steps, each with what it will do.
-function plan(cfg, item, key, note, { tracker, now = () => Date.now() }) {
+// The plan of one option: its steps, each with what it will do. by, when set,
+// is who decided in place of "coordinator <login>" (POLICY_DECIDER), and the
+// record line ends at the option label: the note is then the resume reason only.
+function plan(cfg, item, key, note, { tracker, now = () => Date.now(), by = null }) {
   const o = item.options.find(x => x.key === key);
   if (!o) throw usageError(`${item.id} has no option ${JSON.stringify(key)}; its options are ${item.options.map(x => x.key).join(', ') || 'none'}${item.goto ? `; decide ${item.goto} instead` : ''}`);
   const text = typeof note === 'string' ? note.trim() : '';
@@ -441,7 +452,7 @@ function plan(cfg, item, key, note, { tracker, now = () => Date.now() }) {
   if (!me.ok) throw readError(`the login gh runs as cannot be read: ${me.error}`);
   const date = new Date(now()).toISOString().slice(0, 10);
   const label = o.freeText ? 'free-text decision' : o.label;
-  const body = `${item.decisionId} decided (coordinator ${me.login}, ${date}): ${label.replace(/[.\s]+$/, '')}.${text ? ` ${text}` : ''}`;
+  const body = `${item.decisionId} decided (${by || `coordinator ${me.login}`}, ${date}): ${label.replace(/[.\s]+$/, '')}.${text && !by ? ` ${text}` : ''}`;
   const steps = o.steps.map(s => {
     if (s.kind === 'record') return { kind: 'record', repo: cfg.repo, issue: cfg.epic, body, detail: `comment on ${cfg.repo}#${cfg.epic}: ${body}` };
     if (s.kind === 'unpark') return { kind: 'unpark', path: item.blocker.path, detail: `git rm ${item.blocker.path}, commit it alone, plain push` };
@@ -463,7 +474,7 @@ const why = r => r.error || r.stderr.trim() || `exit ${r.status}`;
 
 // runStep -> { ok, ...result } | { ok:false, error }
 function runStep(cfg, step, ctx) {
-  const { tracker, store, session, configFile } = ctx;
+  const { tracker, state, session, configFile } = ctx;
   if (step.kind === 'record') {
     const r = tracker.comment(step.repo, step.issue, step.body);
     return r.ok ? { ok: true, url: r.url || null } : { ok: false, error: r.error };
@@ -504,12 +515,34 @@ function runStep(cfg, step, ctx) {
   }
   if (step.kind === 'manual') return { ok: true, manual: true, url: step.url };
   if (step.kind === 'resume') {
-    const state = store.load();
+    // On the state object the caller holds; the caller saves it.
     const was = resumeLatch(state, step.reason);
-    store.save(state);
     return { ok: true, was };
   }
   return { ok: false, error: `unknown step kind ${step.kind}` };
+}
+
+// applyPlan(cfg, item, plan, { state, tracker, configFile }) -> { ok, ran, failed?, notRun?, summary }
+// Runs the plan's steps in order on the state object passed in: it takes no
+// lock, and loads and saves nothing. The first step that fails stops the plan.
+// The caller holds the cycle lock and saves the state.
+function applyPlan(cfg, item, p, { state, tracker, configFile }) {
+  const session = item.source === 'blocker' ? state.sessions[item.issue] : null;
+  const ctx = { tracker, state, session, configFile, item, pushed: null };
+  const ran = [];
+  for (let n = 0; n < p.steps.length; n++) {
+    const s = p.steps[n];
+    const r = runStep(cfg, s, ctx);
+    ran.push({ step: s.kind, detail: s.detail, ...r });
+    if (!r.ok) {
+      const notRun = p.steps.slice(n + 1).map(x => x.kind);
+      return {
+        ok: false, ran, failed: { step: s.kind, n: n + 1, error: r.error }, notRun,
+        summary: `${item.id}: step ${n + 1} (${s.kind}) failed: ${r.error}; ran ${ran.filter(x => x.ok).map(x => x.step).join(', ') || 'nothing'}; not run: ${notRun.join(', ') || 'nothing'}`,
+      };
+    }
+  }
+  return { ok: true, ran, summary: `${item.id}: applied ${p.option.key} (${ran.map(x => x.step).join(', ')})` };
 }
 
 // apply(cfg, { item, option, note, apply, configFile }, { store, tracker }) -> { exit, summary, report }
@@ -537,23 +570,22 @@ function apply(cfg, { item: id, option: key, note, apply: doApply = false, confi
   const lock = store.lock(cfg.maxCycleMinutes * 60000);
   if (!lock.ok) { report.locked = lock.reason; return done(EXIT.locked, `${lock.reason}; nothing written`); }
   try {
-    const session = item.source === 'blocker' ? store.load().sessions[item.issue] : null;
-    const ctx = { tracker, store, session, configFile, item, pushed: null };
-    report.ran = [];
-    for (let n = 0; n < p.steps.length; n++) {
-      const s = p.steps[n];
-      const r = runStep(cfg, s, ctx);
-      report.ran.push({ step: s.kind, detail: s.detail, ...r });
-      if (!r.ok) {
-        report.failed = { step: s.kind, error: r.error };
-        report.notRun = p.steps.slice(n + 1).map(x => x.kind);
-        return done(EXIT.failed, `${id}: step ${n + 1} (${s.kind}) failed: ${r.error}; ran ${report.ran.filter(x => x.ok).map(x => x.step).join(', ') || 'nothing'}; not run: ${report.notRun.join(', ') || 'nothing'}`);
-      }
+    const state = store.load();
+    const before = JSON.stringify(state);
+    const out = applyPlan(cfg, item, p, { state, tracker, configFile });
+    // Saved only when a step changed it (resume), so a plan with no state step
+    // leaves state.json as it was.
+    if (JSON.stringify(state) !== before) store.save(state);
+    report.ran = out.ran;
+    if (!out.ok) {
+      report.failed = { step: out.failed.step, error: out.failed.error };
+      report.notRun = out.notRun;
+      return done(EXIT.failed, out.summary);
     }
-    return done(EXIT.ok, `${id}: applied ${key} (${report.ran.map(x => x.step).join(', ')})`);
+    return done(EXIT.ok, out.summary);
   } finally {
     store.unlock();
   }
 }
 
-module.exports = { list, plan, apply, policyVerdict, blockerClass, POLICY_STEPS, ALARM_CLASS, alarmItems, latchItem, withManualSteps, LANE_CHANGE, HOLD_OPTION, alarmOptions, openAlarms, decisions, dependencyLine, EXIT, DECISION_CODES };
+module.exports = { list, plan, apply, applyPlan, POLICY_DECIDER, RECORD_LINE, policyVerdict, blockerClass, POLICY_STEPS, ALARM_CLASS, alarmItems, latchItem, withManualSteps, LANE_CHANGE, HOLD_OPTION, alarmOptions, openAlarms, decisions, dependencyLine, EXIT, DECISION_CODES };
