@@ -1,5 +1,35 @@
 # Release notes
 
+## agentic-work-packages 1.12.0, fleet 0.13.0 (2026-12-25)
+
+Program F (#492): workers that stop less. Worker permissions and environment come from fleet config, config is layered (shipped, user, fleet file), idle and parked workers are reaped, and an opt-in decision policy applies the recommended option of eligible blocked items. agentic-work-packages bumps because the worker contract and `references/coordination.md` gain the `Class:` field (F0.6) and `references/scope-contract.md` gains `execution.env` (F0.4).
+
+### What is in this release
+
+- **Worker permissions from config** (#485, #496). `targets[i].permissions { allow, deny, defaults }` reaches each worker as `--allowedTools` and `--disallowedTools`, one rule per argument, for detached and tmux workers and for `fleet claim`. Fleet ships `DEFAULT_WORKER_ALLOW` and `DEFAULT_WORKER_DENY`; `defaults: false` drops the shipped allow list. See `plugins/fleet/CONFIG.md`.
+- **Unknown config keys are refused** (#496). A top-level, `targets[i]` or `workers.<id>` key fleet does not read fails validation, naming the key.
+- **Worker environment** (#491, #500). `targets[i].env` (config) and `execution.env` (`SCOPE.json`) set variables in the worker's environment, package over target. `FLEET_*`, `CLAUDECODE` and credential-like names are refused. Fleet ships `NODE_OPTIONS=--max-old-space-size=6144` when neither the inherited environment nor config sets it; `""` removes a variable.
+- **Layered config** (#487, #502). A user file, `FLEET_USER_CONFIG` or else `~/.config/fleet/defaults.json`, sits between the shipped defaults and the fleet file. `fleet doctor` prints each effective setting and its layer; `--json` prints `{ checks, effectiveConfig }`.
+- **A worker that parks after opening its PR is reaped as parked** (#488, #497). An open PR with a `BLOCKER.md` of a known `Kind` is `parked`, and its ask is listed by `fleet unblock`.
+- **The relay ends an idle tmux worker** (#489, #498). After the last result, a worker that writes nothing for `FLEET_RELAY_IDLE_EXIT_MS` (default 60000) gets SIGTERM, then SIGKILL. `fleet status` shows `last result <time>`.
+- **Refused commands** (#494, #490, #499, #505). Reap records the commands the worker's permission rules refused. A refusal that matches an effective allow rule, and no deny rule, re-dispatches the package once per rule; otherwise `fleet unblock` asks for the exact rule, for the package (`package-allow`) or the target (`config-allow`). The report gains a **Refused commands** section.
+- **Decision classes and the decision policy** (#493, #486, #503, #504). `BLOCKER.md` takes a `Class:` field; each `fleet unblock list` item has a class and a policy verdict. With `decisionPolicy: "recommended"`, the cycle applies the recommended option of items whose class is in `decisionPolicyAllow`, at most `decisionPolicyMaxPerPackage` times per package, and records each decision on the epic. Allow-rule steps are never applied by the policy.
+- **Gate FV0** (#495, #506): whole-cycle tests for layers, refusals, the post-PR blocker, the idle exit and the policy.
+- **CI selects fewer tests** (#483, #484). A `plugin.json` change runs the install and config tests; a script change runs its own test and the scripts tests that name it.
+
+### Upgrade notes
+
+- **`targets[i].workerAllow` now fails.** It was never read. Move its rules to `targets[i].permissions.allow`.
+- **A misspelled or unknown key now fails** where it was ignored. Run `fleet doctor` before upgrading a daemon.
+- **Workers now get the shipped allow and deny lists** on their command line. Set `permissions.defaults: false` to drop the shipped allow list.
+- **The decision policy is opt-in.** Without `decisionPolicy`, every item stays for a person, as in 0.12.
+
+### Known issues
+
+- **A second `REWORK` at an unchanged head is ignored** (#501), including one that the escalation cap held.
+- **Workers cannot write under `.claude/`**, so a package whose lane includes `.claude/worker-contract.md` needs the coordinator to make that change.
+- **`fleet install` does not write `extraKnownMarketplaces`.** A machine without the plugin installed is untested.
+
 ## fleet 0.12.1 (2026-12-22)
 
 A fix to `fleet doctor`. agentic-work-packages is unchanged at 1.11.0.
