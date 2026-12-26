@@ -233,6 +233,11 @@ Every cycle ends in exactly one outcome (the cycle contract):
     commits these are. Nothing was launched; the dry run and `fleet doctor`
     report the same check. `launch-identity-unreadable` means git could not
     read the config at all; the detail says why.
+  - `launch-contract-unreadable`: the plugin's worker contract
+    (`assets/worker-contract.md`) could not be read. A worktree without its own
+    `.claude/worker-contract.md` gets that file inlined in its prompt, so
+    nothing was launched. Reinstall or repair the plugin; the detail names the
+    file.
   - `launch-integration-branch-missing`: the target names an
     `integrationBranch` its local clone has no `origin/` ref for. The detail
     names the branch and the command that creates it from the default branch,

@@ -124,8 +124,13 @@ SHA2=$(remote_sha feat/t1-2-second)
 assert_ne "none" "$SHA2" "B: setup: the new worktree's claim was pushed"
 wait_for_file "$TMP/claude-log/T1.2.1.argv"
 ARGV=$(cat "$TMP/claude-log/T1.2.1.argv")
-assert_contains "$ARGV" "Follow the worker contract at $PLUGIN_CONTRACT, in order." "B: with no .claude/worker-contract.md in the worktree, the prompt names the plugin's copy"
-assert_not_contains "$ARGV" ".claude/worker-contract.md" "B: and not the in-repo path"
+assert_contains "$ARGV" "Follow the worker contract at the end of this prompt" "B: with no .claude/worker-contract.md in the worktree, the prompt carries the plugin's contract"
+assert_contains "$ARGV" "$(sed -n 1p "$PLUGIN_CONTRACT")" "B: its text inlined"
+assert_contains "$ARGV" "=== end of worker contract ===" "B: whole, to its end marker"
+# The contract's own text may name either path; the lines fleet writes may not.
+PRE=$(printf '%s\n' "$ARGV" | sed '/^=== worker contract ===$/,$d')
+assert_not_contains "$PRE" "$PLUGIN_CONTRACT" "B: and no path for the worker to read"
+assert_not_contains "$PRE" ".claude/worker-contract.md" "B: and not the in-repo path"
 wait_exit 11-1 && _pass "B: the silent worker exited" || _fail "B: the silent worker exited" "no exit file"
 : > "$TMP/git.log"
 OUT=$(FLEET_ONLY_ISSUE=11 fleet cycle --apply --json 2>/dev/null)

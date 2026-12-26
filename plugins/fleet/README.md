@@ -813,9 +813,13 @@ one entry there:
 
 The marketplace is the one `pluginRoot` comes from. Every other key and entry
 in the file is kept; a target without the file gets one holding this entry.
-No hook or contract is copied: launch falls back to the plugin's
-`assets/worker-contract.md` when the worktree has none. This route needs the
-plugin installed on the machine that runs the worker.
+No hook or contract is copied: when the worktree has no
+`.claude/worker-contract.md`, launch inlines the plugin's
+`assets/worker-contract.md` at the end of the worker's prompt, so the worker
+never reads the plugin cache, which an isolated worker with no prompts has no
+permission for. A launch whose plugin copy cannot be read is refused as
+`launch-contract-unreadable`. This route needs the plugin installed on the
+machine that launches the worker.
 
 `fleet install --copy` commits copies of the worker files instead, for a
 worker that must run without the plugin installed:

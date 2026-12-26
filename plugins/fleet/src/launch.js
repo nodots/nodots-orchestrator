@@ -287,7 +287,12 @@ function standardsLines(target, title, sc, manifest) {
 // worker stops at a "[VERIFY]:" PR the queue picks up. These lines replace the
 // contract's "[READY]:" title and VERIFIED stamp; "[READY]" is never said.
 // The worker cannot read outside its worktree, so the in-repo contract wins
-// when the worktree has one; the plugin's copy is named only when it does not.
+// when the worktree has one. Without one, the plugin's copy is inlined at the
+// end of the prompt: a target repo needs no copy of its own, and an isolated
+// worker (no prompts, --setting-sources project,local) is never asked to read
+// a file under the plugin cache it has no permission for. preflight refuses a
+// launch whose plugin copy cannot be read, so the path below is named only to
+// a direct caller that skipped preflight.
 // standards: the worktree's validated manifest ({ manifest }); launch() passes
 // it whenever the target's standards is not "off", and refuses the launch when
 // it cannot. Absent, the prompt carries no standards lines.
@@ -298,9 +303,14 @@ function buildPrompt(cfg, { issue, id, sc, workerId, target, attempt, reason, ha
   const queued = Boolean(target.verify);
   const title = queued ? `[VERIFY]: ${id}` : `[READY]: ${id}`;
   const inRepo = Boolean(worktree) && fs.existsSync(path.join(worktree, '.claude', 'worker-contract.md'));
+  const inline = inRepo ? null : readContract(cfg);
   const lines = [
     `You are worker ${workerId} executing work package ${id} (issue #${issue.number} in ${cfg.repo}) in repository ${target.repo}.`,
-    `Follow the worker contract at ${inRepo ? '.claude/worker-contract.md in this worktree' : cfg.contractPath}, in order. It governs everything below.`,
+    inRepo
+      ? 'Follow the worker contract at .claude/worker-contract.md in this worktree, in order. It governs everything below.'
+      : inline.ok
+        ? `Follow the worker contract at the end of this prompt, between "${CONTRACT_BEGIN}" and "${CONTRACT_END}", in order. It governs everything below. Do not look for a copy of it on disk.`
+        : `Follow the worker contract at ${cfg.contractPath}, in order. It governs everything below.`,
     `Your lane is .agentic/cells/${sc.branch}/SCOPE.json in this worktree. Execution pattern: ${(sc.execution && sc.execution.pattern) || 'solo'}.`,
     ...(standards ? standardsLines(target, title, sc, standards.manifest) : []),
     `Read the package with: gh issue view ${issue.number} --repo ${cfg.repo}`,
@@ -321,7 +331,24 @@ function buildPrompt(cfg, { issue, id, sc, workerId, target, attempt, reason, ha
     lines.push(`No GitHub Actions workflow verifies ${target.repo}. Verification for this target: ${target.ci.verifiedBy}. Your VERIFIED stamp must come from that run, not from a pipeline.`);
   }
   if (attempt > 1) lines.push(`This is attempt ${attempt}.${handoffPresent ? ' HANDOFF.md is present: read it first, you are resuming.' : ''}${reason ? ` The previous attempt ended with: ${reason}.` : ''}`);
+  if (inline && inline.ok) lines.push('', CONTRACT_BEGIN, inline.text.replace(/\n+$/, ''), CONTRACT_END);
   return lines.join('\n');
+}
+
+const CONTRACT_BEGIN = '=== worker contract ===';
+const CONTRACT_END = '=== end of worker contract ===';
+
+// readContract(cfg) -> { ok, text } | { ok:false, error }: the plugin's copy
+// of the worker contract (cfg.contractPath, config.js), read by fleet, which
+// the worker itself may not be permitted to read.
+function readContract(cfg) {
+  try {
+    const text = fs.readFileSync(cfg.contractPath, 'utf8');
+    if (!text.trim()) return { ok: false, error: `${cfg.contractPath} is empty` };
+    return { ok: true, text };
+  } catch (e) {
+    return { ok: false, error: `cannot read ${cfg.contractPath}: ${e.message}` };
+  }
 }
 
 // A tmux worker (cfg.workerTerminal) takes its prompt as the first stream-json
@@ -636,6 +663,11 @@ function preflight(cfg, target, issue, sc, deps) {
 
   const identity = readIdentity(cfg.bins.git, target.localPath);
   if (!identity.ok) return identity;
+
+  // The prompt inlines the plugin's worker contract (buildPrompt); a launch
+  // without it would tell the worker to follow a contract it cannot see.
+  const contract = readContract(cfg);
+  if (!contract.ok) return { ok: false, stage: 'contract-unreadable', error: `the worker contract is not readable, so no worker is launched: ${contract.error}` };
 
   // Unattended edits are only as safe as the CI that catches them. Blast
   // radius is not measured here; see references/scope-contract.md.
