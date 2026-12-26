@@ -54,6 +54,7 @@ start ui --config "$FX/fleet/fleet.config.json"
 PK=$(get "/api/fleets/fleet/packages")
 assert_eq '[{"code":"unlaunchable","detail":"SCOPE.json block is not valid JSON"}]' "$(row "$PK" P1.8 'p.alarms')" "A: P1.8's unlaunchable alarm in the newest record is on its row"
 assert_eq '[{"code":"escalation-cap","detail":"P1.3 has been re-dispatched 2 time(s); last: review-failed. Holding."}]' "$(row "$PK" P1.3 'p.alarms')" "A: P1.3's escalation-cap alarm is on its row"
+assert_eq 'launch-trust|./api is not a trusted workspace' "$(row "$PK" P1.5 'p.alarms.map(a => a.code + "|" + a.detail.split(",")[0]).join(";")')" "A: queued P1.5's launch-trust alarm in the newest record is on its row"
 assert_eq '[]' "$(row "$PK" P1.4 'p.alarms')" "A: P1.4's wip-cap alarm is only in older records: not on its row"
 assert_eq '[]' "$(row "$PK" P1.2 'p.alarms')" "A: P1.2's worker-vanished alarm is only in an older record: not on its row"
 assert_eq "true" "$(printf '%s' "$PK" | js 'b.packages.every(p => Array.isArray(p.alarms))')" "A: every row has an alarms array"

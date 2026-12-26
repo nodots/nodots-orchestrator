@@ -182,7 +182,7 @@ assert_eq "400" "$(code "/api/fleets/$ID/cycles?limit=two")" "cycles?limit=two: 
 # --- /api/fleets/:id/alarms -----------------------------------------------------------------
 AL=$(get "/api/fleets/$ID/alarms")
 assert_eq "20261128T080000Z-0005" "$(printf '%s' "$AL" | js 'b.newest')" "alarms: judged against the newest record"
-assert_eq "escalation-cap#13@20261127T080000Z-0004,latched#@20261128T080000Z-0005,unlaunchable#18@20261125T080000Z-0002" \
+assert_eq "escalation-cap#13@20261127T080000Z-0004,latched#@20261128T080000Z-0005,launch-trust#15@20261128T080000Z-0005,unlaunchable#18@20261125T080000Z-0002" \
   "$(printf '%s' "$AL" | js 'b.open.map(a => a.code + "#" + (a.issue ?? "") + "@" + a.firstSeen).sort().join(",")')" \
   "alarms: each alarm in the newest record is open, with the first cycle it appeared in"
 assert_eq "pulls-failed#@20261124T080000Z-0001,wip-cap#14@20261125T080000Z-0002,worker-vanished#12@20261126T080000Z-0003" \
