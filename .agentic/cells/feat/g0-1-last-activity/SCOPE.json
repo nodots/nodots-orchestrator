@@ -12,7 +12,8 @@
     "plugins/fleet/tests/fixtures/ui/**",
     "plugins/fleet/tests/ui-last-activity.test.sh",
     "plugins/fleet/tests/fixtures/ui-last-activity/**",
-    "plugins/fleet/tests/gitea.test.sh"
+    "plugins/fleet/tests/gitea.test.sh",
+    "plugins/fleet/tests/fixtures/uv0/packages.expected.json"
   ],
   "forbiddenPaths": [
     "plugins/fleet/src/config.js",
