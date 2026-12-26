@@ -31,6 +31,7 @@
 //   race.json     {"<n>": {after, body}}: once `issue view <n>` has run <after> times,
 //                 the stored body of <n> becomes <body> (a person's edit between reads)
 //   fail.json     {"edit-body": true}: `issue edit --body-file` fails and writes nothing
+//   activity.json {"<n>": {createdAt?, nodes: [...]}} for the last-activity query (see below)
 // `issue list --label <l>` lists only the issues carrying <l>. `api graphql`
 // answers the PRs-by-head query from prs.json (see below).
 // Branches, BLOCKER.md and .claude/standards.json come from the bare remote at
@@ -234,6 +235,32 @@ if (a === 'api' && b === 'graphql') {
   const vars = {};
   for (const v of flags('-f')) { const i = v.indexOf('='); vars[v.slice(0, i)] = v.slice(i + 1); }
   const repo = `${vars.owner}/${vars.name}`;
+  // The last-activity query (tracker.js lastActivityMany): each -F n<i>=<number>
+  // is alias a<i>, issueOrPullRequest(number:) with an `...on Issue` or an
+  // `...on PullRequest` fragment holding timelineItems(last:<k>,itemTypes:[...]).
+  // Answered from activity.json
+  // {"<n>": {createdAt?, nodes: [{__typename, ...}]}}, oldest first: the nodes
+  // whose __typename is one of the alias's itemTypes, the last <k> of them. A
+  // number absent has no events. activity.json of "fail" fails the call. Logged
+  // to reads.log as "activity <repo> <n>,<n>,...".
+  if (/timelineItems\(/.test(vars.query || '')) {
+    const nums = {};
+    for (const v of flags('-F')) { const i = v.indexOf('='); nums[v.slice(0, i)] = Number(v.slice(i + 1)); }
+    fs.appendFileSync(path.join(DIR, 'reads.log'), `activity ${repo} ${Object.values(nums).join(',')}\n`);
+    const all = rd('activity.json', {});
+    if (all === 'fail') { process.stderr.write('gh: HTTP 502: Bad Gateway (activity.json)\n'); process.exit(1); }
+    const snake = t => t.replace(/([a-z])([A-Z])/g, '$1_$2').toUpperCase();
+    const repository = {};
+    const field = /a(\d+):issueOrPullRequest\(number:\$n\d+\)\{\.\.\.on (Issue|PullRequest)\{[^{}]*?timelineItems\(last:(\d+),itemTypes:\[([A-Z_,]+)\]\)/g;
+    for (const m of (vars.query || '').matchAll(field)) {
+      const n = nums[`n${m[1]}`];
+      const types = m[4].split(',');
+      const entry = all[n] || { nodes: [] };
+      const nodes = (entry.nodes || []).filter(x => types.includes(snake(x.__typename))).slice(-Number(m[3]));
+      repository[`a${m[1]}`] = { number: n, ...(m[2] === 'PullRequest' ? { createdAt: entry.createdAt || null } : {}), timelineItems: { nodes } };
+    }
+    out({ data: { repository } }); process.exit(0);
+  }
   // The PR-comments query (tracker.js listCommentsMany): each -F n<i>=<number>
   // is alias c<i>, that PR's comments from comments.json. Logged to reads.log
   // as "comments-many <repo> <n>,<n>,...".

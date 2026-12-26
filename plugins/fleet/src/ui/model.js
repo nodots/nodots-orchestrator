@@ -9,7 +9,9 @@
  *   - local state:    Store.load(), and the cycle records in <stateDir>/cycles/
  *   - tracker reads:  through Tracker, the host repo's issues (the epic's
  *                     packages), each target's PRs, and the comments on each
- *                     package's PR (for its VERIFIED stamp), batched per repo.
+ *                     package's PR (for its VERIFIED stamp), batched per repo,
+ *                     and each package's last activity (readActivity), batched
+ *                     per repo; a failed activity read leaves its rows null.
  *                     Read in a worker thread (offload.js), so one fleet's
  *                     read holds no other request. Cached per config for 30 s;
  *                     refresh reads again.
@@ -120,6 +122,9 @@ function rowsOf(data, { stampMod, ownedIds, sessions }) {
       // Merged: the sync's cell:merged label, or the package PR merged.
       merged: status === 'cell:merged' || Boolean(pr && String(pr.state).toUpperCase() === 'MERGED'),
       session: Boolean(sessions[i.number]),
+      // What last happened to the package and when (readActivity); null when
+      // the read supplies none, as a peer's does not.
+      lastActivity: (data.lastActivity && data.lastActivity[i.number]) || null,
       // A work package: a cell: label, or a SCOPE.json block (even a broken
       // one). An issue with neither (a gate, a decision, a bug) is not one.
       package: status !== null || !(d.problems.length === 1 && d.problems[0] === scope.NO_BLOCK),
@@ -178,7 +183,45 @@ function readLocal(cfg) {
     if (!c.ok) throw httpError(502, `${c.error}`);
     for (const n of Object.keys(c.comments)) comments[`${repo}#${n}`] = c.comments[n];
   }
-  return { issues, pulls, comments };
+  return { issues, pulls, comments, lastActivity: readActivity(tracker, cfg.repo, issues, pulls) };
+}
+
+// Each package's last activity, { <issue number>: { kind, text, at } | null }:
+// the newest of its issue's and its package PR's, in one batched read per repo
+// (tracker.js lastActivityMany). A read that fails is logged, adds no error to
+// the answer, and leaves null on every row it was to supply: the issue's
+// event alone is not the newest when its PR's could not be read.
+function readActivity(tracker, hostRepo, issues, pulls) {
+  const { newerEvent } = require('../tracker');
+  const want = new Map();   // repo -> { issues: [], pulls: [] }
+  const ask = (repo, kind, n) => {
+    if (!want.has(repo)) want.set(repo, { issues: [], pulls: [] });
+    want.get(repo)[kind].push(n);
+  };
+  const prOf = new Map();
+  for (const i of issues) {
+    ask(hostRepo, 'issues', i.number);
+    const d = scope.describe(i);
+    const pr = prForBranch(pulls, d.scope && d.scope.branch);
+    if (pr) { prOf.set(i.number, pr); ask(pr.repo, 'pulls', pr.number); }
+  }
+  const got = new Map();
+  for (const [repo, w] of want) {
+    let r;
+    try { r = tracker.lastActivityMany(repo, w); } catch (e) { r = { ok: false, error: e.message }; }
+    if (!r.ok) console.error(`fleet-ui: last activity for ${repo} not read, its rows show none: ${r.error}`);
+    got.set(repo, r.ok ? r : null);
+  }
+  const out = {};
+  for (const i of issues) {
+    const host = got.get(hostRepo);
+    const pr = prOf.get(i.number);
+    const prRead = pr ? got.get(pr.repo) : undefined;
+    if (!host || prRead === null) { out[i.number] = null; continue; }
+    const mine = host.issues[i.number] || null;
+    out[i.number] = pr ? newerEvent(mine, prRead.pulls[pr.number] || null) : mine;
+  }
+  return out;
 }
 
 // cached(cache, key, refresh, load) -> Promise<data>: the cached answer while
@@ -319,7 +362,7 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
       fetchedAt: s.packages.fetchedAt,
       peer: true,
       drop: true,
-      packages: s.packages.packages.map(r => ({ ...r, launchable: false })),
+      packages: s.packages.packages.map(r => ({ ...r, lastActivity: r.lastActivity || null, launchable: false })),
       edges: s.packages.edges,
       snapshot: { host: s.host, at: s.at, ageSeconds, stale: ageSeconds > minutes * 60 },
     };

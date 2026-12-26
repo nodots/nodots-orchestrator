@@ -10,7 +10,8 @@
  *           GraphQL query per HEADS_PER_QUERY branches), the open PRs against
  *           one base with their checks, comments and labels (the ready stage),
  *           PR view, PR checks, issue comments, an issue's timeline (who
- *           applied each label), the login gh runs as
+ *           applied each label), the last activity on issues and PRs (one
+ *           GraphQL query per ACTIVITY_PER_QUERY numbers), the login gh runs as
  *   writes: add/remove one label, post one comment, post one PR comment on a
  *           target repo, edit one PR title (the verify stage's retitle), add or
  *           remove one PR label (the ready stage's ready-for-review), merge
@@ -85,6 +86,94 @@ function pullsByHead(runGh, repo, branches) {
     pulls.push(...p.pulls);
   }
   return { ok: true, pulls };
+}
+
+// The last activity on issues and PRs (the Board's "what last happened"): one
+// GraphQL query per ACTIVITY_PER_QUERY numbers, each number an aliased
+// issueOrPullRequest(number:) field with the issue's or the PR's newest
+// timeline items of the counted types. The numbers are GraphQL variables.
+// ACTIVITY_LAST is 2, not 1: GitHub writes a merge as a MergedEvent and a
+// ClosedEvent at the same second, closed last, and the merge is the event.
+const ACTIVITY_PER_QUERY = 50;
+const ACTIVITY_LAST = 2;
+const ISSUE_ITEMS = ['LABELED_EVENT', 'UNLABELED_EVENT', 'ISSUE_COMMENT'];
+const PR_ITEMS = ['READY_FOR_REVIEW_EVENT', 'CONVERT_TO_DRAFT_EVENT', 'PULL_REQUEST_COMMIT', 'PULL_REQUEST_REVIEW',
+  'ISSUE_COMMENT', 'MERGED_EVENT', 'CLOSED_EVENT', 'REOPENED_EVENT'];
+const ACTIVITY_NODE = '__typename ...on LabeledEvent{createdAt label{name}} ...on UnlabeledEvent{createdAt label{name}} '
+  + '...on IssueComment{createdAt author{login}}';
+const ACTIVITY_PR_NODE = '__typename ...on IssueComment{createdAt author{login}} ...on ReadyForReviewEvent{createdAt} '
+  + '...on ConvertToDraftEvent{createdAt} ...on PullRequestCommit{commit{committedDate}} ...on PullRequestReview{createdAt state} '
+  + '...on MergedEvent{createdAt} ...on ClosedEvent{createdAt} ...on ReopenedEvent{createdAt}';
+
+// items: [{ kind: 'issue'|'pr', number }] -> the query text for one batch.
+function activityQuery(items) {
+  const vars = items.map((_, i) => `$n${i}:Int!`).join(',');
+  const fields = items.map((it, i) => (it.kind === 'pr'
+    ? `a${i}:issueOrPullRequest(number:$n${i}){...on PullRequest{number createdAt timelineItems(last:${ACTIVITY_LAST},itemTypes:[${PR_ITEMS.join(',')}]){nodes{...P}}}}`
+    : `a${i}:issueOrPullRequest(number:$n${i}){...on Issue{number timelineItems(last:${ACTIVITY_LAST},itemTypes:[${ISSUE_ITEMS.join(',')}]){nodes{...I}}}}`)).join(' ');
+  return `query($owner:String!,$name:String!,${vars}){repository(owner:$owner,name:$name){${fields}}} `
+    + `fragment I on IssueTimelineItems{${ACTIVITY_NODE}} fragment P on PullRequestTimelineItems{${ACTIVITY_PR_NODE}}`;
+}
+
+// A time as ISO 8601 UTC to the second (2026-11-20T13:00:00Z), or null.
+function utc(t) {
+  if (typeof t !== 'string' || !t) return null;
+  const ms = Date.parse(t);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+// One timeline node (GraphQL shape; forge/gitea.js maps Gitea's to it) ->
+// { kind, text, at, merged } for an issue (prNumber null) or PR #prNumber.
+// A node of a type not counted is null. A counted node with no time throws:
+// ranking it is not possible, and dropping it would pass an older event off
+// as the newest.
+function activityEvent(node, prNumber) {
+  if (!node || typeof node !== 'object') return null;
+  const pr = what => ({ kind: 'pr', text: `PR #${prNumber} ${what}` });
+  let e, t = node.createdAt;
+  switch (node.__typename) {
+    case 'LabeledEvent': if (prNumber !== null) return null; e = { kind: 'label', text: `labeled ${node.label && node.label.name}` }; break;
+    case 'UnlabeledEvent': if (prNumber !== null) return null; e = { kind: 'label', text: `unlabeled ${node.label && node.label.name}` }; break;
+    case 'IssueComment': e = { kind: 'comment', text: `comment by ${(node.author && node.author.login) || 'ghost'}` }; break;
+    case 'ReadyForReviewEvent': e = pr('ready for review'); break;
+    case 'ConvertToDraftEvent': e = pr('converted to draft'); break;
+    case 'PullRequestCommit': e = pr('commit pushed'); t = node.commit && node.commit.committedDate; break;
+    case 'PullRequestReview': e = pr(`review: ${String(node.state || '').toLowerCase().replace(/_/g, ' ')}`); break;
+    case 'MergedEvent': e = { ...pr('merged'), merged: true }; break;
+    case 'ClosedEvent': e = pr('closed'); break;
+    case 'ReopenedEvent': e = pr('reopened'); break;
+    default: return null;
+  }
+  if (prNumber === null && e.kind === 'pr') return null;
+  const at = utc(t);
+  if (!at) throw new Error(`a ${node.__typename} with no time: ${JSON.stringify(node).slice(0, 200)}`);
+  return { ...e, at };
+}
+
+// The newer of two events (either may be null). At the same time the later
+// argument wins, except that a merge is never displaced by its own close.
+function newerEvent(a, b) {
+  if (!a) return b || null;
+  if (!b) return a;
+  if (b.at > a.at) return b;
+  if (b.at < a.at) return a;
+  return a.merged && !b.merged ? a : b;
+}
+
+// One answered field -> the newest counted event of an issue or PR, or null.
+// A PR's own creation is its "opened" event.
+function activityOf(field, prNumber = null) {
+  let best = null;
+  if (prNumber !== null && field.createdAt) {
+    const at = utc(field.createdAt);
+    if (!at) throw new Error(`PR #${prNumber} has a createdAt that is not a time: ${field.createdAt}`);
+    best = { kind: 'pr', text: `PR #${prNumber} opened`, at };
+  }
+  for (const n of (field.timelineItems && field.timelineItems.nodes) || []) best = newerEvent(best, activityEvent(n, prNumber));
+  if (!best) return null;
+  const { merged, ...e } = best;
+  return e;
 }
 
 // `gh api --paginate` without --jq or --slurp prints each page's JSON array in
@@ -255,6 +344,37 @@ class Tracker {
     return { ok: true, comments };
   }
 
+  // The last activity on issues and PRs of <repo>:
+  //   { ok, issues: { <n>: { kind, text, at } | null }, pulls: { <n>: ... } }
+  // kind is label, pr or comment; at is ISO 8601 UTC. On GitHub, one GraphQL
+  // query per ACTIVITY_PER_QUERY numbers, issues and PRs together; on Gitea,
+  // each one's timeline (forge/gitea.js). Any failed read is { ok:false }.
+  lastActivityMany(repo, { issues = [], pulls = [] } = {}) {
+    const g = this.giteaFor(repo);
+    if (g) return g.error ? { ok: false, error: g.error, issues: {}, pulls: {} } : g.lastActivityMany(repo, { issues, pulls });
+    const items = [...[...new Set(issues)].map(number => ({ kind: 'issue', number })), ...[...new Set(pulls)].map(number => ({ kind: 'pr', number }))];
+    const out = { issues: {}, pulls: {} };
+    const [owner, name] = String(repo).split('/');
+    const fail = error => ({ ok: false, error: `activity query for ${repo}: ${error}`, issues: {}, pulls: {} });
+    for (let at = 0; at < items.length; at += ACTIVITY_PER_QUERY) {
+      const batch = items.slice(at, at + ACTIVITY_PER_QUERY);
+      const r = runJson(this.gh, ['api', 'graphql', '-f', `query=${activityQuery(batch)}`, '-f', `owner=${owner}`, '-f', `name=${name}`,
+        ...batch.flatMap((it, i) => ['-F', `n${i}=${it.number}`])]);
+      const answer = r.json && r.json.data && r.json.data.repository;
+      if (!answer) return fail(r.error || (r.stderr || '').trim() || `gh exited ${r.status}`);
+      for (let i = 0; i < batch.length; i++) {
+        const it = batch[i];
+        const f = answer[`a${i}`];
+        if (!f || !f.timelineItems) return fail(`no answer for #${it.number}`);
+        try {
+          if (it.kind === 'pr') out.pulls[it.number] = activityOf(f, it.number);
+          else out.issues[it.number] = activityOf(f);
+        } catch (e) { return fail(`#${it.number}: ${e.message}`); }
+      }
+    }
+    return { ok: true, ...out };
+  }
+
   // For each label name, the login of its latest `labeled` event. The timeline
   // is oldest first, so a later event overwrites an earlier one. A deleted
   // account's events carry no actor: its login is null, which no coordinator
@@ -384,4 +504,5 @@ class Tracker {
   }
 }
 
-module.exports = { Tracker, timelineEvents, pullsByHead, pullsByHeadArgs, HEADS_PER_QUERY, PRS_PER_HEAD };
+module.exports = { Tracker, timelineEvents, pullsByHead, pullsByHeadArgs, HEADS_PER_QUERY, PRS_PER_HEAD,
+  activityOf, activityEvent, newerEvent, ACTIVITY_PER_QUERY, ACTIVITY_LAST, ISSUE_ITEMS, PR_ITEMS };

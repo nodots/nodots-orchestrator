@@ -26,7 +26,8 @@
  *   label list   --repo R [--json name] [--jq '[.[].name]']
  *   label create NAME --repo R [--color C] [--description D]
  *   label edit   NAME --repo R [--color C] [--description D]
- *   api graphql  the PRs-by-head query of tracker.js pullsByHead
+ *   api graphql  the PRs-by-head query of tracker.js pullsByHead, and the
+ *                last-activity query of tracker.js lastActivityMany
  *   api repos/R[/...] for the paths and --jq filters the scripts use:
  *                branches, contents (BLOCKER.md presence, a raw manifest),
  *                issues/N/comments, the repo's default_branch
@@ -233,8 +234,28 @@ if (a === 'issue' && b === 'list') {
 } else if (a === 'api' && b === 'graphql') {
   // tracker.js pullsByHead: h<i> variables, alias p<i> per head.
   const vars = {};
-  argv.forEach((x, i) => { if (argv[i - 1] === '-f') { const k = x.indexOf('='); vars[x.slice(0, k)] = x.slice(k + 1); } });
-  if (!/pullRequests\(headRefName:/.test(vars.query || '')) die('api graphql: only the PRs-by-head query is emulated');
+  argv.forEach((x, i) => { if (argv[i - 1] === '-f' || argv[i - 1] === '-F') { const k = x.indexOf('='); vars[x.slice(0, k)] = x.slice(k + 1); } });
+  // tracker.js lastActivityMany: n<i> variables, alias a<i> per number, an
+  // issueOrPullRequest field with an `...on Issue` or `...on PullRequest`
+  // fragment; its timelineItems(last:<k>,itemTypes:[...]) from the timeline.
+  if (/timelineItems\(/.test(vars.query || '')) {
+    const snake = t => t.replace(/([a-z])([A-Z])/g, '$1_$2').toUpperCase();
+    const field = /a(\d+):issueOrPullRequest\(number:\$n(\d+)\)\{\.\.\.on (Issue|PullRequest)\{[^{}]*?timelineItems\(last:(\d+),itemTypes:\[([A-Z_,]+)\]\)/g;
+    const repository = {};
+    let count = 0;
+    for (const m of vars.query.matchAll(field)) {
+      const n = vars[`n${m[2]}`];
+      if (!/^\d+$/.test(String(n))) die(`api graphql: no number for $n${m[2]}`);
+      const f = ok(g.activityField(repo, n, m[3] === 'PullRequest')).field;
+      const types = m[5].split(',');
+      repository[`a${m[1]}`] = { ...f, timelineItems: { nodes: f.timelineItems.nodes.filter(x => types.includes(snake(x.__typename))).slice(-Number(m[4])) } };
+      count += 1;
+    }
+    if (!count) die('api graphql: an activity query with no field this emulates');
+    out({ data: { repository } });
+    process.exit(0);
+  }
+  if (!/pullRequests\(headRefName:/.test(vars.query || '')) die('api graphql: only the PRs-by-head and last-activity queries are emulated');
   const repository = {};
   for (const k of Object.keys(vars).filter(x => /^h\d+$/.test(x))) {
     repository[`p${k.slice(1)}`] = { pageInfo: { hasNextPage: false }, nodes: ok(g.listPulls(repo, [vars[k]])).pulls };

@@ -4,6 +4,7 @@
 #   B. forge/gitea.js: the Tracker's reads and writes in gh's shapes
 #   B1. editIssueBody: PATCH of an issue body (#465)
 #   B2. ciStatus dates a queued run (zero started_at) by its head commit (#350)
+#   B3. lastActivityMany: a label, a merge and a comment from the timeline (#510)
 #   C. bin/gh-gitea.js: gh commands for a Gitea repo; any other repo goes to the real gh
 #   D. a cycle --apply on a fleet whose host and target are on Gitea makes no
 #      call to the real gh, writes its label on Gitea, and edits the epic body
@@ -51,6 +52,8 @@ for _ in $(seq 1 50); do grep -q '^listening' "$TMP/server.out" && break; sleep 
 URL="http://127.0.0.1:$(awk '/^listening/ {print $2}' "$TMP/server.out")"
 export FLEET_GITEA_TOKEN=tok-1
 js() { node -e "$1" 2>&1; }
+# js_b <expression over b>: parse stdin as JSON into b and print the expression.
+js_b() { node -e "let v; try { const b = JSON.parse(require('fs').readFileSync(0, 'utf8')); v = ($1); } catch (e) { v = 'js error: ' + e.message; } console.log(v);"; }
 
 # --- A. config ---------------------------------------------------------------------------
 git init -q --bare -b main "$TMP/remote.git"
@@ -166,6 +169,38 @@ setruns '{"runs":[{"status":"queued","started_at":"0001-01-01T00:00:00Z"}]}'
 assert_eq '{"ok":true,"enabledWorkflows":1,"lastRunAt":null}' "$(ci)" "B2: a zero time with no head commit is no date"
 setruns "{\"runs\":[{\"status\":\"completed\",\"started_at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\",\"head_sha\":\"eeee\"}]}"
 
+# --- B3. last activity (G0.1, #510) -------------------------------------------------------
+# Issue #2's newest is a label, PR #10's a merge (closed at the same second),
+# PR #11's a comment (dated +01:00, answered in UTC) after a review.
+setruns '{"timeline":{
+  "2":[{"type":"label","body":"1","label":{"name":"agent-ready"},"user":{"login":"coordinator"},"created_at":"2026-12-01T10:00:00Z"},
+       {"type":"label","body":"1","label":{"name":"cell:queued"},"user":{"login":"coordinator"},"created_at":"2026-12-01T10:05:00Z"}],
+  "3":[{"type":"label","body":"","label":{"name":"cell:active"},"user":{"login":"coordinator"},"created_at":"2026-12-02T09:00:00Z"}],
+  "10":[{"type":"pull_push","created_at":"2026-12-02T08:00:00Z"},{"type":"review","review_id":7,"created_at":"2026-12-02T09:30:00Z"},
+        {"type":"change_title","created_at":"2026-12-02T09:40:00Z"},
+        {"type":"merge_pull","created_at":"2026-12-02T10:00:00Z"},{"type":"close","created_at":"2026-12-02T10:00:00Z"}],
+  "11":[{"type":"review","review_id":8,"created_at":"2026-12-03T09:00:00Z"},{"type":"comment","user":{"login":"rae"},"created_at":"2026-12-03T11:00:00+01:00"}]},
+  "reviews":{"7":{"state":"APPROVED"},"8":{"state":"REQUEST_CHANGES"}}}'
+B3=$(js "
+const { GiteaForge } = require('$FLEET/src/forge/gitea');
+const { Tracker } = require('$FLEET/src/tracker');
+const R = 'acme/prog';
+const g = new GiteaForge({ url: '$URL', token: 'tok-1', bases: ['main'] });
+const a = g.lastActivityMany(R, { issues: [2, 3], pulls: [10, 11] });
+console.log(JSON.stringify(a));
+const t = new Tracker({ gh: '/nonexistent/gh' }, { [R]: { type: 'gitea', url: '$URL', bases: ['main'] } }).lastActivityMany(R, { issues: [2], pulls: [10, 11] });
+console.log(JSON.stringify([t.ok, t.issues[2] && t.issues[2].text, t.pulls[10] && t.pulls[10].text, t.pulls[11] && t.pulls[11].kind]));
+console.log(JSON.stringify(g.activityField(R, 11, true).field.timelineItems.nodes.map(n => n.state || n.__typename)));
+console.log(JSON.stringify(g.lastActivityMany(R, { pulls: [404] }).ok));
+")
+assert_eq '{"kind":"label","text":"labeled cell:queued","at":"2026-12-01T10:05:00Z"}' "$(sed -n 1p <<<"$B3" | js_b 'JSON.stringify(b.issues[2])')" "B3: forge/gitea.js: an issue whose newest event is a label"
+assert_eq '{"kind":"label","text":"unlabeled cell:active","at":"2026-12-02T09:00:00Z"}' "$(sed -n 1p <<<"$B3" | js_b 'JSON.stringify(b.issues[3])')" "B3: a removed label is an unlabeled event"
+assert_eq '{"kind":"pr","text":"PR #10 merged","at":"2026-12-02T10:00:00Z"}' "$(sed -n 1p <<<"$B3" | js_b 'JSON.stringify(b.pulls[10])')" "B3: a PR whose newest event is its merge, not the close at the same second"
+assert_eq '{"kind":"comment","text":"comment by rae","at":"2026-12-03T10:00:00Z"}' "$(sed -n 1p <<<"$B3" | js_b 'JSON.stringify(b.pulls[11])')" "B3: a PR whose newest event is a comment, its time in UTC"
+assert_eq '[true,"labeled cell:queued","PR #10 merged","comment"]' "$(sed -n 2p <<<"$B3")" "B3: Tracker.lastActivityMany on a Gitea repo goes to forge/gitea.js"
+assert_eq '["CHANGES_REQUESTED","IssueComment"]' "$(sed -n 3p <<<"$B3")" "B3: a Gitea review's state, REQUEST_CHANGES, in GitHub's name"
+assert_eq 'false' "$(sed -n 4p <<<"$B3")" "B3: a PR whose timeline cannot be read fails the read"
+
 # --- C. the gh shim ------------------------------------------------------------------------
 printf '#!/bin/sh\necho "$*" >> %s\necho real-gh\n' "$TMP/realgh.log" > "$TMP/realgh"; chmod +x "$TMP/realgh"; : > "$TMP/realgh.log"
 SHIM="$FLEET/bin/gitea-shim/gh"
@@ -181,6 +216,14 @@ assert_ne "0" "$RC" "C: a command not emulated for a Gitea repo fails"
 assert_contains "$OUT" "repo view is not emulated for acme/prog" "C: and says so"
 assert_eq "main
 feat/g1-2" "$("$SHIM" api 'repos/acme/prog/branches?per_page=100' --paginate --jq '.[].name')" "C: api branches --jq '.[].name'"
+# The last-activity query, as tracker.js sends it, answered by the shim.
+C1=$(js "
+const { Tracker } = require('$FLEET/src/tracker');
+const a = new Tracker({ gh: '$SHIM' }).lastActivityMany('acme/prog', { issues: [2], pulls: [10, 11] });
+console.log(JSON.stringify(a));
+")
+assert_eq '{"ok":true,"issues":{"2":{"kind":"label","text":"labeled cell:queued","at":"2026-12-01T10:05:00Z"}},"pulls":{"10":{"kind":"pr","text":"PR #10 merged","at":"2026-12-02T10:00:00Z"},"11":{"kind":"comment","text":"comment by rae","at":"2026-12-03T10:00:00Z"}}}' "$C1" "C: gh-gitea answers the last-activity query: a label, a merge, a comment"
+assert_eq "" "$(grep 'graphql' "$TMP/realgh.log")" "C: the activity query does not reach the real gh"
 unset FLEET_FORGES FLEET_REAL_GH
 
 # --- D. a cycle on Gitea --------------------------------------------------------------------

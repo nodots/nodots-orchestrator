@@ -1,0 +1,8 @@
+{
+  "101": { "createdAt": "2026-11-20T08:00:00Z", "nodes": [
+    { "__typename": "PullRequestCommit", "commit": { "committedDate": "2026-11-20T07:30:00Z" } },
+    { "__typename": "PullRequestReview", "createdAt": "2026-11-21T10:00:00Z", "state": "APPROVED" },
+    { "__typename": "MergedEvent", "createdAt": "2026-11-21T12:00:00Z" },
+    { "__typename": "ClosedEvent", "createdAt": "2026-11-21T12:00:00Z" }
+  ] }
+}

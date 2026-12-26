@@ -11,6 +11,7 @@
  *   commit status     success -> pass/SUCCESS; pending -> pending/PENDING;
  *                     failure, error -> fail/FAILURE; warning -> fail/FAILURE
  *   label timeline    an event of type "label" with body "1" is a labeled event
+ *   last activity     timeline events -> the GraphQL timeline nodes (activityField)
  *
  * Differences from GitHub that the methods absorb:
  *   - Gitea's issue list ignores a label it does not know and returns every
@@ -156,6 +157,63 @@ class GiteaForge {
       actors[e.label.name] = e.user && typeof e.user.login === 'string' ? e.user.login : null;
     }
     return { ok: true, actors };
+  }
+
+  // One issue's or PR's counted timeline events, as the GraphQL field
+  // tracker.js lastActivityMany reads: { number, createdAt, timelineItems:
+  // { nodes } }, oldest first, every counted node (GitHub's last:<k> is the
+  // caller's slice). Gitea's types: label (body "1" added, else removed),
+  // comment, pull_push (a push; its time is the push's), review, merge_pull,
+  // close, reopen. Gitea has no draft events (a draft is a WIP title). A
+  // review's state is read for the newest review only, the one that can be the
+  // newest event. A PR's created_at is read only when it has no counted event:
+  // its opening is older than any of them.
+  activityField(repo, number, isPr) {
+    const r = this.pages(`/repos/${repo}/issues/${number}/timeline`, 100000);
+    if (!r.ok) return { ok: false, error: `timeline of #${number}: ${r.error}` };
+    const nodes = [];
+    let lastReview = null;
+    for (const e of r.rows) {
+      if (!e) continue;
+      const at = e.created_at;
+      if (e.type === 'label' && e.label) nodes.push({ __typename: e.body === '1' ? 'LabeledEvent' : 'UnlabeledEvent', createdAt: at, label: { name: e.label.name } });
+      else if (e.type === 'comment') nodes.push({ __typename: 'IssueComment', createdAt: at, author: e.user ? { login: e.user.login } : null });
+      else if (!isPr) continue;
+      else if (e.type === 'pull_push') nodes.push({ __typename: 'PullRequestCommit', commit: { committedDate: at } });
+      else if (e.type === 'review') { lastReview = { __typename: 'PullRequestReview', createdAt: at, state: null, reviewId: e.review_id }; nodes.push(lastReview); }
+      else if (e.type === 'merge_pull') nodes.push({ __typename: 'MergedEvent', createdAt: at });
+      else if (e.type === 'close') nodes.push({ __typename: 'ClosedEvent', createdAt: at });
+      else if (e.type === 'reopen') nodes.push({ __typename: 'ReopenedEvent', createdAt: at });
+    }
+    if (lastReview) {
+      const v = this.call('GET', `/repos/${repo}/pulls/${number}/reviews/${lastReview.reviewId}`);
+      if (!v.ok) return { ok: false, error: `review ${lastReview.reviewId} of #${number}: ${v.error}` };
+      const s = String((v.json && v.json.state) || '');
+      lastReview.state = { REQUEST_CHANGES: 'CHANGES_REQUESTED', COMMENT: 'COMMENTED' }[s] || s;
+    }
+    for (const n of nodes) delete n.reviewId;
+    let createdAt = null;
+    if (isPr && !nodes.length) {
+      const p = this.call('GET', `/repos/${repo}/pulls/${number}`);
+      if (!p.ok) return { ok: false, error: p.error };
+      createdAt = p.json.created_at || null;
+    }
+    return { ok: true, field: { number: Number(number), ...(isPr ? { createdAt } : {}), timelineItems: { nodes } } };
+  }
+
+  // tracker.js lastActivityMany: each issue's and PR's timeline.
+  lastActivityMany(repo, { issues = [], pulls = [] } = {}) {
+    const { activityOf } = require('../tracker');
+    const out = { issues: {}, pulls: {} };
+    const fail = error => ({ ok: false, error: `activity of ${repo}: ${error}`, issues: {}, pulls: {} });
+    for (const [list, isPr] of [[issues, false], [pulls, true]]) {
+      for (const n of new Set(list)) {
+        const f = this.activityField(repo, n, isPr);
+        if (!f.ok) return fail(f.error);
+        try { (isPr ? out.pulls : out.issues)[n] = activityOf(f.field, isPr ? Number(n) : null); } catch (e) { return fail(`#${n}: ${e.message}`); }
+      }
+    }
+    return { ok: true, ...out };
   }
 
   login() {
