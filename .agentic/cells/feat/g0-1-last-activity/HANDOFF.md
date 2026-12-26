@@ -31,13 +31,14 @@
 - Gitea has no draft/ready events (a draft is a WIP title), so those never appear on Gitea. A Gitea
   review's state is read with one extra call, for the newest review only.
 
+- Golden (attempt 2, after the G0.1-golden decision put it in the lane):
+  `tests/fixtures/uv0/packages.expected.json` gains one `"lastActivity":…` member per row, after
+  `"session"`, copied from the body `gate-u0-server.test.sh` check 3 served on the first
+  `bash scripts/test.sh --changed` run (6562 bytes, the served size); nothing else in it changed.
+
 ## Next
 
-- Blocked: see `BLOCKER.md` next to this file. `gate-u0-server.test.sh` check 3 byte-compares the
-  packages answer to `tests/fixtures/uv0/packages.expected.json`, which is outside `allowedPaths`, and
-  the new field changes that answer. Once the coordinator decides: regenerate the golden with the
-  `lastActivity` lines only, run `bash scripts/test.sh --changed`, then open the `[READY]: G0.1` PR
-  against `development` with `Closes #510`, wait for CI and stamp it.
+- Open the `[READY]: G0.1` PR against `development` with `Closes #510`, wait for CI and stamp it.
 - Later Board packages read `row.lastActivity` from the fixture.
 
 ## Plan check
