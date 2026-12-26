@@ -6,7 +6,9 @@
   "allowedPaths": [
     "plugins/fleet/src/ui/model.js",
     "plugins/fleet/tests/fixtures/ui/**",
-    "plugins/fleet/tests/ui-row-alarms.test.sh"
+    "plugins/fleet/tests/ui-row-alarms.test.sh",
+    "plugins/fleet/tests/ui-read-api.test.sh",
+    "plugins/fleet/ui/e2e/alarms.spec.js"
   ],
   "forbiddenPaths": [
     "plugins/fleet/src/tracker.js",
