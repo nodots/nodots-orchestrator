@@ -105,7 +105,10 @@ ACT=$(cat "$TMP"/claude-log/V1.2.*.argv 2>/dev/null)
 assert_nonempty "$LAB" "C: the verify target's worker was started"
 assert_nonempty "$ACT" "C: the plain target's worker was started"
 assert_contains "$LAB" '[VERIFY]: V1.1' "C: the verify target's PR title is [VERIFY]: <id>"
-assert_not_contains "$LAB" '[READY]' "C: the verify target's prompt does not say [READY]"
+# The inlined worker contract says [READY]; the prompt's own lines replace its
+# completion title for this target and must not say it.
+LAB_OWN=$(printf '%s\n' "$LAB" | sed '/^=== worker contract ===$/,/^=== end of worker contract ===$/d')
+assert_not_contains "$LAB_OWN" '[READY]' "C: the verify target's prompt does not say [READY] outside the inlined contract"
 assert_contains "$LAB" 'Closes #10' "C: the PR body still closes the package issue"
 assert_contains "$LAB" 'Do not run the verifier' "C: the worker is told not to run the verifier"
 assert_contains "$LAB" 'do not claim any lock it uses' "C: nor claim its lock"
