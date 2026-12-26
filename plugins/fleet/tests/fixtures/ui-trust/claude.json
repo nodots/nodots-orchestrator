@@ -1,0 +1,18 @@
+{
+  "numStartups": 42,
+  "theme": "dark",
+  "projects": {
+    "/somewhere/else": {
+      "allowedTools": [],
+      "hasTrustDialogAccepted": true,
+      "lastCost": 0.5
+    },
+    "@ROOT@/api": {
+      "allowedTools": ["Bash(git status)"],
+      "hasTrustDialogAccepted": false,
+      "history": [{ "display": "hello", "pastedContents": {} }]
+    }
+  },
+  "userID": "fixture-user",
+  "unicode": "caf\u00e9 \u2713"
+}

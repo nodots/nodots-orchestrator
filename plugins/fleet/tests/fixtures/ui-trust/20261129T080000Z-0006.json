@@ -1,0 +1,23 @@
+{
+  "cycleId": "20261129T080000Z-0006",
+  "at": "2026-11-29T08:00:00.000Z",
+  "dryRun": false,
+  "outcome": "alarm",
+  "movement": [],
+  "counts": { "open": 7, "queued": 4, "active": 1, "awaitingReview": 1, "blocked": 1, "merged": 1, "live": 1, "wipCap": 2, "wipFree": 1 },
+  "alarms": [
+    { "code": "launch-trust", "detail": "@ROOT@/api is not a trusted workspace, so the worker's permissions.allow rules would be ignored under -p and it could not commit, push or open a PR", "issue": 14 },
+    { "code": "launch-trust", "detail": "@ROOT@/api is not a trusted workspace, so the worker's permissions.allow rules would be ignored under -p and it could not commit, push or open a PR", "issue": 15 },
+    { "code": "launch-worktree", "detail": "@ROOT@/api: worktree add failed", "issue": 16 },
+    { "code": "unlaunchable", "detail": "SCOPE.json block is not valid JSON", "issue": 18 }
+  ],
+  "launched": [],
+  "reaped": [],
+  "escalations": [],
+  "parked": [],
+  "promoted": [],
+  "assigned": [],
+  "held": [],
+  "streak": 0,
+  "latched": null
+}

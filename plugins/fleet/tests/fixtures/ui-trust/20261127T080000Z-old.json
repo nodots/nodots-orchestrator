@@ -1,0 +1,19 @@
+{
+  "cycleId": "20261127T090000Z-old0",
+  "at": "2026-11-27T09:00:00.000Z",
+  "dryRun": false,
+  "outcome": "alarm",
+  "movement": [],
+  "alarms": [
+    { "code": "launch-trust", "detail": "@ROOT@/api is not a trusted workspace, so the worker's permissions.allow rules would be ignored under -p and it could not commit, push or open a PR", "issue": 12 }
+  ],
+  "launched": [],
+  "reaped": [],
+  "escalations": [],
+  "parked": [],
+  "promoted": [],
+  "assigned": [],
+  "held": [],
+  "streak": 0,
+  "latched": null
+}

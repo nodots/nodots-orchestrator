@@ -121,7 +121,7 @@ mapfile -t ROUTES < <(node -e "
   const body = { resume: { reason: 'UV3 gate' }, reopen: { reason: 'UV3 gate' }, launch: { issue: 72 }, stop: { issue: 72, reason: 'UV3 gate' }, config: JSON.parse(require('fs').readFileSync('$FX/other/fleet.config.json', 'utf8')), preview: { item: 'held:72', option: 'ready' }, apply: { item: 'held:72', option: 'ready' } };
   for (const r of routes) console.log([r.method, r.path.replace(':id', '$PEER'), JSON.stringify(body[r.path.split('/').pop()] || {})].join(' '));
 ")
-assert_eq "11" "${#ROUTES[@]}" "the server has eleven action routes: dry-run, cycle, resume, close-check, close, reopen, launch, stop, config save, unblock preview, unblock apply"
+assert_eq "12" "${#ROUTES[@]}" "the server has twelve action routes: dry-run, cycle, resume, close-check, close, reopen, launch, stop, config save, unblock preview, unblock apply, trust"
 for route in "${ROUTES[@]}"; do
   read -r method path body <<< "$route"
   OUT=$(send "$method" "$path" "$body")
