@@ -8,7 +8,8 @@
     "plugins/fleet/src/ui/routes/trust.js",
     "plugins/fleet/tests/ui-trust.test.sh",
     "plugins/fleet/tests/fixtures/ui-trust/**",
-    "plugins/fleet/tests/gate-u3-fleets.test.sh"
+    "plugins/fleet/tests/gate-u3-fleets.test.sh",
+    "plugins/fleet/tests/gate-lv0-drop.test.sh"
   ],
   "forbiddenPaths": [
     "plugins/fleet/src/tracker.js",
