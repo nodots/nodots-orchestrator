@@ -8,7 +8,10 @@
 //     comments: {"<n>": [{id,body,created_at}]}, timeline: {"<n>": [...]},
 //     statuses: {"<sha>": [{context,status}]}, branches: [names],
 //     files: {"<ref>:<path>": text}, workflows: [{state}],
-//     runs: [{status,started_at,head_sha}], commits: {"<sha>": date} } } }
+//     runs: [{status,started_at,head_sha}], commits: {"<sha>": date},
+//     reviews: {"<id>": {state}} } } }
+// A pull's created_at, when given, is answered as is. A label added or removed
+// appends a timeline event dated now.
 // PATCH /issues/<n> with { body } replaces the issue's body.
 // Writes go back to state.json. Every request is logged to requests.log as
 // "<METHOD> <path>". Like Gitea, an unknown label in ?labels= filters nothing.
@@ -66,7 +69,7 @@ const server = http.createServer((req, res) => {
       const i = issue(m[1]);
       for (const n of body.labels) {
         if (!s.labels.some(l => l.name === n)) continue;    // Gitea skips a name it does not know
-        if (!i.labels.includes(n)) { i.labels.push(n); (s.timeline[m[1]] = s.timeline[m[1]] || []).push({ type: 'label', body: '1', label: { name: n }, user: { login: st.login } }); }
+        if (!i.labels.includes(n)) { i.labels.push(n); (s.timeline[m[1]] = s.timeline[m[1]] || []).push({ type: 'label', body: '1', label: { name: n }, user: { login: st.login }, created_at: new Date().toISOString() }); }
       }
       save(st); return send(200, issueOut(s, i).labels);
     }
@@ -74,7 +77,7 @@ const server = http.createServer((req, res) => {
       const i = issue(m[1]); const l = s.labels.find(x => x.id === Number(m[2]));
       if (!l) return send(404, { message: 'label not found' });
       i.labels = i.labels.filter(n => n !== l.name);
-      (s.timeline[m[1]] = s.timeline[m[1]] || []).push({ type: 'label', body: '', label: { name: l.name }, user: { login: st.login } });
+      (s.timeline[m[1]] = s.timeline[m[1]] || []).push({ type: 'label', body: '', label: { name: l.name }, user: { login: st.login }, created_at: new Date().toISOString() });
       save(st); return send(204);
     }
     if ((m = /^\/issues\/(\d+)\/comments$/.exec(rest))) {
@@ -107,6 +110,10 @@ const server = http.createServer((req, res) => {
       if (!x) return send(404, { message: 'not found' });
       if (req.method === 'PATCH') { Object.assign(x, body.title ? { title: body.title } : {}); save(st); }
       return send(200, prOut(repo, x));
+    }
+    if ((m = /^\/pulls\/(\d+)\/reviews\/(\d+)$/.exec(rest))) {
+      const r = (s.reviews || {})[m[2]];
+      return r ? send(200, { id: Number(m[2]), ...r }) : send(404, { message: 'review not found' });
     }
     if ((m = /^\/pulls\/(\d+)\/merge$/.exec(rest)) && req.method === 'POST') {
       const x = pull(m[1]);
