@@ -206,8 +206,9 @@ function AlarmsLink({ fleetId, children, ...props }) {
 //   trust  the fleet's Trust page; a peer's trust is accepted on its own
 //          machine, so its link is its Alarms view;
 //   alarm  the fleet's Alarms view;
-//   issue  the issue on the tracker, when the row has its URL. A tracker URL
-//          is untrusted: only http(s) becomes a link.
+//   issue  the issue on the tracker, the row's url (src/ui/model.js); a drop
+//          fleet's older snapshot has none, and then there is no link. A
+//          tracker URL is untrusted: only http(s) becomes a link.
 function FixLink({ fleet, p, decision, onDecide }) {
   const sx = { flexShrink: 0 };
   if (decision.kind === 'ask') {
