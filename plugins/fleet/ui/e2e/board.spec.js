@@ -1,3 +1,4 @@
+/* global window, document, getComputedStyle */
 // The Board and the app shell against the fixture fleet of U0.3
 // (plugins/fleet/tests/fixtures/ui/), through the real fleet-ui server.
 //
