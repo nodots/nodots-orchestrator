@@ -10,7 +10,10 @@
     "plugins/fleet/ui/src/views/Board.test.jsx",
     "plugins/fleet/ui/test/columns.test.js",
     "plugins/fleet/ui/test/header-buttons.test.jsx",
-    "plugins/fleet/ui/e2e/board.spec.js"
+    "plugins/fleet/ui/e2e/board.spec.js",
+    "plugins/fleet/ui/src/App.test.jsx",
+    "plugins/fleet/ui/test/*.test.jsx",
+    "plugins/fleet/ui/e2e/*.spec.js"
   ],
   "forbiddenPaths": [
     "plugins/fleet/src/tracker.js",
