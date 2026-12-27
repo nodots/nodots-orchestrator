@@ -1,12 +1,14 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Chip from '@mui/material/Chip';
+import FormControlLabel from '@mui/material/FormControlLabel';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
+import Switch from '@mui/material/Switch';
 import Typography from '@mui/material/Typography';
 import { get, getUnblock, send } from '../api.js';
 import { COLUMNS, columnOf, faultOf, isBlocked, isLaunchAlarm, placeOf } from '../columns.js';
@@ -24,6 +26,35 @@ import { TrustFixLink } from './Trust.jsx';
 // open issue that is not a package is under Not a package, collapsed. Packages
 // come from the shell (GET /api/fleets/:id/packages); tier and attempt come
 // from the newest dispatch in GET /api/fleets/:id/sessions.
+//
+// G0.10: a column is no taller than the window leaves it; past that its cards
+// scroll under its header (useColumnMaxHeight). Its cards are oldest activity
+// first (oldestFirst). A switch above the columns, Compact cards, makes every
+// card compact: cards=compact in the URL fragment. It is a switch, not a
+// button group: the shell's tiles are the page's only role="group" elements
+// (test/header-buttons.test.jsx).
+
+// The order of the cards in a column (G0.10): oldest lastActivity.at first,
+// so the package left longest is on top; then the packages with no activity,
+// or one whose time does not parse, by issue number. Equal times are by issue
+// number too. items are { fleet, p }; a new list is returned.
+const activityTime = p => {
+  const t = p.lastActivity ? Date.parse(p.lastActivity.at) : NaN;
+  return Number.isNaN(t) ? null : t;
+};
+export function oldestFirst(items) {
+  return items
+    .map(item => ({ item, t: activityTime(item.p) }))
+    .sort((a, b) => {
+      if (a.t !== b.t) {
+        if (a.t === null) return 1;
+        if (b.t === null) return -1;
+        return a.t - b.t;
+      }
+      return a.item.p.issue - b.item.p.issue;
+    })
+    .map(e => e.item);
+}
 
 // The id of the Merged section, which the Merged tile scrolls to.
 export const MERGED_SECTION_ID = 'board-merged';
@@ -310,10 +341,14 @@ function Decision({ fleet, p, unblock, onDecide }) {
 // no worker and no dispatch, no PR line (the stamp goes with it) with no PR,
 // no last activity when the row has none. In Blocked (showFault), the decision
 // it waits on and its link come after the id line.
-function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet, unblock, onDecide, now }) {
-  const waits = waitsOn(p);
+//
+// compact (G0.10) leaves three lines: the title, the id line with its status
+// chips, and the last activity. The decision, the worker, the PR, what it
+// waits on and Dispatch are on the detailed card.
+function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet, unblock, onDecide, now, compact = false }) {
+  const waits = compact ? [] : waitsOn(p);
   const fault = showFault ? blockedWhy(p) : null;
-  const run = runText(p, dispatchState);
+  const run = compact ? null : runText(p, dispatchState);
   const prLine = p.pr ? `${prText(p.pr)} · ${stampText(p.stamp)}` : null;
   return (
     <Card component="article" aria-label={p.id} variant="outlined">
@@ -335,9 +370,9 @@ function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet,
           {fault && <Chip size="small" color="warning" label={fault} sx={{ maxWidth: '100%' }} />}
           {showFleet && <Chip size="small" variant="outlined" color="primary" label={`fleet ${fleet.id}`} />}
         </Stack>
-        {showFault && <Decision fleet={fleet} p={p} unblock={unblock} onDecide={onDecide} />}
+        {showFault && !compact && <Decision fleet={fleet} p={p} unblock={unblock} onDecide={onDecide} />}
         {run !== null && <Typography data-line="run" variant="body2" noWrap title={run}>{run}</Typography>}
-        {p.pr && (
+        {p.pr && !compact && (
           <Typography data-line="pr" variant="body2" component="div" title={prLine} sx={{ display: 'flex', whiteSpace: 'pre' }}>
             <Box component="span" sx={{ ...ELLIPSIS, flexShrink: 1000 }}><PullRequest pr={p.pr} /></Box>
             <Box component="span" sx={{ flexShrink: 0 }}>{' · '}</Box>
@@ -346,7 +381,7 @@ function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet,
         )}
         {waits.length > 0 && <WaitsOn waits={waits} />}
         {p.lastActivity && <LastActivity activity={p.lastActivity} now={now} />}
-        <DispatchButton fleet={fleet} p={p} />
+        {!compact && <DispatchButton fleet={fleet} p={p} />}
       </CardContent>
     </Card>
   );
@@ -365,8 +400,8 @@ function showLabelIn(key) {
 
 // items are { fleet, p }; dispatch maps a fleet id to its dispatch state, and
 // unblock a fleet id to its unblock read (Blocked only). now is the Board's
-// clock (useClock).
-function Cards({ items, dispatch, showLabel, showFault = false, showFleet, unblock = {}, onDecide, now }) {
+// clock (useClock); compact is the Board's card density.
+function Cards({ items, dispatch, showLabel, showFault = false, showFleet, unblock = {}, onDecide, now, compact }) {
   return (
     <Stack spacing={0.75}>
       {items.map(({ fleet, p }) => (
@@ -381,19 +416,87 @@ function Cards({ items, dispatch, showLabel, showFault = false, showFleet, unblo
           unblock={unblock[fleet.id]}
           onDecide={onDecide}
           now={now}
+          compact={compact}
         />
       ))}
     </Stack>
   );
 }
 
-function Column({ label, items, ...rest }) {
+// A column (G0.10): its header, with the count, then its cards, oldest
+// activity first. With maxHeight (px) the column is no taller than that: the
+// cards scroll on their own under the header, which is outside the part that
+// scrolls and so stays where it is. The scrollbar is there only when the cards
+// are taller than the room (overflow-y: auto).
+function Column({ label, items, maxHeight, ...rest }) {
   return (
-    <Box component="section" aria-label={label} sx={{ flex: 1, minWidth: 240 }}>
-      <Typography variant="h6" component="h3" sx={{ mb: 1 }}>{`${label} (${items.length})`}</Typography>
-      <Cards items={items} {...rest} />
+    <Box
+      component="section"
+      aria-label={label}
+      sx={{ flex: 1, minWidth: 240, display: 'flex', flexDirection: 'column', minHeight: 0 }}
+      style={maxHeight === undefined ? undefined : { maxHeight }}
+    >
+      <Typography variant="h6" component="h3" sx={{ mb: 1, flexShrink: 0 }}>{`${label} (${items.length})`}</Typography>
+      <Box data-column-scroll sx={{ flex: '0 1 auto', minHeight: 0, overflowY: 'auto' }}>
+        <Cards items={oldestFirst(items)} {...rest} />
+      </Box>
     </Box>
   );
+}
+
+// The least a column is given, however little the window leaves: a card or
+// two. Below that the page scrolls instead.
+export const MIN_COLUMN_HEIGHT = 200;
+
+// The height a column may take (G0.10), in px: from the top of the columns'
+// row to the bottom of the window, less what is under the row and stays on the
+// page with it: the rest of the Board (the Merged toggle, Not a package), the
+// padding of what the Board is in, and the row's own horizontal scrollbar. So
+// a long column scrolls on its own and the page does not grow with it. It is
+// measured after each render, and when the window or the Board changes size;
+// none of what is measured depends on the columns' own height.
+function useColumnMaxHeight(boardRef, rowRef) {
+  const [max, setMax] = useState(undefined);
+  // The number last set.
+  const measured = useRef(undefined);
+  const measure = () => {
+    const board = boardRef.current;
+    const row = rowRef.current;
+    if (!board || !row) return;
+    const rowBox = row.getBoundingClientRect();
+    let under = board.getBoundingClientRect().bottom - rowBox.bottom;
+    for (let el = board.parentElement; el && el !== document.documentElement; el = el.parentElement) {
+      const style = window.getComputedStyle(el);
+      under += (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.borderBottomWidth) || 0) + (parseFloat(style.marginBottom) || 0);
+    }
+    const scrollbar = row.offsetHeight - row.clientHeight;
+    const top = rowBox.top + window.scrollY;
+    const room = Math.floor(window.innerHeight - top - under - scrollbar);
+    const next = Math.max(MIN_COLUMN_HEIGHT, room);
+    // State is set only for a new number. Setting the same one again is not
+    // always free in React (it can render once more), and this runs after
+    // every render: under the shell that became a render loop.
+    if (Object.is(next, measured.current)) return;
+    measured.current = next;
+    setMax(next);
+  };
+  // After every render: what is above the row (alerts, the shell's tiles) or
+  // under it (Merged opened) may have changed.
+  useLayoutEffect(measure);
+  useEffect(() => {
+    window.addEventListener('resize', measure);
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    if (observer) {
+      observer.observe(boardRef.current);
+      observer.observe(document.body);
+    }
+    return () => {
+      window.removeEventListener('resize', measure);
+      if (observer) observer.disconnect();
+    };
+    // measure reads refs and the window only.
+  }, []);
+  return max;
 }
 
 // Merged packages are history: a section under the columns, collapsed unless
@@ -495,6 +598,12 @@ export default function Board({ fleet, packages, all }) {
   // Merged shown is merged=1, the same way; the Merged tile sets it too.
   const showMerged = params.merged === '1';
   const toggleMerged = () => setParams({ merged: showMerged ? null : '1' });
+  // G0.10: compact cards are cards=compact, the same way; detailed, the
+  // default, is no parameter. Any other value is detailed.
+  const compact = params.cards === 'compact';
+  const boardRef = useRef(null);
+  const rowRef = useRef(null);
+  const columnMaxHeight = useColumnMaxHeight(boardRef, rowRef);
 
   const byColumn = Object.fromEntries(COLUMNS.map(c => [c.key, []]));
   const other = [];
@@ -511,8 +620,15 @@ export default function Board({ fleet, packages, all }) {
   const showFleet = Boolean(all);
 
   return (
-    <Box>
-      <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Board</Typography>
+    <Box ref={boardRef}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
+        <Typography variant="h5" component="h2">Board</Typography>
+        <FormControlLabel
+          control={<Switch size="small" checked={compact} onChange={e => setParams({ cards: e.target.checked ? 'compact' : null })} />}
+          label="Compact cards"
+          sx={{ mr: 0 }}
+        />
+      </Stack>
       {failed.map(e => (
         <Alert key={e.fleet.id} severity="error" sx={{ mb: 2 }}>{`fleet ${e.fleet.id}: ${e.error.message}`}</Alert>
       ))}
@@ -521,12 +637,14 @@ export default function Board({ fleet, packages, all }) {
           {all ? `fleet ${e.fleet.id}: ${dispatch[e.fleet.id].error.message}` : dispatch[e.fleet.id].error.message}
         </Alert>
       ))}
-      <Stack direction="row" spacing={2} sx={{ overflowX: 'auto', alignItems: 'flex-start' }}>
+      <Stack ref={rowRef} direction="row" spacing={2} sx={{ overflowX: 'auto', alignItems: 'flex-start' }}>
         {COLUMNS.map(c => (
           <Column
             key={c.key}
             label={c.label}
             items={byColumn[c.key]}
+            maxHeight={columnMaxHeight}
+            compact={compact}
             dispatch={dispatch}
             showFleet={showFleet}
             showLabel={showLabelIn(c.key)}
@@ -547,7 +665,7 @@ export default function Board({ fleet, packages, all }) {
           onClose={() => { setWizard(null); rereadUnblock(); }}
         />
       )}
-      <MergedSection items={merged} open={showMerged} onToggle={toggleMerged} dispatch={dispatch} showFleet={showFleet} now={now} />
+      <MergedSection items={merged} open={showMerged} onToggle={toggleMerged} dispatch={dispatch} showFleet={showFleet} now={now} compact={compact} />
       {other.length > 0 && (
         <Box sx={{ mt: 3 }}>
           <Button size="small" aria-expanded={showOther} onClick={toggleOther}>
@@ -555,7 +673,7 @@ export default function Board({ fleet, packages, all }) {
           </Button>
           {showOther && (
             <Box sx={{ mt: 1 }}>
-              <Column label="Not a package" items={other} dispatch={dispatch} showFleet={showFleet} showLabel={() => false} now={now} />
+              <Column label="Not a package" items={other} dispatch={dispatch} showFleet={showFleet} showLabel={() => false} now={now} compact={compact} />
             </Box>
           )}
         </Box>
