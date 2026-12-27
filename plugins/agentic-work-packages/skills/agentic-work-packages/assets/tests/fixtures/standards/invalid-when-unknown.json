@@ -1,0 +1,9 @@
+{
+  "files": ["CONTRIBUTING.md"],
+  "expect": "checks[0].when: \"nightly\" must be \"pr\" or \"merge\"",
+  "manifest": {
+    "version": 1,
+    "checks": [{ "name": "test", "command": "make test", "when": "nightly" }],
+    "rules": []
+  }
+}

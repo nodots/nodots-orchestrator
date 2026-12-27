@@ -11,20 +11,25 @@
  * No dependencies, like check-standards.js, whose validator this reuses.
  *
  * CLI:
- *   node run-checks.js [--root <dir>] [--base <ref>]
+ *   node run-checks.js [--root <dir>] [--base <ref>] [--when pr|merge|all]
  *   --root  the repo to check; defaults to the cwd
  *   --base  the ref whose manifest supplies checks[]; defaults to HEAD
+ *   --when  which base checks run, by their checks[].when (absent is "pr"):
+ *           pr the pr checks, merge the merge checks, all (the default)
+ *           every check. The base's `when` decides, never the head's.
  *
- *   Each base check runs in manifest order as `sh -c <command>` with cwd
+ *   Each selected check runs in manifest order as `sh -c <command>` with cwd
  *   <root>, its stdout and stderr passed through, followed by
- *   "PASS  <name>" or "FAIL  <name> (exit <n>)". Every check runs, even after
- *   a failure. The last line is
- *   "run-checks: <k> of <n> checks passed (manifest from <base>)".
+ *   "PASS  <name>" or "FAIL  <name> (exit <n>)". Every selected check runs,
+ *   even after a failure. The last line is
+ *   "run-checks: <k> of <n> checks passed (when <w>, manifest from <base>)",
+ *   <n> the number selected; it may be 0.
  *
- *   exit 0  every check passed
- *   exit 1  at least one check failed
- *   exit 2  the head manifest is missing or invalid, the base cannot be
- *           resolved, or the base manifest is missing or invalid; no check runs
+ *   exit 0  every selected check passed
+ *   exit 1  at least one selected check failed
+ *   exit 2  a usage error (an unknown flag or --when value), the head
+ *           manifest is missing or invalid, the base cannot be resolved, or
+ *           the base manifest is missing or invalid; no check runs
  *
  *   Warnings from either validation go to stderr and never change the exit code.
  */
@@ -35,7 +40,8 @@ const { execFileSync, spawnSync } = require('child_process');
 const { validateStandards, validateFile } = require(path.join(__dirname, 'check-standards.js'));
 
 const MANIFEST = '.claude/standards.json';
-const USAGE = 'run-checks: usage: run-checks.js [--root <dir>] [--base <ref>]\n';
+const USAGE = 'run-checks: usage: run-checks.js [--root <dir>] [--base <ref>] [--when pr|merge|all]\n';
+const WHEN = ['pr', 'merge', 'all'];
 
 const out = (s) => fs.writeSync(1, s);
 const err = (s) => fs.writeSync(2, s);
@@ -83,10 +89,12 @@ function runCheck(root, check) {
 function main(argv) {
   let root = process.cwd();
   let base = 'HEAD';
+  let when = 'all';
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--root' && i + 1 < argv.length) root = argv[++i];
     else if (a === '--base' && i + 1 < argv.length) base = argv[++i];
+    else if (a === '--when' && i + 1 < argv.length && WHEN.includes(argv[i + 1])) when = argv[++i];
     else { err(USAGE); return 2; }
   }
 
@@ -109,14 +117,15 @@ function main(argv) {
     return 2;
   }
 
-  const checks = res.manifest.checks;
+  // The normalized manifest gives every check a `when`.
+  const checks = res.manifest.checks.filter((c) => when === 'all' || c.when === when);
   let passed = 0;
   for (const c of checks) {
     const failure = runCheck(root, c);
     if (failure) out(`${failure}\n`);
     else { passed++; out(`PASS  ${c.name}\n`); }
   }
-  out(`run-checks: ${passed} of ${checks.length} checks passed (manifest from ${base})\n`);
+  out(`run-checks: ${passed} of ${checks.length} checks passed (when ${when}, manifest from ${base})\n`);
   return passed === checks.length ? 0 : 1;
 }
 

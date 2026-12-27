@@ -1,0 +1,52 @@
+{
+  "feature": "q0-3-checks-when",
+  "project": "nodots-orchestrator",
+  "branch": "feat/q0-3-checks-when",
+  "baseBranch": "development",
+  "allowedPaths": [
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/standards.schema.json",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/scripts/check-standards.js",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/scripts/run-checks.js",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/references/standards.md",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/tests/check-standards.test.sh",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/tests/run-checks.test.sh",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/tests/fixtures/standards/**",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/tests/sv0-standards-gate.test.sh",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/tests/ev0-standards-enforcement-gate.test.sh",
+    ".github/standards/run-checks.js",
+    ".github/standards/check-standards.js"
+  ],
+  "forbiddenPaths": [
+    "plugins/agentic-work-packages/skills/agentic-work-packages/references/working-agreements.md",
+    "docs/working-agreements.md",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/references/cell.md",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/references/gate.md",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/references/scope-design.md",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/worker-contract.md",
+    ".claude/worker-contract.md",
+    "plugins/fleet/src/launch.js",
+    "plugins/fleet/tests/standards-launch.test.sh",
+    "plugins/fleet/tests/sv1-standards-gate.test.sh",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/references/coordinator-checklists.md",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/retrospective-template.md",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/tests/qv0-test-cost-gate.test.sh",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/workflows/**",
+    ".github/pull_request_template.md",
+    ".claude/settings.json",
+    ".claude/hooks/**",
+    "plugins/agentic-work-packages/hooks/**",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/hooks/**",
+    "scripts/**",
+    "evals/**"
+  ],
+  "dependsOn": [],
+  "estimatedScope": "one optional field, one flag",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test"
+  }
+}

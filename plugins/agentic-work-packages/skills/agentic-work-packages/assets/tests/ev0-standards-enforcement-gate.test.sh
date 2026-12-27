@@ -78,7 +78,7 @@ fixture "$TMP/c1" "$M_TRUE" "$(settings true)" "$M_TRUE" "$(settings true)"
 gate "$TMP/c1" c1
 assert_eq 0 "$RC" "1 enabled plugin, passing check: exit 0"
 assert_contains "$OUT" "PASS  gate" "1: the check is reported PASS"
-assert_contains "$OUT" "run-checks: 1 of 1 checks passed (manifest from development)" "1: the tally line"
+assert_contains "$OUT" "run-checks: 1 of 1 checks passed (when all, manifest from development)" "1: the tally line"
 assert_empty "$ERR" "1: stderr is empty"
 
 # --- 2. declared, not enabled -> 2, naming the plugin ------------------------
@@ -93,7 +93,7 @@ fixture "$TMP/c3" "$M_FALSE" "$(settings true)" "$M_TRUE" "$(settings true)"
 gate "$TMP/c3" c3
 assert_eq 1 "$RC" "3 check rewritten by its own PR: exit 1"
 assert_contains "$OUT" "FAIL  gate (exit 1)" "3: the base check ran and failed"
-assert_contains "$OUT" "run-checks: 0 of 1 checks passed (manifest from development)" "3: the tally line"
+assert_contains "$OUT" "run-checks: 0 of 1 checks passed (when all, manifest from development)" "3: the tally line"
 
 # --- 4. base has no manifest -> 2 --------------------------------------------
 fixture "$TMP/c4" - "$(settings true)" "$M_TRUE" "$(settings true)"
