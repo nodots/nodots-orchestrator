@@ -5,10 +5,14 @@
 //   2. builds the UI to a temp directory,
 //   3. starts bin/fleet-ui.js on the fixture config, on the loopback port in
 //      $FLEET_UI_E2E_PORT, with the fixture's gh wrapper as gh and a copy of
-//      fixtures/ui/claude as CLAUDE_CONFIG_DIR (worker a's session transcript),
+//      fixtures/ui/claude as CLAUDE_CONFIG_DIR (worker a's session transcript)
+//      and a temp file as CLAUDE_CONFIG_FILE, where workspace trust is read
+//      and written (src/trust.js), so no test reads or writes the real
+//      ~/.claude.json,
 // and prints the URL fleet-ui prints, session token in its fragment.
-// SIGTERM or SIGINT stops fleet-ui and removes both temp directories.
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+// SIGTERM or SIGINT stops fleet-ui and removes the temp directory, and with it
+// the build, the fixture and the trust file.
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,8 +50,15 @@ try {
   const claudeDir = join(work, 'claude');
   cpSync(join(fleetDir, 'tests', 'fixtures', 'ui', 'claude'), claudeDir, { recursive: true });
 
+  // Workspace trust: a file of this run's own, holding no project, so every
+  // target starts untrusted. Whatever CLAUDE_CONFIG_FILE this process was
+  // given is not passed on. The file is in the temp directory cleanup()
+  // removes, and so are the backups acceptTrust makes beside it.
+  const trustFile = join(work, 'claude.json');
+  writeFileSync(trustFile, '{}\n', { mode: 0o600 });
+
   child = spawn(process.execPath, [join(fleetDir, 'bin', 'fleet-ui.js'), '--config', join(fixture, 'fleet', 'fleet.config.json'), '--port', String(port)], {
-    env: { ...process.env, GH_BIN: join(fixture, 'bin', 'gh'), GH_STUB_ROOT: join(fixture, 'gh-root'), FLEET_UI_DIST: outDir, CLAUDE_CONFIG_DIR: claudeDir },
+    env: { ...process.env, GH_BIN: join(fixture, 'bin', 'gh'), GH_STUB_ROOT: join(fixture, 'gh-root'), FLEET_UI_DIST: outDir, CLAUDE_CONFIG_DIR: claudeDir, CLAUDE_CONFIG_FILE: trustFile },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   createInterface({ input: child.stdout }).on('line', (line) => console.log(line));

@@ -78,4 +78,41 @@ test('collapsed, each view is a button named by its label, and selecting one sho
   // Still collapsed after navigating.
   expect(screen.getByRole('button', { name: 'Expand navigation' })).toBeTruthy();
   expect(errors).not.toHaveBeenCalled();
+  errors.mockRestore();
+});
+
+// G0.7: Trust is a hidden view. The nav does not list it, expanded or as a
+// rail; it is reached by its URL, from a launch-trust fix link.
+const NAV_LABELS = ['Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config'];
+const trust = { file: '/home/op/.claude.json', targets: [{ repo: 'acme/api', localPath: '/srv/api', key: '/srv/api', trusted: false, error: null, packages: [] }] };
+
+test('the nav does not list Trust, expanded or collapsed', async () => {
+  render(<App />);
+  await screen.findByRole('group', { name: 'Packages' });
+  const nav = screen.getByRole('navigation', { name: 'Views' });
+  expect(within(nav).getAllByRole('button').map(b => b.textContent)).toEqual(NAV_LABELS);
+  expect(within(nav).queryByRole('button', { name: /trust/i })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }));
+  expect(within(nav).getAllByRole('button').map(b => b.getAttribute('aria-label'))).toEqual(NAV_LABELS);
+});
+
+test('#view=trust&fleet=<id> opens the Trust page, with no nav item selected', async () => {
+  const routes = fetch.getMockImplementation();
+  fetch.mockImplementation(async path => (path === '/api/fleets/one/trust' ? json(200, trust) : routes(path)));
+  const errors = vi.spyOn(console, 'error');
+  window.history.replaceState(null, '', '#view=trust&fleet=one');
+  render(<App />);
+  expect(await screen.findByRole('heading', { name: 'Trust', level: 2 })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Accept trust for acme/api' })).toBeTruthy();
+  const nav = screen.getByRole('navigation', { name: 'Views' });
+  expect(within(nav).getAllByRole('button').map(b => b.textContent)).toEqual(NAV_LABELS);
+  expect(within(nav).getAllByRole('button').filter(b => b.classList.contains('Mui-selected'))).toEqual([]);
+  // The URL still names the page, so a refresh or a copied link opens it again.
+  expect(Object.fromEntries(new URLSearchParams(window.location.hash.slice(1)))).toEqual({ view: 'trust', fleet: 'one' });
+  // A nav button leaves it.
+  fireEvent.click(within(nav).getByRole('button', { name: 'Alarms' }));
+  expect(await screen.findByRole('heading', { name: 'Alarms', level: 2 })).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'Trust', level: 2 })).toBeNull();
+  expect(errors).not.toHaveBeenCalled();
+  errors.mockRestore();
 });

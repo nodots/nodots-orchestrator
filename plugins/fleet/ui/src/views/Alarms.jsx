@@ -19,6 +19,7 @@ import { KINDS, entryOf, kindOf } from '../alarm-codes.js';
 import ActionButton from '../components/actions/ActionButton.jsx';
 import FleetGroup, { PeerNote } from '../components/FleetGroup.jsx';
 import Loading from '../components/Loading.jsx';
+import { TrustFixLink } from './Trust.jsx';
 
 // The Alarms view: what needs the coordinator. Alarms come from
 // GET /api/fleets/:id/alarms (open: in the newest cycle record; resolved: in an
@@ -65,7 +66,9 @@ function Latch({ sessions }) {
   );
 }
 
-function Detail({ alarm, byIssue, counts }) {
+// fixFleet: the id of the fleet a fix page opens on, or null when the alarm is
+// not one to fix from here (a resolved one, or a read-only fleet's).
+function Detail({ alarm, byIssue, counts, fixFleet = null }) {
   if (!alarm) {
     return (
       <Paper component="section" aria-label="Alarm detail" variant="outlined" sx={{ p: 2 }}>
@@ -92,6 +95,13 @@ function Detail({ alarm, byIssue, counts }) {
         </>
       ) : (
         <Alert severity="warning" sx={{ mb: 1 }}>{`No entry for ${alarm.code} in the alarm code table.`}</Alert>
+      )}
+      {/* G0.7: an untrusted workspace is fixed on the Trust page. */}
+      {alarm.code === 'launch-trust' && fixFleet !== null && (
+        <Typography variant="body2" sx={{ mb: 1 }}>
+          <TrustFixLink fleetId={fixFleet} aria-label="Fix: accept workspace trust">Fix</TrustFixLink>
+          {': accept workspace trust for the repo on the Trust page.'}
+        </Typography>
       )}
       <Typography variant="subtitle2">Detail</Typography>
       <Typography variant="body2" sx={{ mb: 1, whiteSpace: 'pre-wrap' }}>{alarm.detail === undefined ? '(none)' : String(alarm.detail)}</Typography>
@@ -286,7 +296,7 @@ function FleetAlarms({ fleet, packages, heading = false, readOnly = false }) {
             <Parked list={parked} />
           </Box>
           <Box sx={{ flex: 1, minWidth: 280 }}>
-            <Detail alarm={current} byIssue={byIssue} counts={counts} />
+            <Detail alarm={current} byIssue={byIssue} counts={counts} fixFleet={tab === 'open' && !readOnly ? fleet.id : null} />
           </Box>
         </Stack>
       </>

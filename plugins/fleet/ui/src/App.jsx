@@ -25,7 +25,7 @@ import CloseFleetButton from './components/actions/CloseFleetButton.jsx';
 import UnblockButton from './components/unblock/UnblockButton.jsx';
 import FleetGroup, { ALL_FLEETS, DropBadge } from './components/FleetGroup.jsx';
 import { countPackages } from './columns.js';
-import { views } from './views/index.js';
+import { allViews } from './views/index.js';
 import { MERGED_SECTION_ID } from './views/Board.jsx';
 import { initialMode, keepMode, makeTheme } from './theme.js';
 import Loading from './components/Loading.jsx';
@@ -156,7 +156,8 @@ export default function App() {
   }, [staleFleet, setParams]);
   const setFleetId = id => setParams({ fleet: id }, { push: true });
   const [packages, setPackages] = useState({ status: 'loading', fleetId: null });
-  const viewId = views.some(v => v.id === params.view) ? params.view : views[0].id;
+  // A hidden view (Trust) is opened by its URL; the nav does not list it.
+  const viewId = allViews.some(v => v.id === params.view) ? params.view : allViews[0].id;
   const setViewId = id => setParams({ view: id }, { push: true });
   // The Merged tile: the Board, its Merged section expanded. The Board scrolls
   // to the section when it opens; when it is open already, this does.
@@ -237,7 +238,7 @@ export default function App() {
   // Packages read for another fleet than the picked one are not this fleet's:
   // until the picked fleet's read answers, it is loading.
   const current = packages.fleetId === fleetId ? packages : { status: 'loading' };
-  const view = views.find(v => v.id === viewId);
+  const view = allViews.find(v => v.id === viewId);
   const View = view.Component;
 
   let body;
@@ -365,7 +366,7 @@ export default function App() {
           </Box>
           <Box component="nav" id="views-nav" aria-label="Views" data-collapsed={String(navCollapsed)}>
             <List>
-              {views.map(v => (navCollapsed
+              {allViews.filter(v => !v.hidden).map(v => (navCollapsed
                 ? (
                   <Tooltip key={v.id} title={v.label} placement="right">
                     <ListItemButton
