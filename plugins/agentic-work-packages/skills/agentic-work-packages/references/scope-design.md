@@ -273,6 +273,40 @@ blocker on the first edit. That was foreseeable, so plan it:
 Keep the issue's `Depends on` line in step with `dependsOn`, as `SKILL.md`
 requires.
 
+### A test that pins the output outside the lane
+
+```json
+{
+  "feature": "packages-last-activity",
+  "allowedPaths": ["src/server/packages.js", "test/server/packages.test.sh"]
+}
+```
+
+The package adds a field to an API body. A gate from an earlier phase compares
+that body byte for byte against a fixture, or a list it returns as an exact
+set, and neither the gate's test nor its fixture is in the lane. The package's
+change is correct, the gate goes red, and the worker can only stop. Program G
+parked five times on this: #510, #511 twice and #512 twice.
+
+Run the pinned-output check in §Design check before filing, and either put the
+pinning test and its fixture in the lane or file a package that loosens the
+assertion first:
+
+```json
+{
+  "feature": "packages-last-activity",
+  "allowedPaths": [
+    "src/server/packages.js",
+    "test/server/packages.test.sh",
+    "test/gates/phase-0-server.test.sh",
+    "test/fixtures/phase-0/packages.expected.json"
+  ]
+}
+```
+
+The longer fix is in `gate.md` §What a gate adds to the suite: a gate asserts
+on its phase's behaviors, not on a golden of shared output.
+
 ### Unrelated changes in one lane
 
 ```json
@@ -297,6 +331,22 @@ Before filing a package, confirm what is not already covered by
   should deny.
 - Known contract, migration, manifest or config needs appear as `dependsOn`
   entries, not as expected blockers.
+- **Pinned output is in the lane.** List each output the package changes: an
+  API body, a fixture, a status or alarm list, a generated file. For each one,
+  search the tests for an assertion on it as a whole:
+
+  ```
+  grep -rnE '<fixture path>|<endpoint path>|<an exact list value>' <test roots>
+  ```
+
+  For example, a package that adds a field to `/api/orders` runs
+  `grep -rnE 'orders\.expected\.json|/api/orders' test/` and reads each hit
+  for a `cmp`, `deepEqual` or joined-list assertion on the whole body. Each
+  test that compares the whole output (byte-equal to a file, or an exact set
+  or list) goes in the package's `allowedPaths` with its fixture, or the
+  assertion is narrowed to the fields it means by a package in `dependsOn`.
+  A match that asserts one field the package does not change needs neither.
+  See §Failure patterns, A test that pins the output outside the lane.
 
 When a live package turns out to have the wrong lane, the worker stops and
 files `BLOCKER.md`, and the fix is a coordinator decision. See
