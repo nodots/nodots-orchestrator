@@ -1,5 +1,36 @@
 # Release notes
 
+## agentic-work-packages 1.13.0, fleet 0.14.0 (2026-12-27)
+
+Program Q (#527): tests that cost what they prove. Workers run a repo's checks in the worktree once and push once; CI confirms that run; a green CI run at the head counts as verified without a stamp comment; checks can be split into pre-merge and post-merge; the working agreements and gate rules ask for the cheapest test that can fail. Also in this release: the first packages of program G (#509, board glance), still open. agentic-work-packages bumps because the worker contract, the working agreements, `references/gate.md`, `references/scope-design.md`, `references/coordinator-checklists.md` and the standards schema change.
+
+### What is in this release
+
+- **Working agreements: the cheapest test that can fail** (#528, #535). Test level order unit, integration, browser; a browser test only for a criterion that needs a browser, added to an existing spec first; a test budget per package; assert on what the package changed, with no exact-set or golden pins on shared output; remove a test a cheaper one makes redundant.
+- **Gates extend suites; lanes carry their pinning tests** (#529, #534). `references/gate.md` §What a gate adds to the suite: extend before adding, assert the phase's behaviors, a golden only for output no later package changes. `references/scope-design.md`: a lane includes the tests that pin the output it changes.
+- **`checks[].when`** (#530, #537). `.claude/standards.json` checks take `"when": "pr"` (default) or `"merge"`. `run-checks.js --when pr|merge` runs that set; no flag runs all. Any other value is refused.
+- **Run once, push once** (#532, #541). Worker contract §4 and §6: every check runs in the worktree, in order, once, before the first push, whatever its `when`. Where CI runs the checks on PRs, CI confirms that run. A push is a change, never a way to run tests. The launch prompt no longer tells workers to leave the checks to CI.
+- **A green CI run at the head is the evidence** (#538, #557). `stamp.js verifiedAtHead`: a current `VERIFIED` stamp, or every check at the head other than the stamp check completed and passed, and at least one ran. `scripts/check-stamp.js`, `stamp-check.yml`, fleet `ready.js` and `merge.js` use it. A stamp is needed only when checks ran outside CI. `stamp-check.yml` re-runs on `workflow_run`, so a PR goes green without a comment.
+- **Test-cost audit** (#531, #536). `references/coordinator-checklists.md`: at each program's close and weekly, CI runs and job-minutes per package branch, slowest test files, browser share, exact-set and golden assertions, duplicated tests.
+- **Gate QV0** (#533, #560): `qv0-test-cost-gate.test.sh`, 47 assertions over the above.
+- **The worker contract is inlined in the prompt** when the worktree has none (#508).
+- **Fleet UI, program G so far** (#510–#519): each package row carries `lastActivity`, `alarms` and its tracker `url`; trust routes and a trust fix page; a `color` per fleet in config, the UI, tmux windows and ntfy notices; a Blocked column between Backlog and Queued, with each card naming the decision it waits on and linking to the fix; Merged collapsed; cards title first, empty lines hidden, relative and local times; columns scroll on their own, oldest activity first.
+
+### Upgrade notes
+
+- **A PR with green CI and no stamp now counts as verified** in `check-stamp.js`, `ready.js` and `merge.js`. A repo that relied on the stamp as the only proof must run its checks in CI or keep stamping.
+- **Workers now run every check before pushing**, where before they pushed and let CI run them. Expect longer worker sessions and fewer CI runs.
+- **Targets with a committed contract copy** (`fleet install --copy`): run `fleet install --copy --apply` to pick up the contract change.
+- **`checks[].when` is optional.** A manifest without it behaves as before.
+
+### Known issues
+
+- **The Board does not mark items that wait on the operator**: a latch, a held package, a green or red `[READY]` PR, an escalation cap, an untracked or classless `BLOCKER.md` (#559).
+- **Unpark fails on an untracked `BLOCKER.md`** (#526).
+- **`fleet launch` drops fleet-wide alarms** (#540).
+- **An escalation-cap alarm is listed by `fleet unblock` for one cycle only**; after that the package is held with no item to act on.
+- **Program G is not complete**: G0.11 and gate GV0 are open.
+
 ## agentic-work-packages 1.12.0, fleet 0.13.0 (2026-12-25)
 
 Program F (#492): workers that stop less. Worker permissions and environment come from fleet config, config is layered (shipped, user, fleet file), idle and parked workers are reaped, and an opt-in decision policy applies the recommended option of eligible blocked items. agentic-work-packages bumps because the worker contract and `references/coordination.md` gain the `Class:` field (F0.6) and `references/scope-contract.md` gains `execution.env` (F0.4).
