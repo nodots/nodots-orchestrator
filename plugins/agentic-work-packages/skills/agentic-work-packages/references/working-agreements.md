@@ -17,8 +17,22 @@ Every rule here has an incident behind it.
 - **Every bug fix ships a regression fixture built from the real failing input** —
   the production payload, row, or identifier. Approximations are how one bug class
   gets "fixed" three times.
-- **UI packages are not done without a browser-driven end-to-end test** that
-  exercises the acceptance criteria. Not a unit test with a mocked DOM.
+- **Write the cheapest test that can fail.** Pick the lowest level at which the
+  defect or criterion can fail: a unit test, then an integration test, then a
+  browser test. Extend an existing test before adding a file.
+- **A browser test is for a criterion that needs one**: a rendered page or a
+  real user event. Such a criterion is not done without a browser-driven test
+  that exercises it, not a unit test with a mocked DOM, and that test is an
+  assertion added to an existing spec first; a new spec file is a budget line.
+- **Every package names its test budget.** Its acceptance criteria name each
+  test it adds or extends, with its level and the suite it runs in. A new
+  browser spec file or a new suite is a line of its own, with the reason no
+  existing one can hold it.
+- **Assert on what the package changed.** Assert that the output contains the
+  item or has the field; never pin the exact set, or a byte-for-byte copy, of a
+  shared output. An exact-set or golden assertion on shared output fails every
+  later package that adds to it, and that package cannot fix it from its lane.
+- **A test made redundant by a cheaper one is removed in the same package.**
 - **"Should now work" is not a status.** Report what was run and what it printed.
 - **A compile error in a test is a test failure.** Never suppress or exclude it.
 - **Tests must be deterministic and order-independent** — packages run in a fleet,
@@ -278,8 +292,16 @@ next action, never the inference.
 
 ## Adding these to a plan
 
-- Package acceptance criteria name the **failing test first**; UI packages name the
-  **browser E2E**.
+- Package acceptance criteria name the **failing test first**, at the **cheapest
+  level that can fail**: unit, then integration, then browser.
+- Package acceptance criteria name the **test budget**: each test added or
+  extended, with its level and suite. A new browser spec file or a new suite is
+  a named, justified line.
+- A browser test is for a criterion that needs one, **added to an existing spec
+  first**.
+- Tests **assert on what the package changed**, never on the exact set or a
+  golden copy of a shared output, and a test made redundant by a cheaper one is
+  **removed in the same package**.
 - A red is **classified before it is retried**, and a blocked package files a
   `BLOCKER.md` with a structured kind — see `coordination.md` §`BLOCKER.md`.
 - Evidence is **stamped to the head sha**, and `[READY]` waits for a current
