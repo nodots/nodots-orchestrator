@@ -25,6 +25,30 @@ whole. Each agent proved its own unit; nobody proved the seam.
   restatement and the gate's criteria is a defect in the plan, filed before
   code, not a negotiation at review time.
 
+## What a gate adds to the suite
+
+A gate's test stays after the gate merges, and every later package runs it. A
+gate that adds a suite per phase leaves a pile of overlapping suites, and a
+gate that pins shared output breaks every later package that changes that
+output, from outside the later package's lane.
+
+- **Extend before you add.** Find the existing suite that covers the seam the
+  phase builds, and add the gate's cases to it. Add a new suite only when no
+  existing suite covers the seam, and say in the scope of work which suites
+  you looked at and why none fits.
+- **Assert the phase's behaviors, not a golden of shared output.** Assert on
+  the fields, rows and refusals the phase introduces. Do not compare a shared
+  endpoint's whole body, a shared fixture or a whole list byte for byte or as
+  an exact set: an API body, a status list or an alarm set grows with every
+  later package that adds a field or a case.
+- **A golden only for output no later package changes, and the gate names
+  why.** A golden (a byte-equal comparison against an expected file, or an
+  exact match on a whole list) is allowed only where the output is frozen: a
+  wire format pinned by an external consumer, a migration's output, a
+  released file format. The gate's scope of work names the output, the
+  reason no later package changes it, and the packages in the epic that read
+  it without writing it. "It is easy to write" is not a reason.
+
 ## Gates held for a human
 
 Anything requiring a real browser against a deployed environment, a judgement
@@ -45,7 +69,10 @@ Prove <property> end-to-end before later phases build on it. This is a blocking
 gate: Phase 1 packages do not dispatch until it passes.
 
 ### Scope of work
-- <the test to write, and the existing suite whose structure it mirrors>
+- <the existing suite that covers the seam, and the cases to add to it; a new
+  suite only when none covers it, with the suites looked at and why none fits>
+- <the behaviors each case asserts; any golden names its output and why no
+  later package changes that output>
 
 ### SCOPE.json
 ```json
