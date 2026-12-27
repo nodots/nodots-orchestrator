@@ -206,6 +206,13 @@ test('G0.8: a Blocked card says what it waits on; the launch-trust card\'s link 
   const alarmsHref = await other.getByRole('link', { name: 'Open alarm unlaunchable for P1.8' }).getAttribute('href');
   expect(new URLSearchParams(alarmsHref.slice(1)).get('view')).toBe('alarms');
 
+  // P1.9's SCOPE.json does not parse: its link is its issue on the tracker,
+  // the URL the server put on the row.
+  const fault = blocked.getByRole('article', { name: 'P1.9', exact: true }).locator('[data-line="decision"]');
+  const issueLink = fault.getByRole('link', { name: 'Open issue #19' });
+  await expect(issueLink).toHaveAttribute('href', 'https://github.com/acme/host/issues/19');
+  await expect(issueLink).toHaveAttribute('target', '_blank');
+
   const line = blocked.getByRole('article', { name: 'P1.5', exact: true }).locator('[data-line="decision"]');
   await expect(line.locator('[data-decision]')).toHaveText(trust.detail);
   // The fixture's one fleet, as the server lists it.
