@@ -59,7 +59,8 @@ test('summary tiles count the packages', async () => {
   const value = name => within(tile(name)).getByTestId('tile-value').textContent;
   expect(value('Packages')).toBe('6');
   expect(value('Queued')).toBe('2');
-  expect(value('Active')).toBe('2');
+  // The cell:blocked package is in Blocked, not in Active.
+  expect(value('Active')).toBe('1');
   expect(value('Blocked')).toBe('1');
   expect(value('Awaiting review')).toBe('1');
   expect(value('Merged')).toBe('1');

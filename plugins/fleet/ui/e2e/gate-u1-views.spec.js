@@ -117,7 +117,14 @@ async function open(page, view) {
 test('1. Board: each fixture package in its column', async ({ page }) => {
   const errors = watchErrors(page);
   await open(page, 'Board');
-  for (const [column, ids] of Object.entries(expected.board)) {
+  // G0.6: the cell:blocked packages (P1.8, P1.12), the fault (P1.9) and the
+  // launch-trust one (P1.5) are in Blocked, in no other column. Merged is a
+  // collapsed section; its toggle opens it.
+  const BLOCKED = ['P1.5', 'P1.8', 'P1.9', 'P1.12'];
+  const board = { Blocked: BLOCKED };
+  for (const [column, ids] of Object.entries(expected.board)) board[column] = ids.filter(id => !BLOCKED.includes(id));
+  await page.getByRole('region', { name: 'Merged', exact: true }).getByRole('button', { name: /^Show Merged \(\d+\)$/ }).click();
+  for (const [column, ids] of Object.entries(board)) {
     const cards = page.getByRole('region', { name: column, exact: true }).getByRole('article');
     await expect(cards, column).toHaveCount(ids.length);
     for (const id of ids) await expect(page.getByRole('region', { name: column, exact: true }).getByRole('article', { name: id, exact: true }), `${id} in ${column}`).toBeVisible();

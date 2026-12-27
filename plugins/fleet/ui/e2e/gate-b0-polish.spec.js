@@ -179,7 +179,8 @@ for (const mode of ['light', 'dark']) {
 
       const headings = page.getByRole('main').getByRole('heading', { level: 3 });
       await expect(headings.first()).toHaveText(/^Backlog \(\d+\)$/);
-      await expect(headings.nth(1)).toHaveText(/^Queued \(\d+\)$/);
+      await expect(headings.nth(1)).toHaveText(/^Blocked \(\d+\)$/);
+      await expect(headings.nth(2)).toHaveText(/^Queued \(\d+\)$/);
 
       await page.getByRole('button', { name: 'Expand navigation' }).click();
       await expect(page.getByRole('button', { name: 'Collapse navigation' })).toHaveAttribute('aria-expanded', 'true');

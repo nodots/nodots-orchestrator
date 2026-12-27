@@ -151,6 +151,8 @@ async function openAll(page, url, view) {
 
 const group = (page, id) => page.getByRole('main').getByRole('region', { name: `fleet ${id}`, exact: true });
 const card = (page, id) => page.getByRole('main').getByRole('article', { name: id, exact: true });
+// The Board's Merged section is collapsed until its toggle opens it (G0.6).
+const showMerged = page => page.getByRole('main').getByRole('region', { name: 'Merged', exact: true }).getByRole('button', { name: /^Show Merged \(\d+\)$/ }).click();
 
 test.describe('a fresh drop', () => {
   let work = null;
@@ -173,6 +175,8 @@ test.describe('a fresh drop', () => {
     const errors = watchErrors(page);
     await openAll(page, ctx.url, 'Board');
     expect(shipped.snapshot.packages.packages.map(p => p.id)).toEqual(['O1.1', 'O1.2']);
+    // O1.1 merged: its card is in the Merged section, collapsed until opened.
+    await showMerged(page);
     for (const id of ['O1.1', 'O1.2']) {
       await expect(card(page, id)).toContainText(`fleet ${DROP}`);
       await expect(card(page, id).getByRole('button')).toHaveCount(0);
@@ -309,6 +313,7 @@ test.describe('a drop an hour old, FLEET_DROP_STALE_MINUTES=1', () => {
     await expect(drop.getByRole('button')).toHaveCount(0);
 
     await openAll(page, ctx.url, 'Board');
+    await showMerged(page);
     for (const id of ['O1.1', 'O1.2']) await expect(card(page, id)).toContainText(`fleet ${DROP}`);
 
     await page.getByRole('combobox', { name: 'Fleet' }).selectOption(DROP);

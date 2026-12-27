@@ -169,6 +169,8 @@ test('drop-lab: the badge says snapshot, and the Board shows the snapshot\'s pac
 
   const main = page.getByRole('main');
   const column = name => main.getByRole('region', { name, exact: true });
+  // Merged is a collapsed section under the columns; its toggle opens it.
+  await column('Merged').getByRole('button', { name: /^Show Merged \(\d+\)$/ }).click();
   await expect(column('Merged').getByRole('article', { name: 'D1.1', exact: true })).toContainText('D1.1 base');
   await expect(column('Active').getByRole('article', { name: 'D1.2', exact: true })).toContainText('D1.2 active');
   // D1.3 is launchable on its own machine; here it is queued with no Dispatch.
