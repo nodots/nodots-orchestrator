@@ -1,3 +1,4 @@
+/* global window, getComputedStyle */
 // The "All fleets" scope (U3.3) against the fixture fleet of U0.3
 // (plugins/fleet/tests/fixtures/ui/) and the peer fixture of U3.2
 // (plugins/fleet/tests/fixtures/ui-peer/), through the real fleet-ui server.
@@ -116,11 +117,23 @@ function watchErrors(page) {
   return errors;
 }
 
+// The Fleet picker is an MUI Select (G0.11): a click opens its list, and an
+// entry carries its fleet id (All fleets: "*") as data-value.
+const fleetPicker = page => page.getByRole('combobox', { name: 'Fleet', exact: true });
+const fleetOptions = page => page.getByRole('listbox', { name: 'Fleet' }).getByRole('option');
+const fleetOption = (page, value) => page.getByRole('listbox', { name: 'Fleet' }).locator(`[role="option"][data-value="${value}"]`);
+async function pickFleet(page, value) {
+  await fleetPicker(page).click();
+  await fleetOption(page, value).click();
+  await expect(page.getByRole('listbox', { name: 'Fleet' })).toBeHidden();
+}
+
 async function openAll(page, view) {
   await page.goto(url);
-  const picker = page.getByRole('combobox', { name: 'Fleet' });
-  await expect(picker.locator('option')).toHaveText([`${LOCAL} (acme/host #1)`, `${PEER} (acme/fleet2 #5)`, 'All fleets']);
-  await picker.selectOption({ label: 'All fleets' });
+  await fleetPicker(page).click();
+  await expect(fleetOptions(page)).toHaveText([`${LOCAL} (acme/host #1)`, `${PEER} (acme/fleet2 #5)`, 'All fleets']);
+  await fleetOption(page, '*').click();
+  await expect(page.getByRole('listbox', { name: 'Fleet' })).toBeHidden();
   await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: view }).click();
   await expect(page.getByRole('heading', { name: view, level: 2 })).toBeVisible();
 }
@@ -231,7 +244,180 @@ test('A peer picked alone shows no action button in the app bar', async ({ page 
   await page.goto(url);
   const bar = page.getByRole('banner');
   await expect(bar.getByRole('button', { name: 'Run cycle' })).toBeVisible();
-  await page.getByRole('combobox', { name: 'Fleet' }).selectOption(PEER);
+  await pickFleet(page, PEER);
   await expect(bar.getByRole('button')).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+// G0.11: the fleet color, on the two fleets this file serves. Colors are read
+// as the browser computed them ("rgb(r, g, b)").
+const css = (locator, property) => locator.evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), property);
+const dotIn = locator => locator.locator('[data-fleet-dot]');
+const band = page => page.locator('[data-fleet-band]');
+
+test('G0.11: the picker has a dot per fleet, in two colors, and none for All fleets', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(url);
+  await expect(fleetPicker(page)).toHaveAccessibleName('Fleet');
+  // The picked fleet, its dot beside its name, in the closed picker.
+  await expect(fleetPicker(page)).toHaveText(`${LOCAL} (acme/host #1)`);
+  await expect(dotIn(fleetPicker(page))).toBeVisible();
+  const picked = await css(dotIn(fleetPicker(page)), 'background-color');
+
+  await fleetPicker(page).click();
+  await expect(fleetOptions(page)).toHaveText([`${LOCAL} (acme/host #1)`, `${PEER} (acme/fleet2 #5)`, 'All fleets']);
+  await expect(dotIn(fleetOption(page, LOCAL))).toBeVisible();
+  await expect(dotIn(fleetOption(page, PEER))).toBeVisible();
+  await expect(dotIn(fleetOption(page, '*'))).toHaveCount(0);
+  const local = await css(dotIn(fleetOption(page, LOCAL)), 'background-color');
+  const peer = await css(dotIn(fleetOption(page, PEER)), 'background-color');
+  expect(local).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+  expect(peer).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+  expect(local).toBe(picked);
+  // The test tells two fleets apart only if their colors differ.
+  expect(peer).not.toBe(local);
+  // A dot is round, 10 px across. Its computed size is read, not its box: the
+  // list is still growing open, and scales what it holds.
+  for (const property of ['width', 'height']) expect(await css(dotIn(fleetOption(page, PEER)), property)).toBe('10px');
+  expect(await css(dotIn(fleetOption(page, PEER)), 'border-top-left-radius')).toBe('50%');
+  expect(errors).toEqual([]);
+});
+
+test('G0.11: in All fleets a card\'s stripe matches its fleet\'s dot, on the Board and on Workers; no band', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(url);
+  await fleetPicker(page).click();
+  const dot = {
+    [LOCAL]: await css(dotIn(fleetOption(page, LOCAL)), 'background-color'),
+    [PEER]: await css(dotIn(fleetOption(page, PEER)), 'background-color'),
+  };
+  expect(dot[LOCAL]).not.toBe(dot[PEER]);
+  await fleetOption(page, '*').click();
+  await expect(page.getByRole('heading', { name: 'Board', level: 2 })).toBeVisible();
+  await expect(band(page)).toHaveCount(0);
+
+  // The Board: every card of a fleet has the stripe, and its fleet chip the dot.
+  for (const id of [LOCAL, PEER]) {
+    const chip = page.locator('.MuiChip-root').filter({ hasText: new RegExp(`^fleet ${id}$`) });
+    const cards = page.getByRole('article').filter({ has: chip });
+    await expect(cards.first()).toBeVisible();
+    const n = await cards.count();
+    expect(n).toBeGreaterThan(0);
+    for (let i = 0; i < n; i += 1) {
+      const card = cards.nth(i);
+      expect(await css(card, 'border-left-color')).toBe(dot[id]);
+      expect(await css(card, 'border-left-width')).toBe('4px');
+      expect(await css(card, 'border-left-style')).toBe('solid');
+      // The other borders are the card's own outline.
+      expect(await css(card, 'border-top-width')).toBe('1px');
+      await expect(dotIn(card)).toBeVisible();
+      expect(await css(dotIn(card), 'background-color')).toBe(dot[id]);
+    }
+  }
+
+  // Workers: the group's heading has the dot beside the name, its cards the stripe.
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Workers' }).click();
+  for (const [id, label] of [[LOCAL, `${LOCAL} · acme/host #1`], [PEER, `${PEER} · acme/fleet2 #5 · peer`]]) {
+    const g = group(page, id);
+    await expect(g.getByRole('heading', { name: label, level: 3 })).toBeVisible();
+    await expect(dotIn(g)).toHaveCount(1);
+    expect(await css(dotIn(g), 'background-color')).toBe(dot[id]);
+    // The dot is beside the name: on the heading's line, to its left.
+    const d = await dotIn(g).boundingBox();
+    const h = await g.getByRole('heading', { name: label, level: 3 }).boundingBox();
+    expect(d.x + d.width).toBeLessThanOrEqual(h.x);
+    expect(d.y).toBeGreaterThanOrEqual(h.y);
+    expect(d.y + d.height).toBeLessThanOrEqual(h.y + h.height);
+    const cards = g.getByRole('article', { name: /^worker / });
+    await expect(cards.first()).toBeVisible();
+    const n = await cards.count();
+    for (let i = 0; i < n; i += 1) {
+      expect(await css(cards.nth(i), 'border-left-color')).toBe(dot[id]);
+      expect(await css(cards.nth(i), 'border-left-width')).toBe('4px');
+    }
+  }
+  await expect(band(page)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('G0.11: picked from the keyboard, one fleet shows a 4 px band in its color under the app bar, and its cards the stripe', async ({ page }) => {
+  const errors = watchErrors(page);
+  await openAll(page, 'Board');
+  await expect(band(page)).toHaveCount(0);
+  const hash = () => page.evaluate(() => Object.fromEntries(new URLSearchParams(window.location.hash.slice(1))));
+  expect((await hash()).fleet).toBe('*');
+
+  // Enter opens the list on the picked entry (All fleets, the last); Home
+  // moves to the first, the local fleet; Enter picks it.
+  await fleetPicker(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(fleetOption(page, '*')).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(fleetOption(page, LOCAL)).toBeFocused();
+  const local = await css(dotIn(fleetOption(page, LOCAL)), 'background-color');
+  const peer = await css(dotIn(fleetOption(page, PEER)), 'background-color');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('listbox', { name: 'Fleet' })).toBeHidden();
+  await expect(fleetPicker(page)).toHaveText(`${LOCAL} (acme/host #1)`);
+  await expect(fleetPicker(page)).toBeFocused();
+  expect((await hash()).fleet).toBe(LOCAL);
+
+  const bar = page.getByRole('banner');
+  await expect(bar.getByRole('button', { name: 'Run cycle' })).toBeVisible();
+  await expect(band(page)).toBeVisible();
+  expect(await css(band(page), 'background-color')).toBe(local);
+  const b = await band(page).boundingBox();
+  const a = await bar.boundingBox();
+  expect(b.height).toBe(4);
+  expect(b.y).toBe(a.y + a.height);
+  expect(b.x).toBe(a.x);
+  expect(b.width).toBe(a.width);
+  // The band moves nothing: the page under the app bar starts where the bar ends.
+  const main = await page.getByRole('main').boundingBox();
+  expect(main.y).toBe(a.y + a.height);
+  // One fleet: the stripe, and no fleet chip to put a dot on.
+  const card = page.getByRole('region', { name: 'Queued' }).getByRole('article').first();
+  await expect(card).toBeVisible();
+  expect(await css(card, 'border-left-color')).toBe(local);
+  await expect(dotIn(card)).toHaveCount(0);
+
+  // ArrowDown from the local fleet is the peer: its band is its own color.
+  await page.keyboard.press('Enter');
+  await expect(fleetOption(page, LOCAL)).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(fleetPicker(page)).toHaveText(`${PEER} (acme/fleet2 #5)`);
+  expect((await hash()).fleet).toBe(PEER);
+  await expect(band(page)).toBeVisible();
+  expect(await css(band(page), 'background-color')).toBe(peer);
+  // Back returns to the local fleet: a pick is a history entry, as before.
+  await page.goBack();
+  await expect(fleetPicker(page)).toHaveText(`${LOCAL} (acme/host #1)`);
+  expect(await css(band(page), 'background-color')).toBe(local);
+  expect(errors).toEqual([]);
+});
+
+test.describe('G0.11: dark mode', () => {
+  test.use({ colorScheme: 'dark' });
+
+  test('the stripe, the dot and the band take the palette\'s dark values', async ({ browser, page }) => {
+    const errors = watchErrors(page);
+    await page.goto(url);
+    await expect(page.getByRole('checkbox', { name: 'Dark mode' })).toBeChecked();
+    await expect(band(page)).toBeVisible();
+    const dark = await css(band(page), 'background-color');
+    expect(await css(dotIn(fleetPicker(page)), 'background-color')).toBe(dark);
+    const card = page.getByRole('region', { name: 'Queued' }).getByRole('article').first();
+    await expect(card).toBeVisible();
+    expect(await css(card, 'border-left-color')).toBe(dark);
+
+    // The same fleet in light mode has another value.
+    const context = await browser.newContext({ colorScheme: 'light' });
+    const lightPage = await context.newPage();
+    await lightPage.goto(url);
+    await expect(band(lightPage)).toBeVisible();
+    expect(await css(band(lightPage), 'background-color')).not.toBe(dark);
+    await context.close();
+    expect(errors).toEqual([]);
+  });
 });

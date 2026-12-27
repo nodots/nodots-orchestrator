@@ -7,6 +7,7 @@ import CssBaseline from '@mui/material/CssBaseline';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
 import ListItemText from '@mui/material/ListItemText';
+import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Switch from '@mui/material/Switch';
@@ -23,7 +24,7 @@ import { keepOnHistory, useUrlParams } from './urlState.js';
 import ActionButton from './components/actions/ActionButton.jsx';
 import CloseFleetButton from './components/actions/CloseFleetButton.jsx';
 import UnblockButton from './components/unblock/UnblockButton.jsx';
-import FleetGroup, { ALL_FLEETS, DropBadge } from './components/FleetGroup.jsx';
+import FleetGroup, { ALL_FLEETS, DropBadge, FleetDot, fleetColor } from './components/FleetGroup.jsx';
 import { countPackages } from './columns.js';
 import { allViews } from './views/index.js';
 import { MERGED_SECTION_ID } from './views/Board.jsx';
@@ -34,6 +35,8 @@ import ViewIcon from './components/ViewIcon.jsx';
 const NAV_WIDTH = 200;
 // The collapsed nav: an icon rail, one icon button per view.
 const RAIL_WIDTH = 56;
+// The band under the app bar, in the picked fleet's color (G0.11).
+const BAND_HEIGHT = 4;
 
 // The one style of the header's buttons: outlined in the app bar's text color,
 // readable on the bar in both modes. theme.js keeps a disabled one readable.
@@ -235,6 +238,9 @@ export default function App() {
   }, [fleetId, all, fleets]);
 
   const fleet = fleets.status === 'ok' ? fleets.list.find(f => f.id === fleetId) : null;
+  // The band's color: the picked fleet's, in this mode; null for All fleets
+  // (no one fleet), no fleet, and a fleet with no color.
+  const band = fleetColor(fleet, mode);
   // Packages read for another fleet than the picked one are not this fleet's:
   // until the picked fleet's read answers, it is loading.
   const current = packages.fleetId === fleetId ? packages : { status: 'loading' };
@@ -278,6 +284,10 @@ export default function App() {
         <Toolbar sx={{ gap: 2 }}>
           <Typography variant="h6" component="h1" sx={{ flexGrow: 1 }}>Nodots Agent Fleet</Typography>
           {fleets.status === 'ok' && fleets.list.length > 0 && (
+            // G0.11: an MUI Select, not a native one, whose options cannot
+            // show a dot. Each fleet's entry is its color's dot and its
+            // label; All fleets has no dot. The closed picker shows the
+            // picked entry, dot included. Its name is its label alone.
             <TextField
               select
               size="small"
@@ -285,13 +295,20 @@ export default function App() {
               label="Fleet"
               value={fleetId ?? ''}
               onChange={e => setFleetId(e.target.value)}
-              SelectProps={{ native: true }}
+              // Named by its label alone, "Fleet", as the native one was; MUI
+              // would add the picked entry's text, which is its value.
+              SelectProps={{ SelectDisplayProps: { 'aria-labelledby': 'fleet-picker-label' } }}
               sx={{ minWidth: 200, bgcolor: 'background.paper', borderRadius: 1 }}
             >
               {fleets.list.map(f => (
-                <option key={f.id} value={f.id}>{`${f.id} (${f.repo} #${f.epic})${f.closed === true ? ' · closed' : ''}`}</option>
+                <MenuItem key={f.id} value={f.id}>
+                  <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                    <FleetDot fleet={f} />
+                    {`${f.id} (${f.repo} #${f.epic})${f.closed === true ? ' · closed' : ''}`}
+                  </Box>
+                </MenuItem>
               ))}
-              <option value={ALL_FLEETS}>All fleets</option>
+              <MenuItem value={ALL_FLEETS}>All fleets</MenuItem>
             </TextField>
           )}
           {/* A drop fleet's snapshot age and staleness, beside the fleet it names. */}
@@ -339,6 +356,19 @@ export default function App() {
           />
         </Toolbar>
       </AppBar>
+      {/* G0.11: with one fleet picked, a band in its color under the app bar.
+          All fleets, and a fleet with no color, have none. It is out of the
+          flow, at the place it would have in it: it lies over the top 4 px of
+          the page's padding and moves nothing, so the page is laid out the
+          same with it and without. */}
+      {band !== null && (
+        <Box
+          aria-hidden
+          data-fleet-band={fleet.color}
+          sx={{ position: 'absolute', left: 0, width: '100%', pointerEvents: 'none' }}
+          style={{ height: BAND_HEIGHT, backgroundColor: band }}
+        />
+      )}
       <Box sx={{ display: 'flex' }}>
         {/* The sidebar: the toggle, then the nav. The toggle is in neither the
             nav, which holds only the six view buttons, nor the app bar, which

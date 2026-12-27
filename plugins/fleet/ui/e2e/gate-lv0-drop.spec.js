@@ -140,11 +140,21 @@ function watchErrors(page) {
   return errors;
 }
 
+// The Fleet picker is an MUI Select (G0.11): a click opens its list, and an
+// entry carries its fleet id (All fleets: "*") as data-value.
+const fleetList = page => page.getByRole('listbox', { name: 'Fleet' });
+async function pickFleet(page, value) {
+  await page.getByRole('combobox', { name: 'Fleet', exact: true }).click();
+  await fleetList(page).locator(`[role="option"][data-value="${value}"]`).click();
+  await expect(fleetList(page)).toBeHidden();
+}
+
 async function openAll(page, url, view) {
   await page.goto(url);
-  const picker = page.getByRole('combobox', { name: 'Fleet' });
-  await expect(picker.locator('option')).toHaveText([`${LOCAL} (acme/host #1)`, `${DROP} (acme/other #7)`, 'All fleets']);
-  await picker.selectOption({ label: 'All fleets' });
+  await page.getByRole('combobox', { name: 'Fleet', exact: true }).click();
+  await expect(fleetList(page).getByRole('option')).toHaveText([`${LOCAL} (acme/host #1)`, `${DROP} (acme/other #7)`, 'All fleets']);
+  await fleetList(page).getByRole('option', { name: 'All fleets' }).click();
+  await expect(fleetList(page)).toBeHidden();
   await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: view }).click();
   await expect(page.getByRole('heading', { name: view, level: 2 })).toBeVisible();
 }
@@ -231,11 +241,10 @@ test.describe('a fresh drop', () => {
     await expect(group(page, LOCAL).getByRole('button', { name: 'Resume' })).toBeVisible();
 
     // One fleet at a time: the local fleet's app bar has its actions, the drop's none.
-    const picker = page.getByRole('combobox', { name: 'Fleet' });
     const bar = page.getByRole('banner');
-    await picker.selectOption(LOCAL);
+    await pickFleet(page, LOCAL);
     for (const name of ['Dry run', 'Run cycle', 'Close fleet']) await expect(bar.getByRole('button', { name })).toBeVisible();
-    await picker.selectOption(DROP);
+    await pickFleet(page, DROP);
     await expect(bar.getByRole('button')).toHaveCount(0);
     expect(lines(ctx.stubCalls)).toEqual([]);
     expect(errors).toEqual([]);
@@ -316,7 +325,7 @@ test.describe('a drop an hour old, FLEET_DROP_STALE_MINUTES=1', () => {
     await showMerged(page);
     for (const id of ['O1.1', 'O1.2']) await expect(card(page, id)).toContainText(`fleet ${DROP}`);
 
-    await page.getByRole('combobox', { name: 'Fleet' }).selectOption(DROP);
+    await pickFleet(page, DROP);
     await expect(page.getByRole('banner').locator(`[title="uploaded by ${HOST} at ${old.at}"]`)).toHaveText(/· stale$/);
     expect(errors).toEqual([]);
   });

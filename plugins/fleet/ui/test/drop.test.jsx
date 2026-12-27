@@ -196,7 +196,9 @@ test('Config: a drop fleet shows the drop note and --drop <dir>, read-only', asy
 test('All fleets: a drop fleet\'s group is labeled with its host and carries the badge; a GitHub peer is unchanged', async () => {
   fleetList = [drop, peer];
   await open('Workers');
-  fireEvent.change(screen.getByRole('combobox', { name: 'Fleet' }), { target: { value: ALL_FLEETS } });
+  // The Fleet picker is an MUI Select (G0.11): its entries are in a list it opens.
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Fleet' }));
+  fireEvent.click(within(screen.getByRole('listbox', { name: 'Fleet' })).getByRole('option', { name: 'All fleets' }));
   const dg = await screen.findByRole('region', { name: `fleet ${drop.id}` });
   expect(within(dg).getByRole('heading', { level: 3, name: /drop box\.example/ })).toBeTruthy();
   expect(within(dg).getByText('snapshot 5 min')).toBeTruthy();

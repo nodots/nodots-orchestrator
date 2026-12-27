@@ -40,6 +40,15 @@ afterEach(() => {
 
 const tile = name => screen.getByRole('group', { name });
 
+// The Fleet picker is an MUI Select (G0.11): its entries are in a list it
+// opens, and its value is in the hidden input after it.
+const fleetPicker = () => screen.getByRole('combobox', { name: 'Fleet' });
+const pickedFleet = () => fleetPicker().nextElementSibling.value;
+function pickFleet(value) {
+  fireEvent.mouseDown(fleetPicker());
+  fireEvent.click(within(screen.getByRole('listbox', { name: 'Fleet' })).getAllByRole('option').find(o => o.getAttribute('data-value') === value));
+}
+
 test('the registry holds six views, Board first', () => {
   expect(views.map(v => v.label)).toEqual(['Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config']);
   expect(new Set(views.map(v => v.id)).size).toBe(6);
@@ -90,7 +99,7 @@ test('switching fleets never shows the old fleet\'s packages under the new fleet
     if (path === '/api/fleets/two/packages') await new Promise(r => { release = r; });
     return routes(path);
   });
-  fireEvent.change(screen.getByRole('combobox', { name: 'Fleet' }), { target: { value: 'two' } });
+  pickFleet('two');
   expect(screen.queryByRole('group', { name: 'Packages' })).toBeNull();
   release();
   expect(await within(await screen.findByRole('group', { name: 'Packages' })).findByText('1')).toBeTruthy();
@@ -104,7 +113,7 @@ test('a fleet parameter naming the second fleet opens it', async () => {
   window.history.replaceState(null, '', '#fleet=two');
   render(<App />);
   await screen.findByRole('region', { name: 'Merged' });
-  expect(screen.getByRole('combobox', { name: 'Fleet' }).value).toBe('two');
+  expect(pickedFleet()).toBe('two');
   expect(within(tile('Packages')).getByTestId('tile-value').textContent).toBe('1');
   expect(fetchMock.mock.calls.map(([p]) => p)).not.toContain('/api/fleets/one/packages');
 });
@@ -115,7 +124,7 @@ test('an unknown view and a fleet not in the list fall back to the Board of the 
   render(<App />);
   await screen.findByRole('region', { name: 'Queued' });
   expect(screen.getByRole('heading', { name: 'Board', level: 2 })).toBeTruthy();
-  expect(screen.getByRole('combobox', { name: 'Fleet' }).value).toBe('one');
+  expect(pickedFleet()).toBe('one');
   expect(within(tile('Packages')).getByTestId('tile-value').textContent).toBe('6');
   expect(screen.queryByRole('alert')).toBeNull();
   expect(errors).not.toHaveBeenCalled();

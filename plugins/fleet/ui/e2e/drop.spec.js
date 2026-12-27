@@ -130,9 +130,13 @@ function watchRequests(page) {
 
 async function open(page, fleetId, view) {
   await page.goto(url);
-  const picker = page.getByRole('combobox', { name: 'Fleet' });
-  await expect(picker.locator('option')).toHaveText([`${LOCAL} (acme/host #1)`, `${DROP} (acme/drop-host #10)`, 'All fleets']);
-  await picker.selectOption(fleetId);
+  // The Fleet picker is an MUI Select (G0.11): a click opens its list, and an
+  // entry carries its fleet id (All fleets: "*") as data-value.
+  const list = page.getByRole('listbox', { name: 'Fleet' });
+  await page.getByRole('combobox', { name: 'Fleet', exact: true }).click();
+  await expect(list.getByRole('option')).toHaveText([`${LOCAL} (acme/host #1)`, `${DROP} (acme/drop-host #10)`, 'All fleets']);
+  await list.locator(`[role="option"][data-value="${fleetId}"]`).click();
+  await expect(list).toBeHidden();
   await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: view }).click();
   await expect(page.getByRole('heading', { name: view, level: 2 })).toBeVisible();
 }
