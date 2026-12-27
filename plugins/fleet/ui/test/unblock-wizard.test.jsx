@@ -65,6 +65,25 @@ test('the Unblock entry shows the count of blocked items and opens the wizard', 
   expect(screen.getAllByRole('tab').map(t => t.getAttribute('aria-label'))).toEqual(['N3.4-a', 'P2.2 escalation-cap', 'P2.3 held', 'Run cycle']);
 });
 
+// G0.8: a Blocked card's link opens the wizard at its own item.
+test('initialItem opens the wizard at that item, not the first', () => {
+  render(<UnblockWizard open fleetId="fleet" data={{ readOnly: false, items: listed.items }} initialItem="alarm:escalation-cap#5" onClose={() => {}} />);
+  const selected = screen.getAllByRole('tab').filter(t => t.getAttribute('aria-selected') === 'true');
+  expect(selected.map(t => t.getAttribute('aria-label'))).toEqual(['P2.2 escalation-cap']);
+  expect(screen.getByRole('tabpanel', { name: 'P2.2 escalation-cap' })).toBeTruthy();
+  expect(screen.getByText('Decision alarm: escalation-cap')).toBeTruthy();
+  // Back and Next move from there.
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Back' }));
+  expect(screen.getByRole('tabpanel', { name: 'N3.4-a' })).toBeTruthy();
+});
+
+test('initialItem naming no listed item throws, and opens no other item in its place', () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  expect(() => render(<UnblockWizard open fleetId="fleet" data={{ readOnly: false, items: listed.items }} initialItem="ask:gone" onClose={() => {}} />))
+    .toThrow('UnblockWizard: no item "ask:gone" among ["ask:N3.4-a","alarm:escalation-cap#5","held:6"]');
+  error.mockRestore();
+});
+
 test('no blocked item: no Unblock entry', async () => {
   answers.list = () => json(200, { fleet: 'fleet', readOnly: false, items: [] });
   render(<UnblockButton fleet={fleet} reload={0} />);
