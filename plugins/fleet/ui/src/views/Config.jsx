@@ -10,7 +10,9 @@ import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+import { useTheme } from '@mui/material/styles';
 import { get, send } from '../api.js';
+import { COLOR_NAMES, colorHex } from '../palette.js';
 import { PeerNote, fleetLabel } from '../components/FleetGroup.jsx';
 import Loading from '../components/Loading.jsx';
 
@@ -27,7 +29,7 @@ import Loading from '../components/Loading.jsx';
 // Each top-level key of the loaded config in one section. A key no section
 // names is shown under Other, so every key is shown.
 const SECTIONS = [
-  ['Program', ['repo', 'epic', 'protectedBranches']],
+  ['Program', ['repo', 'epic', 'color', 'protectedBranches']],
   ['Coordinators', ['coordinators']],
   ['Targets', ['targets']],
   ['Workers', ['workers', 'workerIds', 'ownedIds', 'wipCap']],
@@ -132,7 +134,7 @@ function Field({ path, value, raw, edit }) {
 // Editing, a key the file has is shown as the file has it (its relative paths,
 // its own list of coordinators); a key it lacks, as loaded.
 function Section({ title, keys, loaded, raw, edit, children }) {
-  const fields = keys.flatMap(k => {
+  const fields = keys.filter(k => !SWATCH_KEYS.has(k)).flatMap(k => {
     if (edit && k in edit.draft) return leaves(edit.draft[k], k).map(([p]) => [p, at(loaded, p).value]);
     return k in loaded ? leaves(loaded[k], k) : [];
   });
@@ -145,6 +147,50 @@ function Section({ title, keys, loaded, raw, edit, children }) {
           {fields.map(([path, value]) => <Field key={path} path={path} value={value} raw={raw} edit={edit} />)}
         </Box>
       )}
+    </Box>
+  );
+}
+
+// Keys shown by their own control, not as text fields.
+const SWATCH_KEYS = new Set(['color']);
+
+// The fleet's color (G0.3): the ten palette names, each a swatch with its
+// name. Read-only until Edit; then choosing one sets the draft's color, which
+// Save & run doctor sends with the rest of the file.
+function ColorField({ loaded, raw, edit }) {
+  const mode = useTheme().palette.mode;
+  const inDraft = edit ? at(edit.draft, 'color') : at(raw, 'color');
+  const value = inDraft.absent ? loaded.color : inDraft.value;
+  return (
+    <Box sx={{ mb: 2 }}>
+      <Typography variant="body2" color="text.secondary" id="config-color-label" sx={{ mb: 0.5 }}>color</Typography>
+      <Box role="radiogroup" aria-labelledby="config-color-label" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+        {COLOR_NAMES.map(name => {
+          const checked = value === name;
+          return (
+            <Box
+              key={name}
+              component="button"
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              aria-label={name}
+              disabled={!edit || edit.saving}
+              onClick={() => edit && edit.setColor(name)}
+              sx={{
+                display: 'flex', alignItems: 'center', gap: 0.75, px: 1, py: 0.5,
+                border: 2, borderRadius: 1, borderColor: checked ? 'text.primary' : 'divider',
+                bgcolor: 'background.paper', color: 'text.primary', font: 'inherit', fontSize: 13,
+                cursor: edit && !edit.saving ? 'pointer' : 'default',
+              }}
+            >
+              <Box component="span" aria-hidden sx={{ width: 16, height: 16, borderRadius: '50%', bgcolor: colorHex(name, mode) }} />
+              <span>{name}</span>
+            </Box>
+          );
+        })}
+      </Box>
+      {inDraft.absent && <Typography variant="caption" color="text.secondary">not in the file: the default</Typography>}
     </Box>
   );
 }
@@ -181,6 +227,7 @@ function ConfigForm({ config, edit }) {
     <Box component="form" aria-label="Config" onSubmit={e => e.preventDefault()}>
       {SECTIONS.map(([title, keys]) => (
         <Section key={title} title={title} keys={keys} loaded={loaded} raw={raw} edit={edit}>
+          {keys.includes('color') && <ColorField loaded={loaded} raw={raw} edit={edit} />}
           {title === 'Coordinators' && noCoordinators && (
             <Alert severity="warning" sx={{ mb: 2 }}>
               coordinators is not set: fleet trusts agent-ready, cell:* and worker:* from any account, and fleet doctor warns. Name the coordinators&apos; GitHub logins to turn the label provenance check on.
@@ -412,6 +459,9 @@ function FleetConfig({ fleet, picker }) {
         const was = !r.absent ? r.value : !l.absent ? l.value : '';
         setTexts(cur => ({ ...cur, [path]: t }));
         setDraft(cur => setAt(cur, path, parseField(t, was)));
+      },
+      setColor(name) {
+        setDraft(cur => ({ ...cur, color: name }));
       },
       addCoordinator(login) {
         setDraft(cur => ({ ...cur, coordinators: [...(Array.isArray(cur.coordinators) ? cur.coordinators : []), login] }));

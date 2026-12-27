@@ -41,6 +41,7 @@ const scope = require('../scope');
 const { isAlive } = require('../exec');
 const peers = require('./peers');
 const { offload } = require('./offload');
+const { defaultColor } = require('../palette');
 
 const TTL_MS = 30 * 1000;
 
@@ -301,6 +302,8 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
       at: s ? s.at : null,
       repo: s ? s.fleet.repo : null,
       epic: s ? s.fleet.epic : null,
+      // The default of the snapshot's repo and epic; null with them.
+      color: s ? defaultColor(s.fleet.repo, s.fleet.epic) : null,
       targets: s ? s.fleet.targets : null,
       workers: s ? s.fleet.workers : null,
     };
@@ -314,6 +317,8 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
       file: f.file,
       repo: f.peer.repo,
       epic: f.peer.epic,
+      // A peer's config is on its own machine: the default of its repo and epic.
+      color: defaultColor(f.peer.repo, f.peer.epic),
       account: f.peer.account,
       // null: the account's own login, read with the peer.
       coordinators: f.peer.coordinators,
@@ -323,6 +328,8 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
       file: f.file,
       repo: f.config.repo,
       epic: f.config.epic,
+      // The config's color, or defaultColor(repo, epic) (config.js validate).
+      color: f.config.color,
       targets: f.config.targets.map(t => t.repo),
       workers: Object.fromEntries(Object.entries(f.config.workers).map(([id, w]) => [id, w.mode])),
       stateDir: f.config.stateDir,

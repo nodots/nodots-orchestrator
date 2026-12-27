@@ -2,7 +2,7 @@
 
 `fleet.config.json` is validated when each command loads it (`src/config.js`).
 This file covers the config layers, worker permissions and refused commands, the
-worker environment and the unknown-key rule.
+worker environment, the fleet color and the unknown-key rule.
 `fleet.config.example.json` shows every key.
 
 ## Layers
@@ -382,6 +382,54 @@ Validation fails and names the key, such as `targets[0].env.GH_TOKEN`, for:
 The same names in a package's `execution.env` make the package unlaunchable,
 with the key named as `execution.env.<NAME>`.
 
+## Fleet color: `color`
+
+A fleet's color tells the operator which project a card, worker or notice
+belongs to. The top-level `color` key takes one of ten palette names:
+
+`red`, `orange`, `gold`, `green`, `teal`, `blue`, `purple`, `pink`, `brown`,
+`slate`
+
+```json
+{ "repo": "acme/host", "epic": 7, "color": "teal" }
+```
+
+Any other value fails, naming the key and the names. This includes a hex
+value, another color name, another case, a number and `null`:
+
+```
+fleet config: color [#123456] must be one of red, orange, gold, green, teal, blue, purple, pink, brown, slate
+```
+
+**The default.** A fleet file without `color` gets
+`defaultColor(repo, epic)` (`src/palette.js`). This is the FNV-1a 32-bit hash
+of `<repo>#<epic>` (for example `acme/host#7`), modulo 10, as an index into the
+names above, in that order. A fleet keeps its color from one load to the next,
+and the CLI and the UI give it the same color. `cfg.sources.color` is
+`fleet:<file>` when the file sets the key, else `shipped`.
+
+`color` is a fleet file key only. It is not a user-layer key: the user file
+holds settings that are the same in every fleet, and a color names one fleet.
+`color` in the user file fails as any other key outside the user-layer set
+does.
+
+**In the UI.** Each entry of `GET /api/fleets` carries `color`, a palette
+name. A local fleet's is its config's, either set or the default. A peer's is
+`defaultColor` of its repo and epic, because its config is on its own
+machine. A drop fleet's is `defaultColor` of its snapshot's repo and epic, or
+`null` when the snapshot cannot be read, as its repo and epic are then.
+
+The Config view shows the color in the Program section as a row of ten
+swatches with their names. They are read-only until Edit. Choosing one puts it
+in the draft, and **Save & run doctor** writes it through the config save path
+(`PUT /api/fleets/:id/config`), as any other edit.
+
+Each name has a light-mode and a dark-mode value (`ui/src/palette.js`). Each
+value is at least 3:1 against its mode's background. The ten values stay at
+least 15 apart (CIE76 delta E) with normal vision and under simulated
+protanopia, deuteranopia and tritanopia. `ui/test/palette.test.js` pins all
+three properties, and pins the UI's names to the server's.
+
 ## Unknown keys are refused
 
 Validation fails on a key that fleet does not read, so a misspelled key is
@@ -407,7 +455,8 @@ known sets are `KNOWN_KEYS` in `src/config.js`, and
   `forge`. The three decision-policy keys (`decisionPolicy`,
   `decisionPolicyAllow`, `decisionPolicyMaxPerPackage`) are known as well; they
   are listed in `DECISION_POLICY_KEYS`, not in the pinned `KNOWN_KEYS.top`.
-  Fleet also accepts the keys that validation derives (`forges`, `skillRoot`,
+  So is `color` (see [Fleet color](#fleet-color-color)), listed in
+  `FLEET_ONLY_KEYS`. Fleet also accepts the keys that validation derives (`forges`, `skillRoot`,
   `scriptsDir`, `contractPath`, `workerIds`, `ownedIds`). Validation overwrites
   them.
 - **`targets[i]`:** `repo`, `localPath`, `defaultBranch`, `ci`, `verify`,
