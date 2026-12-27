@@ -132,7 +132,13 @@ test('the Board shows each fixture package in the column of its cell label, with
     const card = page.getByRole('region', { name: p.column }).getByRole('article', { name: p.id, exact: true });
     await expect(card, `${p.id} in ${p.column}`).toBeVisible();
     await expect(card).toContainText(`#${p.issue}`);
-    await expect(card).toContainText(p.worker ? `worker ${p.worker}` : 'no worker');
+    // G0.9: the title is the card's first line; a card with no worker and no
+    // dispatch has no worker line, and no card prints an empty fact.
+    await expect(card.locator('[data-line]').first()).toHaveAttribute('data-line', 'title');
+    if (p.worker) await expect(card.locator('[data-line="run"]')).toContainText(`worker ${p.worker}`);
+    else await expect(card.locator('[data-line="run"]')).toHaveCount(0);
+    await expect(card).not.toContainText('no worker');
+    await expect(card).not.toContainText('no PR');
     if (p.cell === 'cell:blocked') await expect(card.getByText('blocked', { exact: true })).toBeVisible();
   }
   // Q9.1 is a package of another epic in the same host repo.
@@ -151,7 +157,9 @@ test('the Board shows each fixture package in the column of its cell label, with
   await expect(release.getByRole('link', { name: 'acme/web#202 (draft)' })).toBeVisible();
   await expect(release).toContainText('stamp web-ci-90 @ 7777777 (stale)');
   const active = page.getByRole('region', { name: 'Active' }).getByRole('article', { name: 'P1.2', exact: true });
-  await expect(active).toContainText('no PR');
+  // G0.9: no PR, so no PR line, and no stamp with it.
+  await expect(active.locator('[data-line="pr"]')).toHaveCount(0);
+  await expect(active).not.toContainText('no stamp');
   await expect(active).toContainText('attempt 1 · tier default');
   const reports = page.getByRole('region', { name: 'Blocked' }).getByRole('article', { name: 'P1.5', exact: true });
   await expect(reports).toContainText('waits on P1.2');
@@ -297,8 +305,11 @@ test('at 1920x1080 with the nav expanded, no card is taller than 200 px, not cou
   for (const h of heights) expect(h.height, `${h.id} is ${h.height} px tall`).toBeLessThanOrEqual(200);
 
   // The PR and the stamp share one line; the PR gives way first, so no stamp,
-  // and so no current or stale, is cut off.
-  const stamps = await cards.evaluateAll(articles => articles.map(a => {
+  // and so no current or stale, is cut off. A card with no PR has no such
+  // line (G0.9): the fixture has cards of both kinds.
+  const withPr = await cards.evaluateAll(articles => articles.filter(a => a.querySelector('[data-line="pr"]')).map(a => a.getAttribute('aria-label')));
+  expect(withPr.sort()).toEqual(['P1.1', 'P1.3', 'P1.8']);
+  const stamps = await cards.evaluateAll(articles => articles.filter(a => a.querySelector('[data-line="pr"]')).map(a => {
     const lines = [...a.querySelectorAll('[data-line="pr"]')];
     if (lines.length !== 1) return { id: a.getAttribute('aria-label'), lines: lines.length };
     // The stamp's text element ends inside the line and inside its own box.
@@ -314,6 +325,59 @@ test('at 1920x1080 with the nav expanded, no card is taller than 200 px, not cou
     expect(s.height, `${s.id} PR line is one line`).toBeLessThan(30);
   }
   expect(errors).toEqual([]);
+});
+
+// G0.9: the fixture's last activities (gh-root/*/activity.json, read through
+// the server): P1.2 was labeled cell:active at 2026-11-28T08:00:00Z, P1.10
+// labeled cell:queued at 06:00:00Z. The page's clock, locale and time zone are
+// set here, so the relative and the local text are known.
+test.describe('G0.9: last activity', () => {
+  test.use({ locale: 'en-GB', timezoneId: 'Asia/Tokyo' });
+
+  test('a fixture card shows its last activity: text, relative time, and the local time in the browser\'s locale and zone', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.clock.install({ time: new Date('2026-11-28T08:59:30Z') });
+    await page.goto(url);
+
+    const line = id => page.getByRole('article', { name: id, exact: true }).locator('[data-line="activity"]');
+    const active = line('P1.2');
+    await expect(active).toHaveCount(1);
+    await expect(active).toBeVisible();
+    await expect(active).toHaveText('labeled cell:active · 59 min ago');
+    await expect(active.locator('time')).toHaveText('59 min ago');
+    await expect(active.locator('time')).toHaveAttribute('datetime', '2026-11-28T08:00:00Z');
+    // 08:00 UTC is 17:00 in Tokyo, written as en-GB writes it.
+    await expect(active.locator('time')).toHaveAttribute('title', '28 Nov 2026, 17:00');
+    await expect(active).toHaveAttribute('title', 'labeled cell:active · 28 Nov 2026, 17:00');
+    await expect(line('P1.10')).toHaveText('labeled cell:queued · 2 h ago');
+
+    // Every card on the Board has its row's last activity, on one line.
+    const printed = new URL(url);
+    const headers = { Authorization: `Bearer ${new URLSearchParams(printed.hash.slice(1)).get('token')}` };
+    const { fleets } = await (await fetch(`${printed.origin}/api/fleets`, { headers })).json();
+    const res = await fetch(`${printed.origin}/api/fleets/${encodeURIComponent(fleets[0].id)}/packages`, { headers });
+    expect(res.status).toBe(200);
+    const rows = new Map((await res.json()).packages.map(r => [r.id, r]));
+    await showMerged(page);
+    let shown = 0;
+    for (const p of boardPackages) {
+      const row = rows.get(p.id);
+      expect(row, p.id).toBeTruthy();
+      if (!row.lastActivity) { await expect(line(p.id)).toHaveCount(0); continue; }
+      shown += 1;
+      await expect(line(p.id)).toContainText(`${row.lastActivity.text} · `);
+      await expect(line(p.id).locator('time')).toHaveAttribute('datetime', row.lastActivity.at);
+      const box = await line(p.id).boundingBox();
+      expect(box.height, `${p.id} last activity is one line`).toBeLessThan(30);
+    }
+    expect(shown).toBeGreaterThanOrEqual(2);
+
+    // The relative time follows the clock, a minute at a time.
+    await page.clock.fastForward('01:00');
+    await expect(active).toHaveText('labeled cell:active · 1 h ago');
+    await expect(line('P1.10')).toHaveText('labeled cell:queued · 3 h ago');
+    expect(errors).toEqual([]);
+  });
 });
 
 test('a waits-on line expands to one entry per line with its details toggle', async ({ page }) => {

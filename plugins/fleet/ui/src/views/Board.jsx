@@ -11,6 +11,7 @@ import Typography from '@mui/material/Typography';
 import { get, getUnblock, send } from '../api.js';
 import { COLUMNS, columnOf, faultOf, isBlocked, isLaunchAlarm, placeOf } from '../columns.js';
 import UnblockWizard from '../components/unblock/UnblockWizard.jsx';
+import { localTime, relativeTime } from '../time.js';
 import { useUrlParams } from '../urlState.js';
 import { TrustFixLink } from './Trust.jsx';
 
@@ -118,30 +119,43 @@ export function DispatchButton({ fleet, p }) {
   );
 }
 
+// The newest dispatch of a package the sessions read knows, or null: none, or
+// a read that is loading, failed, or on a peer's machine.
+function lastDispatch(dispatchState, id) {
+  const list = dispatchState.status === 'ok' ? dispatchState.dispatches[id] : null;
+  return Array.isArray(list) && list.length > 0 ? list[list.length - 1] : null;
+}
+
 function attemptText(dispatchState, id) {
   if (dispatchState.status === 'loading') return 'attempt loading';
   if (dispatchState.status === 'error') return 'attempt unknown';
   if (dispatchState.status === 'peer') return 'attempt on the peer\'s machine';
-  const list = dispatchState.dispatches[id];
-  if (!Array.isArray(list) || list.length === 0) return 'not dispatched';
-  const last = list[list.length - 1];
-  return `attempt ${last.n} · tier ${last.tier}`;
+  const last = lastDispatch(dispatchState, id);
+  return last ? `attempt ${last.n} · tier ${last.tier}` : 'not dispatched';
+}
+
+// The worker line (G0.9), or null when there is nothing to say: no worker and
+// no dispatch. A package with a worker shows it and its attempt; one dispatched
+// and since left with no worker shows the attempt alone.
+function runText(p, dispatchState) {
+  if (p.worker) return `worker ${p.worker} · ${attemptText(dispatchState, p.id)}`;
+  return lastDispatch(dispatchState, p.id) ? attemptText(dispatchState, p.id) : null;
 }
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' };
 
 function prText(pr) {
-  return pr ? `${pr.repo}#${pr.number}${pr.isDraft ? ' (draft)' : ''}` : 'no PR';
+  return `${pr.repo}#${pr.number}${pr.isDraft ? ' (draft)' : ''}`;
 }
 
 function stampText(stamp) {
   return stamp ? `stamp ${stamp.suite} @ ${String(stamp.sha).slice(0, 7)} (${stamp.current ? 'current' : 'stale'})` : 'no stamp';
 }
 
-// PullRequest and Stamp are spans: they share one card line. When the line is
-// too narrow the PR is ellipsized first, so the stamp's state stays readable.
+// PullRequest and Stamp are spans: they share one card line, shown only for a
+// package with a PR (G0.9). When the line is too narrow the PR is ellipsized
+// first, so the stamp's state stays readable.
 function PullRequest({ pr }) {
-  if (!pr) return <Typography variant="body2" component="span" color="text.secondary">no PR</Typography>;
   // A tracker URL is untrusted: only http(s) becomes a link.
   if (typeof pr.url === 'string' && /^https?:\/\//i.test(pr.url)) {
     return <Link variant="body2" href={pr.url} target="_blank" rel="noreferrer">{prText(pr)}</Link>;
@@ -153,6 +167,47 @@ function Stamp({ stamp }) {
   return (
     <Typography variant="body2" component="span" color={!stamp ? 'text.secondary' : stamp.current ? 'success.main' : 'warning.main'}>
       {stampText(stamp)}
+    </Typography>
+  );
+}
+
+// A clock for relative times: the time now, read again each minute. One
+// interval for the Board, whatever the number of cards.
+const CLOCK_MS = 60 * 1000;
+function useClock() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), CLOCK_MS);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+// The last thing that happened on a package (row.lastActivity, G0.1), on one
+// line: its text, then how long ago ("3 h ago") in a <time> whose title is the
+// date and time in the browser's locale and time zone. The text is ellipsized
+// first, so the time stays readable; the line's title carries both. A time
+// that does not parse is not shown: the text stands alone.
+function LastActivity({ activity, now }) {
+  const relative = relativeTime(activity.at, now);
+  const local = relative === null ? null : localTime(activity.at);
+  const text = String(activity.text);
+  return (
+    <Typography
+      data-line="activity"
+      variant="body2"
+      component="div"
+      color="text.secondary"
+      title={local === null ? text : `${text} · ${local}`}
+      sx={{ display: 'flex', whiteSpace: 'pre' }}
+    >
+      <Box component="span" sx={ELLIPSIS}>{text}</Box>
+      {local !== null && (
+        <>
+          <Box component="span" sx={{ flexShrink: 0 }}>{' · '}</Box>
+          <Box component="time" dateTime={activity.at} title={local} sx={{ flexShrink: 0 }}>{relative}</Box>
+        </>
+      )}
     </Typography>
   );
 }
@@ -249,41 +304,48 @@ function Decision({ fleet, p, unblock, onDecide }) {
   );
 }
 
-// A compact card: id, #issue and chips; the title, clamped to two lines;
-// worker · attempt · tier; PR · stamp; then what it waits on. In Blocked
-// (showFault), the decision it waits on and its link come after the title.
-function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet, unblock, onDecide }) {
+// A compact card (G0.9): the title, clamped to two lines; then, smaller, id,
+// #issue and chips; worker · attempt · tier; PR · stamp; what it waits on; its
+// last activity. A line with nothing to say is not there: no worker line with
+// no worker and no dispatch, no PR line (the stamp goes with it) with no PR,
+// no last activity when the row has none. In Blocked (showFault), the decision
+// it waits on and its link come after the id line.
+function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet, unblock, onDecide, now }) {
   const waits = waitsOn(p);
   const fault = showFault ? blockedWhy(p) : null;
-  const run = `${p.worker ? `worker ${p.worker}` : 'no worker'} · ${attemptText(dispatchState, p.id)}`;
-  const prLine = `${prText(p.pr)} · ${stampText(p.stamp)}`;
+  const run = runText(p, dispatchState);
+  const prLine = p.pr ? `${prText(p.pr)} · ${stampText(p.stamp)}` : null;
   return (
     <Card component="article" aria-label={p.id} variant="outlined">
       <CardContent sx={{ p: 1, '&:last-child': { pb: 1 } }}>
-        <Stack data-line="head" direction="row" useFlexGap flexWrap="wrap" columnGap={0.75} rowGap={0.25} alignItems="center">
-          <Typography variant="subtitle2" component="span">{p.id}</Typography>
-          <Typography variant="body2" component="span" color="text.secondary">{`#${p.issue}`}</Typography>
+        <Typography
+          data-line="title"
+          variant="subtitle2"
+          component="p"
+          title={p.title}
+          sx={{ lineHeight: 1.3, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
+        >
+          {p.title}
+        </Typography>
+        <Stack data-line="head" direction="row" useFlexGap flexWrap="wrap" columnGap={0.75} rowGap={0.25} alignItems="center" sx={{ my: 0.25 }}>
+          <Typography variant="caption" component="span" sx={{ fontWeight: 600 }}>{p.id}</Typography>
+          <Typography variant="caption" component="span" color="text.secondary">{`#${p.issue}`}</Typography>
           {isBlocked(p.status) && <Chip size="small" color="error" label="blocked" />}
           {showLabel && <Chip size="small" variant="outlined" label={p.status || 'no cell: label'} />}
           {fault && <Chip size="small" color="warning" label={fault} sx={{ maxWidth: '100%' }} />}
           {showFleet && <Chip size="small" variant="outlined" color="primary" label={`fleet ${fleet.id}`} />}
         </Stack>
-        <Typography
-          data-line="title"
-          variant="body2"
-          title={p.title}
-          sx={{ fontWeight: 500, my: 0.25, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
-        >
-          {p.title}
-        </Typography>
         {showFault && <Decision fleet={fleet} p={p} unblock={unblock} onDecide={onDecide} />}
-        <Typography data-line="run" variant="body2" noWrap title={run}>{run}</Typography>
-        <Typography data-line="pr" variant="body2" component="div" title={prLine} sx={{ display: 'flex', whiteSpace: 'pre' }}>
-          <Box component="span" sx={{ ...ELLIPSIS, flexShrink: 1000 }}><PullRequest pr={p.pr} /></Box>
-          <Box component="span" sx={{ flexShrink: 0 }}>{' · '}</Box>
-          <Box component="span" sx={ELLIPSIS}><Stamp stamp={p.stamp} /></Box>
-        </Typography>
+        {run !== null && <Typography data-line="run" variant="body2" noWrap title={run}>{run}</Typography>}
+        {p.pr && (
+          <Typography data-line="pr" variant="body2" component="div" title={prLine} sx={{ display: 'flex', whiteSpace: 'pre' }}>
+            <Box component="span" sx={{ ...ELLIPSIS, flexShrink: 1000 }}><PullRequest pr={p.pr} /></Box>
+            <Box component="span" sx={{ flexShrink: 0 }}>{' · '}</Box>
+            <Box component="span" sx={ELLIPSIS}><Stamp stamp={p.stamp} /></Box>
+          </Typography>
+        )}
         {waits.length > 0 && <WaitsOn waits={waits} />}
+        {p.lastActivity && <LastActivity activity={p.lastActivity} now={now} />}
         <DispatchButton fleet={fleet} p={p} />
       </CardContent>
     </Card>
@@ -302,8 +364,9 @@ function showLabelIn(key) {
 }
 
 // items are { fleet, p }; dispatch maps a fleet id to its dispatch state, and
-// unblock a fleet id to its unblock read (Blocked only).
-function Cards({ items, dispatch, showLabel, showFault = false, showFleet, unblock = {}, onDecide }) {
+// unblock a fleet id to its unblock read (Blocked only). now is the Board's
+// clock (useClock).
+function Cards({ items, dispatch, showLabel, showFault = false, showFleet, unblock = {}, onDecide, now }) {
   return (
     <Stack spacing={0.75}>
       {items.map(({ fleet, p }) => (
@@ -317,6 +380,7 @@ function Cards({ items, dispatch, showLabel, showFault = false, showFleet, unblo
           showFleet={showFleet}
           unblock={unblock[fleet.id]}
           onDecide={onDecide}
+          now={now}
         />
       ))}
     </Stack>
@@ -413,6 +477,8 @@ export default function Board({ fleet, packages, all }) {
   const loaded = all ? all.filter(e => e.status === 'ok') : [{ fleet, data: packages }];
   const failed = all ? all.filter(e => e.status === 'error') : [];
   const dispatch = useDispatches(loaded.map(e => e.fleet));
+  // G0.9: the clock each card's last activity is relative to.
+  const now = useClock();
   // G0.8: the unblock lists, for the decision a Blocked card waits on. A
   // failed read is not shown here: the header's Unblock entry names it.
   const [unblock, rereadUnblock] = useUnblocks(loaded.map(e => e.fleet));
@@ -467,6 +533,7 @@ export default function Board({ fleet, packages, all }) {
             showFault={c.key === 'blocked'}
             unblock={unblock}
             onDecide={decide}
+            now={now}
           />
         ))}
       </Stack>
@@ -480,7 +547,7 @@ export default function Board({ fleet, packages, all }) {
           onClose={() => { setWizard(null); rereadUnblock(); }}
         />
       )}
-      <MergedSection items={merged} open={showMerged} onToggle={toggleMerged} dispatch={dispatch} showFleet={showFleet} />
+      <MergedSection items={merged} open={showMerged} onToggle={toggleMerged} dispatch={dispatch} showFleet={showFleet} now={now} />
       {other.length > 0 && (
         <Box sx={{ mt: 3 }}>
           <Button size="small" aria-expanded={showOther} onClick={toggleOther}>
@@ -488,7 +555,7 @@ export default function Board({ fleet, packages, all }) {
           </Button>
           {showOther && (
             <Box sx={{ mt: 1 }}>
-              <Column label="Not a package" items={other} dispatch={dispatch} showFleet={showFleet} showLabel={() => false} />
+              <Column label="Not a package" items={other} dispatch={dispatch} showFleet={showFleet} showLabel={() => false} now={now} />
             </Box>
           )}
         </Box>
