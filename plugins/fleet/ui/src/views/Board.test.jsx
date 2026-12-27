@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { localTime } from '../time.js';
 import Board from './Board.jsx';
 
 const TOKEN = 'b'.repeat(64);
@@ -68,6 +69,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   sessionStorage.clear();
   window.history.replaceState(null, '', '#');
@@ -209,14 +211,18 @@ test('a card shows id, issue, title, worker, PR and stamp', async () => {
 
   const r = within(card('Awaiting review', 'P1.3'));
   expect(r.getByText('stamp web-ci-9 @ 0000000 (stale)')).toBeTruthy();
-  expect(within(card('Queued', 'P1.7')).getByText('no worker · not dispatched')).toBeTruthy();
-  expect(within(card('Active', 'P1.2')).getByText('no PR')).toBeTruthy();
-  expect(within(card('Active', 'P1.2')).getByText('no stamp')).toBeTruthy();
 });
 
-test('a card is compact: id, issue and chips on line 1; worker, attempt and tier on one line; PR and stamp on one line', async () => {
+// G0.9: the names of a card's lines, in the order they are in the card.
+const lines = el => [...el.querySelectorAll('[data-line]')].map(l => l.getAttribute('data-line'));
+
+test('a card is compact: the title is line 1; id, issue and chips on line 2; worker, attempt and tier on one line; PR and stamp on one line', async () => {
   render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
   const el = card('Awaiting review', 'P1.3');
+  expect(lines(el)).toEqual(['title', 'head', 'run', 'pr', 'waits']);
+  // The title is the first thing in the card, before the id.
+  expect(line(el, 'title')).toBe(el.querySelector('.MuiCardContent-root').firstElementChild);
+  expect(el.textContent.startsWith('P1.3 Web clientP1.3#13')).toBe(true);
   expect(line(el, 'head').textContent).toBe('P1.3#13');
   expect(line(el, 'title').textContent).toBe('P1.3 Web client');
   expect(line(el, 'title').getAttribute('title')).toBe('P1.3 Web client');
@@ -230,9 +236,130 @@ test('a card is compact: id, issue and chips on line 1; worker, attempt and tier
   expect(line(blocked, 'head').textContent).toBe('P1.8#18blocked');
   expect(line(blocked, 'pr').textContent).toBe('acme/web#202 (draft) · no stamp');
 
-  // In Blocked the fault chip is on line 1, with the id and issue.
+  // In Blocked the fault chip is on line 2, with the id and issue, and the
+  // decision comes after it.
   const odd = card('Blocked', 'Z2');
   expect(line(odd, 'head').textContent).toBe('Z2#41unknown label cell:sideways');
+  expect(lines(odd).slice(0, 3)).toEqual(['title', 'head', 'decision']);
+});
+
+test('G0.9: a card with no worker and no PR has neither line, and prints no empty fact', async () => {
+  render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
+  // The sessions read has answered: P1.3's attempt is shown.
+  await within(card('Awaiting review', 'P1.3')).findByText('worker b · attempt 2 · tier strongest');
+  const el = card('Queued', 'P1.7');
+  expect(line(el, 'run')).toBeNull();
+  expect(line(el, 'pr')).toBeNull();
+  expect(lines(el)).toEqual(['title', 'head', 'waits']);
+  for (const empty of ['no worker', 'no PR', 'no stamp', 'not dispatched']) expect(el.textContent).not.toContain(empty);
+
+  // A worker and no PR: the worker line, and no PR line (the stamp goes with it).
+  const active = card('Active', 'P1.2');
+  expect(line(active, 'run').textContent).toBe('worker a · attempt 1 · tier default');
+  expect(line(active, 'pr')).toBeNull();
+  expect(active.textContent).not.toContain('no PR');
+  expect(active.textContent).not.toContain('no stamp');
+
+  // A worker never dispatched keeps its line; a PR with no stamp keeps its own.
+  expect(line(card('Queued', 'P1.5'), 'run').textContent).toBe('worker a · not dispatched');
+  expect(line(card('Blocked', 'P1.8'), 'run')).toBeNull();
+  expect(line(card('Blocked', 'P1.8'), 'pr').textContent).toBe('acme/web#202 (draft) · no stamp');
+});
+
+test('G0.9: a package dispatched and since left with no worker keeps its attempt, without "no worker"', async () => {
+  const data = { ...packages, packages: [
+    pkg({ id: 'P1.3', issue: 13, title: 'P1.3 Web client', status: 'cell:queued', worker: null }),
+    pkg({ id: 'N1', issue: 61, status: 'cell:queued', worker: null }),
+  ] };
+  render(<Board fleet={{ id: 'fleet' }} packages={data} />);
+  const el = card('Queued', 'P1.3');
+  expect(await within(el).findByText('attempt 2 · tier strongest')).toBeTruthy();
+  expect(line(el, 'run').textContent).toBe('attempt 2 · tier strongest');
+  expect(line(card('Queued', 'N1'), 'run')).toBeNull();
+});
+
+test('G0.9: with no worker, a sessions read still loading or failed shows no worker line', async () => {
+  fetchMock.mockImplementation(async () => new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 }));
+  render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
+  expect(line(card('Queued', 'P1.7'), 'run')).toBeNull();
+  expect(await screen.findByText('session expired: open the URL fleet-ui printed')).toBeTruthy();
+  expect(line(card('Queued', 'P1.7'), 'run')).toBeNull();
+  expect(line(card('Queued', 'P1.5'), 'run').textContent).toBe('worker a · attempt unknown');
+});
+
+const NOW = '2026-11-28T12:00:00.000Z';
+const activity = (text, at) => ({ kind: 'label', text, at });
+
+test('G0.9: last activity is one line: its text and relative time, the local time in title and a <time dateTime>', () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(NOW) });
+  const data = { ...packages, packages: [
+    pkg({ id: 'A1', issue: 81, status: 'cell:active', worker: 'a', lastActivity: activity('labeled cell:active', '2026-11-28T09:00:00Z') }),
+    pkg({ id: 'A2', issue: 82, status: 'cell:active', worker: 'a', lastActivity: activity('comment by dana', '2026-11-26T11:59:00Z') }),
+    pkg({ id: 'A3', issue: 83, status: 'cell:active', worker: 'a', lastActivity: activity('PR #7 opened', '2026-11-28T11:59:30Z') }),
+    pkg({ id: 'A4', issue: 84, status: 'cell:active', worker: 'a', lastActivity: activity('PR #8 opened', '2026-11-28T11:55:00Z') }),
+  ] };
+  render(<Board fleet={{ id: 'fleet' }} packages={data} />);
+  const a1 = card('Active', 'A1');
+  expect(a1.querySelectorAll('[data-line="activity"]')).toHaveLength(1);
+  expect(line(a1, 'activity').textContent).toBe('labeled cell:active · 3 h ago');
+  expect(lines(a1)).toEqual(['title', 'head', 'run', 'activity']);
+  const time = line(a1, 'activity').querySelector('time');
+  expect(time.textContent).toBe('3 h ago');
+  expect(time.getAttribute('datetime')).toBe('2026-11-28T09:00:00Z');
+  // The local text is time.js localTime's, in the runtime's locale and zone
+  // (test/time.test.js fixes both).
+  const local = localTime('2026-11-28T09:00:00Z');
+  expect(local).toMatch(/2026/);
+  expect(time.getAttribute('title')).toBe(local);
+  expect(line(a1, 'activity').getAttribute('title')).toBe(`labeled cell:active · ${local}`);
+
+  expect(line(card('Active', 'A2'), 'activity').textContent).toBe('comment by dana · 2 d ago');
+  expect(line(card('Active', 'A3'), 'activity').textContent).toBe('PR #7 opened · just now');
+  expect(line(card('Active', 'A4'), 'activity').textContent).toBe('PR #8 opened · 5 min ago');
+});
+
+test('G0.9: a null last activity, or a row with none, shows nothing', () => {
+  const data = { ...packages, packages: [
+    pkg({ id: 'A1', issue: 81, status: 'cell:active', worker: 'a', lastActivity: null }),
+    pkg({ id: 'A2', issue: 82, status: 'cell:active', worker: 'a' }),
+  ] };
+  render(<Board fleet={{ id: 'fleet' }} packages={data} />);
+  for (const id of ['A1', 'A2']) {
+    expect(line(card('Active', id), 'activity')).toBeNull();
+    expect(card('Active', id).querySelector('time')).toBeNull();
+  }
+});
+
+test('G0.9: a last activity whose time does not parse shows its text and no time', () => {
+  const data = { ...packages, packages: [
+    pkg({ id: 'A1', issue: 81, status: 'cell:active', worker: 'a', lastActivity: activity('labeled cell:active', 'not a time') }),
+  ] };
+  render(<Board fleet={{ id: 'fleet' }} packages={data} />);
+  const el = line(card('Active', 'A1'), 'activity');
+  expect(el.textContent).toBe('labeled cell:active');
+  expect(el.querySelector('time')).toBeNull();
+});
+
+test('G0.9: the relative time updates each minute', () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: new Date(NOW) });
+  const data = { ...packages, packages: [
+    pkg({ id: 'A1', issue: 81, status: 'cell:active', worker: 'a', lastActivity: activity('PR #7 opened', '2026-11-28T11:59:30Z') }),
+    pkg({ id: 'A2', issue: 82, status: 'cell:active', worker: 'a', lastActivity: activity('PR #8 opened', '2026-11-28T11:02:00Z') }),
+  ] };
+  const { unmount } = render(<Board fleet={{ id: 'fleet' }} packages={data} />);
+  const text = id => line(card('Active', id), 'activity').textContent;
+  expect(text('A1')).toBe('PR #7 opened · just now');
+  expect(text('A2')).toBe('PR #8 opened · 58 min ago');
+  act(() => { vi.advanceTimersByTime(60_000); });
+  expect(text('A1')).toBe('PR #7 opened · 1 min ago');
+  expect(text('A2')).toBe('PR #8 opened · 59 min ago');
+  act(() => { vi.advanceTimersByTime(60_000); });
+  expect(text('A1')).toBe('PR #7 opened · 2 min ago');
+  expect(text('A2')).toBe('PR #8 opened · 1 h ago');
+  // The Board's clock is one interval, cleared when the Board unmounts.
+  expect(vi.getTimerCount()).toBe(1);
+  unmount();
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 test('three waits-on entries show on one line; the details toggle lists all three, and aria-expanded follows', () => {
@@ -273,7 +400,7 @@ test('tier and attempt come from the newest dispatch', async () => {
   render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
   expect(await within(card('Awaiting review', 'P1.3')).findByText('worker b · attempt 2 · tier strongest')).toBeTruthy();
   expect(within(card('Active', 'P1.2')).getByText('worker a · attempt 1 · tier default')).toBeTruthy();
-  expect(within(card('Queued', 'P1.7')).getByText('no worker · not dispatched')).toBeTruthy();
+  expect(line(card('Queued', 'P1.7'), 'run')).toBeNull();
   // One sessions read and (G0.8) one unblock read for the fleet, whatever the number of cards.
   expect(fetchMock.mock.calls.map(c => c[0]).sort()).toEqual(['/api/fleets/fleet/sessions', '/api/fleets/fleet/unblock']);
 });
