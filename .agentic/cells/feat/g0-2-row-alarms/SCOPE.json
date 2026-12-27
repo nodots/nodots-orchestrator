@@ -8,7 +8,9 @@
     "plugins/fleet/tests/fixtures/ui/**",
     "plugins/fleet/tests/ui-row-alarms.test.sh",
     "plugins/fleet/tests/ui-read-api.test.sh",
-    "plugins/fleet/ui/e2e/alarms.spec.js"
+    "plugins/fleet/ui/e2e/alarms.spec.js",
+    "plugins/fleet/tests/fixtures/uv0/packages.expected.json",
+    "plugins/fleet/tests/fixtures/uv1/expected.json"
   ],
   "forbiddenPaths": [
     "plugins/fleet/src/tracker.js",
