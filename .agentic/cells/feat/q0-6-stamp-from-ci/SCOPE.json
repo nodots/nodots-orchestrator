@@ -22,7 +22,8 @@
     "plugins/fleet/tests/gate-c-merge.test.sh",
     "plugins/fleet/tests/standards-launch.test.sh",
     "scripts/tests/v1-gate.test.sh",
-    "scripts/tests/v3-gate.test.sh"
+    "scripts/tests/v3-gate.test.sh",
+    "plugins/fleet/tests/gate-x1-external.test.sh"
   ],
   "forbiddenPaths": [
     "plugins/agentic-work-packages/skills/agentic-work-packages/assets/standards.schema.json",
