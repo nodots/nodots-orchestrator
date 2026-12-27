@@ -34,7 +34,7 @@
     ]
   },
   "alarms": {
-    "open": ["escalation-cap", "latched", "unlaunchable"],
+    "open": ["escalation-cap", "latched", "launch-trust", "unlaunchable"],
     "resolved": ["pulls-failed", "wip-cap", "worker-vanished"]
   },
   "cycles": [

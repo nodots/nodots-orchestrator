@@ -8,7 +8,8 @@
   "alarms": [
     { "code": "unlaunchable", "detail": "SCOPE.json block is not valid JSON", "issue": 18 },
     { "code": "escalation-cap", "detail": "P1.3 has been re-dispatched 2 time(s); last: review-failed. Holding.", "issue": 13 },
-    { "code": "latched", "detail": "stop condition fired at 2026-11-28T08:00:00.000Z after 3 cycles without movement" }
+    { "code": "latched", "detail": "stop condition fired at 2026-11-28T08:00:00.000Z after 3 cycles without movement" },
+    { "code": "launch-trust", "detail": "./api is not a trusted workspace, so the worker's permissions.allow rules would be ignored under -p and it could not commit, push or open a PR", "issue": 15 }
   ],
   "launched": [],
   "reaped": [],

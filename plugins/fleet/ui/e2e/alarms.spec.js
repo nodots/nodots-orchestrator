@@ -86,7 +86,7 @@ async function openAlarms(page) {
 const rowCodes = page => page.getByRole('table', { name: 'Alarms' }).locator('tbody tr').evaluateAll(rs => rs.map(r => r.getAttribute('data-code')));
 
 test('the fixture has the alarms and the latch this test expects', () => {
-  expect(expectedOpen.map(a => a.code)).toEqual(['unlaunchable', 'escalation-cap', 'latched']);
+  expect(expectedOpen.map(a => a.code)).toEqual(['unlaunchable', 'escalation-cap', 'latched', 'launch-trust']);
   expect(expectedResolved.map(a => a.code).sort()).toEqual(['pulls-failed', 'wip-cap', 'worker-vanished']);
   expect(fixtureState.latched && fixtureState.latched.reason).toBeTruthy();
 });

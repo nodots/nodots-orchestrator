@@ -15,6 +15,8 @@
  *                     Read in a worker thread (offload.js), so one fleet's
  *                     read holds no other request. Cached per config for 30 s;
  *                     refresh reads again.
+ * Each package row carries its issue's open alarms (those in the newest cycle
+ * record), read from <stateDir>/cycles/ on every packages call, not cached.
  * A tracker read that fails throws a 502 naming what failed: a fleet with no
  * answer is an error, never an empty fleet.
  *
@@ -94,9 +96,22 @@ function lastStamp(stampMod, comments, headSha) {
   return last && { ...last, current: last.sha === headSha };
 }
 
+// The open alarms by issue, Map<issue number, [{ code, detail }]>, of a list
+// of open alarms as model.alarms answers them; one with no issue is on no row.
+function alarmsByIssue(open) {
+  const by = new Map();
+  for (const a of open) {
+    if (a.issue === null || a.issue === undefined) continue;
+    if (!by.has(a.issue)) by.set(a.issue, []);
+    by.get(a.issue).push({ code: a.code, detail: a.detail });
+  }
+  return by;
+}
+
 // The package rows and dependsOn edges of tracker data, for a fleet whose owned
-// worker ids and session records are given (a peer has neither).
-function rowsOf(data, { stampMod, ownedIds, sessions }) {
+// worker ids and session records are given (a peer has neither). alarms: the
+// open alarms by issue (alarmsByIssue); a row with none, or a peer's, has [].
+function rowsOf(data, { stampMod, ownedIds, sessions, alarms = new Map() }) {
   const rows = data.issues.map(i => {
     const d = scope.describe(i);
     const sc = d.scope || {};
@@ -125,6 +140,8 @@ function rowsOf(data, { stampMod, ownedIds, sessions }) {
       // What last happened to the package and when (readActivity); null when
       // the read supplies none, as a peer's does not.
       lastActivity: (data.lastActivity && data.lastActivity[i.number]) || null,
+      // The open alarms on the package's issue: those in the newest cycle record.
+      alarms: alarms.get(i.number) || [],
       // A work package: a cell: label, or a SCOPE.json block (even a broken
       // one). An issue with neither (a gate, a decision, a bug) is not one.
       package: status !== null || !(d.problems.length === 1 && d.problems[0] === scope.NO_BLOCK),
@@ -331,7 +348,10 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
     const data = await trackerData(fleet, opts);
     const state = new Store(cfg.stateDir).load();
     const stampMod = require(path.join(cfg.scriptsDir, 'stamp.js'));
-    const { rows, edges } = rowsOf(data, { stampMod, ownedIds: cfg.ownedIds, sessions: state.sessions });
+    // The open alarms, read from the cycle records on every call (not cached
+    // with the tracker data), so a new record shows without refresh.
+    const open = alarmsByIssue(alarms(fleet).open);
+    const { rows, edges } = rowsOf(data, { stampMod, ownedIds: cfg.ownedIds, sessions: state.sessions, alarms: open });
     // The cycle lock, read on every call (not cached with the tracker data):
     // the unblock wizard disables Apply while a cycle holds it.
     const lock = new Store(cfg.stateDir).peekLock(cfg.maxCycleMinutes * 60000);
@@ -357,12 +377,15 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
     const s = dropSnapshot(fleet, opts);
     const minutes = peers.dropStaleMinutes();
     const ageSeconds = Math.floor((now() - Date.parse(s.at)) / 1000);
+    // The open alarms are the snapshot's, so a snapshot from before rows had
+    // alarms has them too.
+    const open = alarmsByIssue(s.alarms.open);
     return {
       fleet: fleet.id,
       fetchedAt: s.packages.fetchedAt,
       peer: true,
       drop: true,
-      packages: s.packages.packages.map(r => ({ ...r, lastActivity: r.lastActivity || null, launchable: false })),
+      packages: s.packages.packages.map(r => ({ ...r, lastActivity: r.lastActivity || null, alarms: open.get(r.issue) || [], launchable: false })),
       edges: s.packages.edges,
       snapshot: { host: s.host, at: s.at, ageSeconds, stale: ageSeconds > minutes * 60 },
     };
