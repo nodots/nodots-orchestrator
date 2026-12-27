@@ -20,7 +20,11 @@ A worker writes the failing test before the fix.
 
 - **The test must fail before the change and pass after.** A test written after a fix, against the fixed code, proves the code runs. It does not prove the bug is gone. If a worker cannot make a test fail against the pre-change tree, it does not yet understand the bug — that is a `BLOCKER.md`, not a licence to proceed.
 - **Every bug fix ships with a regression fixture built from the real failing input.** Production position, production payload, production row — not a hand-written approximation of one. Approximations of the failing input are how a bug class gets "fixed" three times.
-- **UI cells are not done without a browser-driven end-to-end test that exercises the acceptance criteria.** Not a unit test with a mocked DOM. The rule in the source repos is absolute: no client task is complete without an E2E test that shows the criteria met, and nothing is claimed fixed until that test has been run and seen to pass.
+- **Write the cheapest test that can fail.** Pick the lowest level at which the defect or criterion can fail: a unit test, then an integration test, then a browser test. Extend an existing test before adding a file. Suites grow by at least one test per package, browser tests most of all, so the level is chosen, not defaulted.
+- **A browser test is for a criterion that needs one**: a rendered page or a real user event. Such a criterion is not done without a browser-driven test that exercises it, not a unit test with a mocked DOM, and that test is an assertion added to an existing spec first; a new spec file is a budget line. Nothing is claimed fixed until that test has been run and seen to pass.
+- **Every package names its test budget.** Its acceptance criteria name each test it adds or extends, with its level and the suite it runs in. A new browser spec file or a new suite is a line of its own, with the reason no existing one can hold it.
+- **Assert on what the package changed.** Assert that the output contains the item or has the field; never pin the exact set, or a byte-for-byte copy, of a shared output. An exact-set or golden assertion on shared output fails every later package that adds to it, and that package cannot fix it from its lane.
+- **A test made redundant by a cheaper one is removed in the same package.**
 - **"Should now work" is not a status.** A worker reports what it ran and what the run printed. If it did not run, it says so.
 
 This is the worker-side counterpart to the gate rule in the dispatch model: gates prove integration, tests prove the cell. Both are proofs, not assertions.
@@ -187,7 +191,10 @@ Style rules earn their place the same way: they are worth writing down only when
 
 ## 13. Checklist: adding these to an epic
 
-- Cell acceptance criteria name the **failing test first**, and for UI cells, the **browser E2E** that proves the criteria (§2).
+- Cell acceptance criteria name the **failing test first**, at the **cheapest level that can fail**: unit, then integration, then browser (§2).
+- Cell acceptance criteria name the **test budget**: each test added or extended, with its level and suite. A new browser spec file or a new suite is a named, justified line (§2).
+- A browser test is for a criterion that needs one, **added to an existing spec first** (§2).
+- Tests **assert on what the package changed**, never on the exact set or a golden copy of a shared output, and a test made redundant by a cheaper one is **removed in the same package** (§2).
 - Any cell that adds a field, type or dependency names its **boundary round-trip test** (§5).
 - The repo the wave targets has **CI enabled, running, and free of silently skipped suites** — verify before the wave, not after (§3).
 - `SCOPE.json` enforcement and the handoff hook are **installed in the target repo** before workers dispatch (§8).

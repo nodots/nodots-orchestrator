@@ -153,6 +153,7 @@ and `gate-verify` packages; delete for `solo`)_
 ### Acceptance criteria
 - [ ] <observable behaviour, ideally under a named test>
 - [ ] <negative case: what must be rejected or must not happen>
+- [ ] Test budget, one line per test added or extended: `<test name>` — <unit | integration | browser> — <added | extended> — <suite>. The cheapest level that can fail; a browser test only for a criterion that needs a rendered page or a real user event, added to an existing spec first. A new browser spec file or a new suite names why no existing one can hold it. Assert on what this package changed, never the exact set or a golden copy of a shared output; remove a test made redundant by a cheaper one.
 - [ ] Existing <suite> passes unchanged
 - [ ] Every check in `.claude/standards.json` passes
 - [ ] `[READY]:` PR opened, linked to this package
