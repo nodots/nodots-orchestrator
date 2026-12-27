@@ -419,6 +419,11 @@ name. A local fleet's is its config's, either set or the default. A peer's is
 machine. A drop fleet's is `defaultColor` of its snapshot's repo and epic, or
 `null` when the snapshot cannot be read, as its repo and epic are then.
 
+**Outside the UI.** With `workerTerminal: "tmux"` each worker window's name
+in the tmux status line is in the fleet color, and each ntfy notice carries a
+`Tags` header with the color name and, for the seven names that have one, an
+ntfy emoji tag such as `green_circle`.
+
 The Config view shows the color in the Program section as a row of ten
 swatches with their names. They are read-only until Edit. Choosing one puts it
 in the draft, and **Save & run doctor** writes it through the config save path
