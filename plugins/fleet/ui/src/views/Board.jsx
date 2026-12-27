@@ -8,14 +8,17 @@ import Chip from '@mui/material/Chip';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { get, send } from '../api.js';
+import { get, getUnblock, send } from '../api.js';
 import { COLUMNS, columnOf, faultOf, isBlocked, isLaunchAlarm, placeOf } from '../columns.js';
+import UnblockWizard from '../components/unblock/UnblockWizard.jsx';
 import { useUrlParams } from '../urlState.js';
+import { TrustFixLink } from './Trust.jsx';
 
 // The Board: one column per place (columns.js), one card per package. A package
 // with no cell: label is in Backlog, the first column. One that needs the
 // operator is in Blocked, the second: cell:blocked, a fault (faultOf) or an
-// open launch alarm, its card carrying a warning chip naming why. A closed
+// open launch alarm, its card carrying a warning chip naming why, then the
+// decision it waits on and a link to where that is made (G0.8). A closed
 // issue is not shown, unless it merged: then it is under Merged, collapsed. An
 // open issue that is not a package is under Not a package, collapsed. Packages
 // come from the shell (GET /api/fleets/:id/packages); tier and attempt come
@@ -31,6 +34,36 @@ export function blockedWhy(p) {
   if (fault) return fault;
   const alarm = (Array.isArray(p.alarms) ? p.alarms : []).find(isLaunchAlarm);
   return alarm ? `alarm ${alarm.code}` : null;
+}
+
+export const NO_REASON = 'blocked: no recorded reason';
+
+// The decision a package in Blocked waits on (G0.8), first match:
+//   ask    an item of the fleet's unblock list for its issue: a parked
+//          BLOCKER.md ask, else a decision alarm (all a drop fleet's holds).
+//          text is its question; item is where the wizard opens.
+//   trust  an open launch-trust alarm; text is its detail.
+//   alarm  another open launch alarm (launch-*, unlaunchable); its detail.
+//   issue  a fault (faultOf): its SCOPE.json, its label, or its PR's.
+//   none   nothing recorded: NO_REASON.
+// unblock is the fleet's unblock read ({ status, data }); while it is loading,
+// or when it failed, the alarm and fault texts stand.
+export function blockedDecision(p, unblock) {
+  const items = unblock && unblock.status === 'ok' && Array.isArray(unblock.data.items) ? unblock.data.items : [];
+  const mine = items.filter(i => i.issue === p.issue);
+  const item = mine.find(i => i.source === 'blocker') || mine.find(i => i.source === 'alarm');
+  if (item) {
+    const text = item.question || (item.source === 'blocker' ? `ask ${item.decisionId}: question not parsed` : `alarm ${item.alarm.code}`);
+    return { kind: 'ask', text, item };
+  }
+  const alarm = (Array.isArray(p.alarms) ? p.alarms : []).find(isLaunchAlarm);
+  if (alarm) {
+    const detail = alarm.detail === undefined || alarm.detail === null || alarm.detail === '' ? `alarm ${alarm.code}` : String(alarm.detail);
+    return { kind: alarm.code === 'launch-trust' ? 'trust' : 'alarm', text: detail, alarm };
+  }
+  const fault = faultOf(p);
+  if (fault) return { kind: 'issue', text: fault };
+  return { kind: 'none', text: NO_REASON };
 }
 
 // What a package waits on, from the read model's own fields.
@@ -155,9 +188,71 @@ function WaitsOn({ waits }) {
   );
 }
 
+// A link to a fleet's Alarms view: an anchor, so it opens in a new tab too; a
+// plain click is a view change like the nav's, one history entry.
+function AlarmsLink({ fleetId, children, ...props }) {
+  const [params, setParams] = useUrlParams();
+  const to = { view: 'alarms', fleet: fleetId };
+  const open = e => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    setParams(to, { push: true });
+  };
+  return <Link href={`#${new URLSearchParams({ ...params, ...to }).toString()}`} onClick={open} {...props}>{children}</Link>;
+}
+
+// Where a decision is made, by its kind (blockedDecision), or null:
+//   ask    the unblock wizard, opened at the item (a guide for a peer);
+//   trust  the fleet's Trust page; a peer's trust is accepted on its own
+//          machine, so its link is its Alarms view;
+//   alarm  the fleet's Alarms view;
+//   issue  the issue on the tracker, the row's url (src/ui/model.js); a drop
+//          fleet's older snapshot has none, and then there is no link. A
+//          tracker URL is untrusted: only http(s) becomes a link.
+function FixLink({ fleet, p, decision, onDecide }) {
+  const sx = { flexShrink: 0 };
+  if (decision.kind === 'ask') {
+    return (
+      <Link component="button" type="button" variant="body2" aria-label={`Decide ${decision.item.decisionId}`} onClick={() => onDecide(fleet, decision.item)} sx={sx}>
+        Decide
+      </Link>
+    );
+  }
+  if (decision.kind === 'trust' && !fleet.peer) {
+    return <TrustFixLink fleetId={fleet.id} variant="body2" aria-label={`Fix ${p.id}: accept workspace trust`} sx={sx}>Fix</TrustFixLink>;
+  }
+  if (decision.kind === 'trust' || decision.kind === 'alarm') {
+    return <AlarmsLink fleetId={fleet.id} variant="body2" aria-label={`Open alarm ${decision.alarm.code} for ${p.id}`} sx={sx}>Alarms</AlarmsLink>;
+  }
+  if (decision.kind === 'issue' && typeof p.url === 'string' && /^https?:\/\//i.test(p.url)) {
+    return <Link variant="body2" href={p.url} target="_blank" rel="noreferrer" aria-label={`Open issue #${p.issue}`} sx={sx}>Issue</Link>;
+  }
+  return null;
+}
+
+// The decision a Blocked card waits on, clamped to two lines (the whole text
+// is its title), and the link to where it is made.
+function Decision({ fleet, p, unblock, onDecide }) {
+  const decision = blockedDecision(p, unblock);
+  return (
+    <Box data-line="decision" data-kind={decision.kind} sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5 }}>
+      <Typography
+        data-decision
+        variant="body2"
+        title={decision.text}
+        sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
+      >
+        {decision.text}
+      </Typography>
+      <FixLink fleet={fleet} p={p} decision={decision} onDecide={onDecide} />
+    </Box>
+  );
+}
+
 // A compact card: id, #issue and chips; the title, clamped to two lines;
-// worker · attempt · tier; PR · stamp; then what it waits on.
-function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet }) {
+// worker · attempt · tier; PR · stamp; then what it waits on. In Blocked
+// (showFault), the decision it waits on and its link come after the title.
+function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet, unblock, onDecide }) {
   const waits = waitsOn(p);
   const fault = showFault ? blockedWhy(p) : null;
   const run = `${p.worker ? `worker ${p.worker}` : 'no worker'} · ${attemptText(dispatchState, p.id)}`;
@@ -181,6 +276,7 @@ function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet 
         >
           {p.title}
         </Typography>
+        {showFault && <Decision fleet={fleet} p={p} unblock={unblock} onDecide={onDecide} />}
         <Typography data-line="run" variant="body2" noWrap title={run}>{run}</Typography>
         <Typography data-line="pr" variant="body2" component="div" title={prLine} sx={{ display: 'flex', whiteSpace: 'pre' }}>
           <Box component="span" sx={{ ...ELLIPSIS, flexShrink: 1000 }}><PullRequest pr={p.pr} /></Box>
@@ -205,8 +301,9 @@ function showLabelIn(key) {
   return p => !isBlocked(p.status) && p.status !== CANONICAL[key];
 }
 
-// items are { fleet, p }; dispatch maps a fleet id to its dispatch state.
-function Cards({ items, dispatch, showLabel, showFault = false, showFleet }) {
+// items are { fleet, p }; dispatch maps a fleet id to its dispatch state, and
+// unblock a fleet id to its unblock read (Blocked only).
+function Cards({ items, dispatch, showLabel, showFault = false, showFleet, unblock = {}, onDecide }) {
   return (
     <Stack spacing={0.75}>
       {items.map(({ fleet, p }) => (
@@ -218,6 +315,8 @@ function Cards({ items, dispatch, showLabel, showFault = false, showFleet }) {
           showLabel={showLabel(p)}
           showFault={showFault}
           showFleet={showFleet}
+          unblock={unblock[fleet.id]}
+          onDecide={onDecide}
         />
       ))}
     </Stack>
@@ -279,6 +378,34 @@ function useDispatches(fleets) {
   return dispatch;
 }
 
+// Each fleet's unblock list (GET /api/fleets/:id/unblock), keyed by fleet id:
+// read once per fleet per Board load, as useDispatches reads sessions, and
+// again when reread() is called (the wizard closed: its items may be decided).
+// A drop fleet's is read too: the server answers its snapshot's decision
+// alarms, read-only. A GitHub peer's is not: its list is on its own machine,
+// and the server answers none (src/ui/routes/unblock.js peerAnswer). An absent
+// entry is a read not made or not yet answered; a re-read keeps the last
+// answer until the new one arrives.
+function useUnblocks(fleets) {
+  const [unblock, setUnblock] = useState({});
+  const [reload, setReload] = useState(0);
+  const key = fleets.map(f => `${f.id}:${githubPeer(f) ? 1 : 0}`).join(',');
+  useEffect(() => {
+    let live = true;
+    const set = (id, state) => { if (live) setUnblock(u => ({ ...u, [id]: state })); };
+    for (const f of fleets) {
+      if (githubPeer(f)) continue;
+      getUnblock(f.id).then(
+        data => set(f.id, { status: 'ok', data }),
+        error => set(f.id, { status: 'error', error }),
+      );
+    }
+    return () => { live = false; };
+    // key names every fleet and whether it is a GitHub peer: the reads depend on nothing else but reload.
+  }, [key, reload]);
+  return [unblock, () => setReload(n => n + 1)];
+}
+
 // One fleet's board, or with all (the shell's "All fleets" entries) one board
 // of every fleet's packages, each card naming its fleet. A fleet whose
 // packages did not load shows its error above the columns.
@@ -286,6 +413,14 @@ export default function Board({ fleet, packages, all }) {
   const loaded = all ? all.filter(e => e.status === 'ok') : [{ fleet, data: packages }];
   const failed = all ? all.filter(e => e.status === 'error') : [];
   const dispatch = useDispatches(loaded.map(e => e.fleet));
+  // G0.8: the unblock lists, for the decision a Blocked card waits on. A
+  // failed read is not shown here: the header's Unblock entry names it.
+  const [unblock, rereadUnblock] = useUnblocks(loaded.map(e => e.fleet));
+  // The wizard a card's link opened: { fleet, data, item }. data is the list
+  // as it was read then, so a re-read does not change the open wizard's steps.
+  const [wizard, setWizard] = useState(null);
+  const decide = (f, item) => setWizard({ fleet: f, data: unblock[f.id].data, item: item.id });
+  const wizardEntry = wizard ? loaded.find(e => e.fleet.id === wizard.fleet.id) : null;
   // Not a package shown is other=1 in the URL fragment (urlState.js), written
   // in place, so a reload keeps it.
   const [params, setParams] = useUrlParams();
@@ -330,9 +465,21 @@ export default function Board({ fleet, packages, all }) {
             showFleet={showFleet}
             showLabel={showLabelIn(c.key)}
             showFault={c.key === 'blocked'}
+            unblock={unblock}
+            onDecide={decide}
           />
         ))}
       </Stack>
+      {wizard && (
+        <UnblockWizard
+          open
+          fleetId={wizard.fleet.id}
+          data={wizard.data}
+          lock={wizardEntry && wizardEntry.data ? wizardEntry.data.lock : undefined}
+          initialItem={wizard.item}
+          onClose={() => { setWizard(null); rereadUnblock(); }}
+        />
+      )}
       <MergedSection items={merged} open={showMerged} onToggle={toggleMerged} dispatch={dispatch} showFleet={showFleet} />
       {other.length > 0 && (
         <Box sx={{ mt: 3 }}>

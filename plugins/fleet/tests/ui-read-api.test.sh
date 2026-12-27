@@ -111,7 +111,7 @@ const data = { pulls: [], comments: {}, issues: [
   issue(3, [], '## SCOPE.json\nnone here'),
   issue(4, [], `${fence}json\n{"branch":"feat/x"}\n${fence}`),
 ] };
-const { rows } = rowsOf(data, { stampMod: { STAMP: /x^/ }, ownedIds: [], sessions: {} });
+const { rows } = rowsOf(data, { stampMod: { STAMP: /x^/ }, ownedIds: [], sessions: {}, tracker: { repo: 'acme/host' } });
 console.log(rows.map(r => r.package).join(' '));
 JS
 )

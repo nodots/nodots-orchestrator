@@ -269,7 +269,10 @@ function ItemStep({ item, items, readOnly, reason, state, setState, goTo, lock, 
 
 const FREE = { held: false };
 
-export default function UnblockWizard({ open, fleetId, data, lock: polled, onClose }) {
+// initialItem (G0.8): the id of the item the wizard opens at, for a caller that
+// opens it for one item (a Blocked card); without it, the first. An id that
+// names no listed item throws: no other item is shown in its place.
+export default function UnblockWizard({ open, fleetId, data, lock: polled, onClose, initialItem }) {
   const titleId = useId();
   const confirmId = useId();
   const items = data.items;
@@ -278,7 +281,12 @@ export default function UnblockWizard({ open, fleetId, data, lock: polled, onClo
   // A refusal (exit 79) counts the lock held until the next read replaces this one.
   const [refusal, setRefusal] = useState(null);
   const lock = refusal && refusal.against === read ? refusal.lock : read;
-  const [active, setActive] = useState(0);
+  const [active, setActive] = useState(() => {
+    if (initialItem === undefined) return 0;
+    const at = items.findIndex(i => i.id === initialItem);
+    if (at < 0) throw new Error(`UnblockWizard: no item ${JSON.stringify(initialItem)} among ${JSON.stringify(items.map(i => i.id))}`);
+    return at;
+  });
   const [states, setStates] = useState({});
   const [confirming, setConfirming] = useState(false);
   const last = items.length;   // the Run cycle step

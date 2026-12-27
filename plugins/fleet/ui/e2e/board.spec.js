@@ -181,6 +181,62 @@ test('G0.6: the fixture\'s blocked and fault packages are in Blocked, each namin
   expect(errors).toEqual([]);
 });
 
+// G0.8: the newest cycle record's launch-trust alarm is on P1.5 (#15), and its
+// unlaunchable alarm on P1.8 (#18).
+test('G0.8: a Blocked card says what it waits on; the launch-trust card\'s link opens the Trust page for its fleet', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(url);
+  const blocked = page.getByRole('region', { name: 'Blocked' });
+  const trust = newestCycle.alarms.find(a => a.code === 'launch-trust');
+  const unlaunchable = newestCycle.alarms.find(a => a.code === 'unlaunchable');
+  expect(trust.issue).toBe(15);
+  expect(unlaunchable.issue).toBe(18);
+
+  // Every card in Blocked has one decision line, with text.
+  const expected = boardPackages.filter(p => p.column === 'Blocked');
+  for (const p of expected) {
+    const line = blocked.getByRole('article', { name: p.id, exact: true }).locator('[data-line="decision"]');
+    await expect(line).toHaveCount(1);
+    await expect(line.locator('[data-decision]')).not.toBeEmpty();
+  }
+  await expect(page.getByRole('region', { name: 'Active' }).locator('[data-line="decision"]')).toHaveCount(0);
+
+  const other = blocked.getByRole('article', { name: 'P1.8', exact: true }).locator('[data-line="decision"]');
+  await expect(other.locator('[data-decision]')).toHaveText(unlaunchable.detail);
+  const alarmsHref = await other.getByRole('link', { name: 'Open alarm unlaunchable for P1.8' }).getAttribute('href');
+  expect(new URLSearchParams(alarmsHref.slice(1)).get('view')).toBe('alarms');
+
+  // P1.9's SCOPE.json does not parse: its link is its issue on the tracker,
+  // the URL the server put on the row.
+  const fault = blocked.getByRole('article', { name: 'P1.9', exact: true }).locator('[data-line="decision"]');
+  const issueLink = fault.getByRole('link', { name: 'Open issue #19' });
+  await expect(issueLink).toHaveAttribute('href', 'https://github.com/acme/host/issues/19');
+  await expect(issueLink).toHaveAttribute('target', '_blank');
+
+  const line = blocked.getByRole('article', { name: 'P1.5', exact: true }).locator('[data-line="decision"]');
+  await expect(line.locator('[data-decision]')).toHaveText(trust.detail);
+  // The fixture's one fleet, as the server lists it.
+  const printed = new URL(url);
+  const token = new URLSearchParams(printed.hash.slice(1)).get('token');
+  const res = await fetch(`${printed.origin}/api/fleets`, { headers: { Authorization: `Bearer ${token}` } });
+  expect(res.status).toBe(200);
+  const { fleets } = await res.json();
+  expect(fleets).toHaveLength(1);
+  const fleetId = fleets[0].id;
+  await line.getByRole('link', { name: 'Fix P1.5: accept workspace trust' }).click();
+  await expect(page.getByRole('heading', { name: 'Trust', level: 2 })).toBeVisible();
+  const params = new URLSearchParams(new URL(page.url()).hash.slice(1));
+  expect(params.get('view')).toBe('trust');
+  expect(params.get('fleet')).toBe(fleetId);
+  // The Trust page is that fleet's: its targets are listed.
+  await expect(page.locator('tr[data-repo="acme/api"]')).toBeVisible();
+
+  // Back is the Board again.
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Board', level: 2 })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('G0.6: Merged is no column; the Merged tile opens the Board\'s Merged section, and a reload keeps it open', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(url);

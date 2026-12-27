@@ -109,10 +109,20 @@ function alarmsByIssue(open) {
   return by;
 }
 
+// An issue's URL on its tracker, as unblock.js builds an unblock item's url
+// (issueUrl there): under the repo's forge url when the repo is on Gitea, else
+// on github.com. tracker: { repo, forges } (a config's; a peer has no forges).
+function issueUrl(tracker, number) {
+  const f = (tracker.forges || {})[tracker.repo];
+  return f && f.type === 'gitea' && f.url ? `${f.url}/${tracker.repo}/issues/${number}` : `https://github.com/${tracker.repo}/issues/${number}`;
+}
+
 // The package rows and dependsOn edges of tracker data, for a fleet whose owned
 // worker ids and session records are given (a peer has neither). alarms: the
 // open alarms by issue (alarmsByIssue); a row with none, or a peer's, has [].
-function rowsOf(data, { stampMod, ownedIds, sessions, alarms = new Map() }) {
+// tracker: { repo, forges }, the repo the issues are in, for each row's url.
+function rowsOf(data, { stampMod, ownedIds, sessions, alarms = new Map(), tracker }) {
+  if (!tracker || typeof tracker.repo !== 'string' || !tracker.repo) throw new Error('rowsOf: tracker.repo is required, to build each row\'s issue URL');
   const rows = data.issues.map(i => {
     const d = scope.describe(i);
     const sc = d.scope || {};
@@ -126,6 +136,8 @@ function rowsOf(data, { stampMod, ownedIds, sessions, alarms = new Map() }) {
       id: d.id,
       issue: i.number,
       title: i.title,
+      // The issue on its tracker (G0.8): what a Blocked card links to.
+      url: issueUrl(tracker, i.number),
       state: String(i.state).toUpperCase(),
       status,
       worker: worker || null,
@@ -358,7 +370,7 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
     // The open alarms, read from the cycle records on every call (not cached
     // with the tracker data), so a new record shows without refresh.
     const open = alarmsByIssue(alarms(fleet).open);
-    const { rows, edges } = rowsOf(data, { stampMod, ownedIds: cfg.ownedIds, sessions: state.sessions, alarms: open });
+    const { rows, edges } = rowsOf(data, { stampMod, ownedIds: cfg.ownedIds, sessions: state.sessions, alarms: open, tracker: { repo: cfg.repo, forges: cfg.forges } });
     // The cycle lock, read on every call (not cached with the tracker data):
     // the unblock wizard disables Apply while a cycle holds it.
     const lock = new Store(cfg.stateDir).peekLock(cfg.maxCycleMinutes * 60000);
@@ -372,7 +384,8 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
     const data = await peerReader.read(fleet, opts);
     // The stamp parser only when a package has a PR, so a peer with none reads without the plugin.
     const stampMod = data.pulls.length ? peers.stampModule() : null;
-    const { rows, edges } = rowsOf(data, { stampMod, ownedIds: [], sessions: {} });
+    // A peer is read from GitHub only (peers.js): its issues are on github.com.
+    const { rows, edges } = rowsOf(data, { stampMod, ownedIds: [], sessions: {}, tracker: { repo: fleet.peer.repo } });
     return { fleet: fleet.id, fetchedAt: data.at, peer: true, packages: rows, edges, summary: data.summary, summaryError: data.summaryError, coordinators: data.coordinators };
   }
 
@@ -392,7 +405,9 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
       fetchedAt: s.packages.fetchedAt,
       peer: true,
       drop: true,
-      packages: s.packages.packages.map(r => ({ ...r, lastActivity: r.lastActivity || null, alarms: open.get(r.issue) || [], launchable: false })),
+      // url: the snapshot's, as the fleet's machine built it. A snapshot from
+      // before rows had one answers null: its forge is not known here.
+      packages: s.packages.packages.map(r => ({ ...r, url: typeof r.url === 'string' ? r.url : null, lastActivity: r.lastActivity || null, alarms: open.get(r.issue) || [], launchable: false })),
       edges: s.packages.edges,
       snapshot: { host: s.host, at: s.at, ageSeconds, stale: ageSeconds > minutes * 60 },
     };
