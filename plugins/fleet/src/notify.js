@@ -20,6 +20,7 @@ const fs = require('fs');
 const path = require('path');
 const { run } = require('./exec');
 const { atomicWrite } = require('./store');
+const { defaultColor } = require('./palette');
 
 // Alarm codes that are never a notice: notice-failed (its own failure), locked
 // (no cycle ran), latched (the latch is its own event), wip-cap (not a fault)
@@ -88,6 +89,22 @@ function link(cfg, view) {
 
 const failure = (r, what) => r.error || r.stderr.trim().split('\n')[0] || `${what} exited ${r.status}`;
 
+// The ntfy emoji tag of a fleet color (G0.5), for the names that have one.
+// ntfy shows a tag it knows as an emoji before the title, and any other tag
+// as text under the message.
+const NTFY_EMOJI = Object.freeze({
+  red: 'red_circle', orange: 'orange_circle', gold: 'yellow_circle', green: 'green_circle',
+  blue: 'large_blue_circle', purple: 'purple_circle', brown: 'brown_circle',
+});
+
+// ntfyTags(cfg) -> the Tags header value: the fleet color's name (cfg.color,
+// or the default of its repo and epic), then its emoji tag when it has one.
+function ntfyTags(cfg) {
+  const name = cfg.color || defaultColor(cfg.repo, cfg.epic);
+  const emoji = Object.prototype.hasOwnProperty.call(NTFY_EMOJI, name) ? NTFY_EMOJI[name] : null;
+  return emoji ? `${name},${emoji}` : name;
+}
+
 // sendNtfy(cfg, { title, body, click }) -> { ok, error? }
 function sendNtfy(cfg, { title, body, click }) {
   const n = cfg.notify && cfg.notify.ntfy;
@@ -99,7 +116,7 @@ function sendNtfy(cfg, { title, body, click }) {
     if (!TOKEN.test(t)) return { ok: false, error: `the token in ${n.tokenEnv} has a character outside [A-Za-z0-9_.-]; the ntfy send is refused` };
     input = `header = "Authorization: Bearer ${t}"\n`;
   }
-  const args = ['-sS', '--fail', '--max-time', '10', '--config', '-', '-H', `Title: ${headerValue(title)}`];
+  const args = ['-sS', '--fail', '--max-time', '10', '--config', '-', '-H', `Title: ${headerValue(title)}`, '-H', `Tags: ${headerValue(ntfyTags(cfg))}`];
   if (click) args.push('-H', `Click: ${headerValue(click)}`);
   args.push('--data-raw', String(body), '--', `${n.server.replace(/\/+$/, '')}/${n.topic}`);
   const r = run(cfg.bins.curl, args, { input, timeoutMs: 20000 });
@@ -158,4 +175,4 @@ function afterCycle(cfg, store, report, state, { full = false } = {}) {
   atomicWrite(file, JSON.stringify(record, null, 2) + '\n', 0o600);
 }
 
-module.exports = { eventsOf, afterCycle, sendNtfy, sendDesktop, link, NOT_NOTICED };
+module.exports = { eventsOf, afterCycle, sendNtfy, sendDesktop, link, ntfyTags, NOT_NOTICED };

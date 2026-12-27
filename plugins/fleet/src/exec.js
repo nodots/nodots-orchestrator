@@ -62,7 +62,7 @@ function spawnDetached(bin, args, { cwd, env, logPath, exitPath }) {
   return { pid: child.pid };
 }
 
-// spawnTmux({ tmux, socket, session, window, argv }) -> { pid, target, socket }
+// spawnTmux({ tmux, socket, session, window, argv, color? }) -> { pid, target, socket, styleError? }
 // Starts argv in a new window of fleet's own tmux server (N-D5). Every call is
 // `tmux -f /dev/null -L <socket> …`, so no user ~/.tmux.conf (remain-on-exit,
 // hooks, default-command) applies. The first window creates the session, so
@@ -72,9 +72,20 @@ function spawnDetached(bin, args, { cwd, env, logPath, exitPath }) {
 // it holds no format either. pid is the pane pid, which leads its own process
 // group, so stop and reap signal and judge it like a detached worker.
 // Throws when tmux fails or prints something else: no worker was started.
+//
+// color (G0.5) is the fleet color as "#" and six lowercase hex digits. Once
+// the window exists, its window-status-style and window-status-current-style
+// foreground are set to it, so a fleet's windows are told apart in the status
+// line. tmux reads "#" and a capital letter in a style as a format (#D, #F),
+// so another shape is not sent. A style that cannot be set never throws,
+// because the worker is already running: the result carries styleError, and
+// the window keeps the default style.
+const TMUX_COLOR = /^#[0-9a-f]{6}$/;
+const WINDOW_STYLES = ['window-status-style', 'window-status-current-style'];
+
 function tmuxName(s) { return String(s).replace(/[^A-Za-z0-9._-]/g, '-'); }
 
-function spawnTmux({ tmux, socket, session, window, argv }) {
+function spawnTmux({ tmux, socket, session, window, argv, color }) {
   if (!Array.isArray(argv) || !argv.length) throw new Error('spawnTmux: argv must be a non-empty array');
   const env = { ...process.env };
   delete env.TMUX;              // fleet's server is named by -L, never the one this process may run in
@@ -91,7 +102,16 @@ function spawnTmux({ tmux, socket, session, window, argv }) {
   if (r.status !== 0 || r.error) throw new Error(`tmux -L ${socket} ${verb} for window ${name} failed: ${r.error || r.stderr.trim() || `exit ${r.status}`}`);
   const m = /^(\d+) (\S+:\d+)$/.exec(r.stdout.trim());
   if (!m) throw new Error(`tmux -L ${socket} ${verb} for window ${name} printed [${r.stdout.trim()}], not "<pane pid> <session>:<window index>"`);
-  return { pid: Number(m[1]), target: m[2], socket };
+  const out = { pid: Number(m[1]), target: m[2], socket };
+  if (color === undefined || color === null) return out;
+  if (!TMUX_COLOR.test(String(color))) return { ...out, styleError: `color [${color}] is not "#" and six lowercase hex digits; window ${name} keeps the default style` };
+  for (const option of WINDOW_STYLES) {
+    const s = tx(['set-window-option', '-t', `=${out.target}`, option, `fg=${color}`]);
+    if (s.status !== 0 || s.error) {
+      return { ...out, styleError: `tmux -L ${socket} set-window-option ${option} for window ${name} failed: ${s.error || s.stderr.trim() || `exit ${s.status}`}; the window keeps the default style` };
+    }
+  }
+  return out;
 }
 
 // Process liveness. kill(pid, 0) says a pid exists; the start time says it is

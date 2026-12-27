@@ -17,6 +17,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { run, spawnDetached, spawnTmux, processStart } = require('./exec');
+const { defaultColor } = require('./palette');
 const scope = require('./scope');
 const trust = require('./trust');
 const { DEFAULT_WORKER_ENV } = require('./config');
@@ -545,7 +546,27 @@ function tmuxSession(stateDir) {
   return `fleet-${crypto.createHash('sha256').update(stateDir).digest('hex').slice(0, 10)}`;
 }
 
-// spawnInTmux -> { pid, target, socket }; throws when the files cannot be
+// The fleet color (G0.3) outside the UI (G0.5). FLEET_HEX is each palette
+// name's value on a dark background, the UI's dark value (ui/src/palette.js),
+// which is an ES module this file cannot require;
+// tests/fleet-color-outside.test.sh pins the two equal, name for name.
+const FLEET_HEX = Object.freeze({
+  red: '#e83743', orange: '#f09646', gold: '#f8e38b', green: '#a3ebb3', teal: '#84f7f6',
+  blue: '#71a8ec', purple: '#953cf3', pink: '#db4583', brown: '#bc9876', slate: '#96a4ba',
+});
+
+// fleetColor(cfg) -> the fleet's palette name: cfg.color, or the default of
+// its repo and epic, the one GET /api/fleets shows.
+function fleetColor(cfg) { return cfg.color || defaultColor(cfg.repo, cfg.epic); }
+
+// fleetHex(cfg) -> "#rrggbb" of the fleet color, or undefined for a name
+// outside the palette (loadConfig refuses one).
+function fleetHex(cfg) {
+  const name = fleetColor(cfg);
+  return Object.prototype.hasOwnProperty.call(FLEET_HEX, name) ? FLEET_HEX[name] : undefined;
+}
+
+// spawnInTmux -> { pid, target, socket, styleError? }; throws when the files cannot be
 // written or tmux fails. The prompt and the worker's environment go to the
 // relay in 0600 files beside the log, never on argv, in -e or in a shell
 // string. The relay deletes the env file once read.
@@ -561,7 +582,7 @@ function spawnInTmux(cfg, req, record, args, prompt) {
   write(envFile, JSON.stringify(workerEnv(req, cfg)));
   const argv = [process.execPath, RELAY, '--log', record.logPath, '--exit', record.exitPath,
     '--prompt-file', promptFile, '--env-file', envFile, '--cwd', record.worktree, '--', cfg.bins.claude, ...args];
-  return spawnTmux({ tmux: cfg.bins.tmux, socket: process.env.FLEET_TMUX_SOCKET || 'fleet', session: tmuxSession(cfg.stateDir), window: req.id, argv });
+  return spawnTmux({ tmux: cfg.bins.tmux, socket: process.env.FLEET_TMUX_SOCKET || 'fleet', session: tmuxSession(cfg.stateDir), window: req.id, argv, color: fleetHex(cfg) });
 }
 
 // launch(cfg, tracker, store, req, persist) -> { ok, session } | { ok:false, stage, error }
@@ -630,6 +651,11 @@ function launch(cfg, tracker, store, req, persist) {
     }
     pid = t.pid;
     record.terminal = { kind: 'tmux', socket: t.socket, target: t.target };
+    if (t.styleError) {
+      // The worker runs; only the window's color is missing (G0.5).
+      process.stderr.write(`fleet: ${t.styleError}\n`);
+      try { fs.appendFileSync(record.logPath, `fleet: ${t.styleError}\n`, { mode: 0o600 }); } catch { /* stderr still carries it */ }
+    }
   } else {
     pid = spawnDetached(cfg.bins.claude, args, { cwd: prep.worktree, env: workerEnv({ ...req, target }, cfg), logPath: record.logPath, exitPath: record.exitPath }).pid;
     record.terminal = { kind: 'detached' };
@@ -719,4 +745,4 @@ function localWorktreeOnBranch(cfg, target, id, branch) {
   return r.status === 0 && r.stdout.trim() === branch ? wt : null;
 }
 
-module.exports = { localWorktreeOnBranch, launch, preflight, baseRef, baseBranch, laneScope, baseRefExists, createIntegrationCommand, prepareWorktree, checkoutWorktree, readIdentity, buildPrompt, buildArgs, workerEnv, configEnv, tmuxSession, declaredRepo, targetFor, tierUp, TIERS, pathsOverlap, applicableRules, instructionFilesFrom, HOOKS_PLUGIN };
+module.exports = { localWorktreeOnBranch, launch, preflight, baseRef, baseBranch, laneScope, baseRefExists, createIntegrationCommand, prepareWorktree, checkoutWorktree, readIdentity, buildPrompt, buildArgs, workerEnv, configEnv, tmuxSession, fleetColor, fleetHex, FLEET_HEX, declaredRepo, targetFor, tierUp, TIERS, pathsOverlap, applicableRules, instructionFilesFrom, HOOKS_PLUGIN };
