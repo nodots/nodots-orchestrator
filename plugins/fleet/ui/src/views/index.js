@@ -10,7 +10,9 @@ import Workers from './Workers.jsx';
 import Alarms from './Alarms.jsx';
 import Cycles from './Cycles.jsx';
 import Config from './Config.jsx';
+import Trust, { TRUST_VIEW } from './Trust.jsx';
 
+// The views the nav lists.
 export const views = [
   { id: 'board', label: 'Board', icon: 'board', Component: Board },
   { id: 'dependencies', label: 'Dependencies', icon: 'dependencies', Component: Dependencies },
@@ -19,3 +21,13 @@ export const views = [
   { id: 'cycles', label: 'Cycles', icon: 'cycles', Component: Cycles },
   { id: 'config', label: 'Config', icon: 'config', Component: Config },
 ];
+
+// Hidden views: the nav skips them, so they need no icon. Each is reached by
+// its URL, #view=<id>&fleet=<fleet id>, from a link in another view. Trust is
+// the target of a launch-trust fix link.
+export const hiddenViews = [
+  { id: TRUST_VIEW, label: 'Trust', hidden: true, Component: Trust },
+];
+
+// Every view the shell can show, by the URL's view parameter.
+export const allViews = [...views, ...hiddenViews];

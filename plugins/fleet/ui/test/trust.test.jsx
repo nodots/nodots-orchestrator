@@ -124,7 +124,9 @@ test('a refused write shows its error in the dialog, which stays open', async ()
   fireEvent.click(within(dialog).getByRole('button', { name: 'Accept trust' }));
   expect((await within(dialog).findByRole('alert')).textContent).toContain('does not parse as JSON');
   expect(screen.getByRole('dialog', { name: 'Accept trust for acme/api?' })).toBeTruthy();
-  expect(rowOf('acme/api').getAttribute('data-trusted')).toBe('false');
+  // The table is behind the open dialog, hidden from roles: read the row itself.
+  expect(document.querySelector('tr[data-repo="acme/api"]').getAttribute('data-trusted')).toBe('false');
+  expect(reads()).toHaveLength(1);
 });
 
 test('a target whose trust file cannot be read shows the error', async () => {
