@@ -17,8 +17,10 @@ All in `plugins/fleet/ui/src/views/Board.jsx`:
 - **Order.** `oldestFirst(items)` (exported): oldest `lastActivity.at` first; no activity, or a time that
   does not parse, after the rest by issue number; equal times by issue number. Applied in `Column`, so the
   five columns and Not a package. The Merged section keeps the order of the read.
-- **Density.** A `ToggleButtonGroup` "Card density" (Detailed, Compact) on the Board's title line.
-  `cards=compact` in the URL fragment, written in place; detailed is no parameter. A compact card has the
+- **Density.** A `Switch` labeled "Compact cards" on the Board's title line. It is a switch, not a
+  `ToggleButtonGroup`: that adds a `role="group"`, and `test/header-buttons.test.jsx:91` (outside the lane)
+  lists every group on the page. `cards=compact` in the URL fragment, written in place; detailed is no
+  parameter. A compact card has the
   title, the id line with its chips, and the last activity. The decision, worker, PR, waits-on and
   Dispatch lines are on the detailed card only.
 
@@ -43,6 +45,8 @@ toggle needs.
   `npm --prefix plugins/fleet/ui run e2e -- board.spec.js`. `npx vitest` is not allowed in a worker session.
 - Headless Chromium draws overlay scrollbars (no width), so the E2E measures overflow
   (`scrollHeight` against `clientHeight`), never a scrollbar's width.
+- `useColumnMaxHeight` sets state only for a new number (a ref holds the last). Setting the same number
+  from the every-render layout effect looped under `App` ("Maximum update depth", 37 App tests).
 - The last card is checked `toBeInViewport({ ratio: 0.99 })`: the column's height is a fraction of a px,
   `scrollTop` a whole one.
 

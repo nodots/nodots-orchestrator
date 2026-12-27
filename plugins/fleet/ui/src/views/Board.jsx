@@ -5,10 +5,10 @@ import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Chip from '@mui/material/Chip';
+import FormControlLabel from '@mui/material/FormControlLabel';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
-import ToggleButton from '@mui/material/ToggleButton';
-import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
+import Switch from '@mui/material/Switch';
 import Typography from '@mui/material/Typography';
 import { get, getUnblock, send } from '../api.js';
 import { COLUMNS, columnOf, faultOf, isBlocked, isLaunchAlarm, placeOf } from '../columns.js';
@@ -29,8 +29,10 @@ import { TrustFixLink } from './Trust.jsx';
 //
 // G0.10: a column is no taller than the window leaves it; past that its cards
 // scroll under its header (useColumnMaxHeight). Its cards are oldest activity
-// first (oldestFirst). A toggle above the columns makes every card compact:
-// cards=compact in the URL fragment.
+// first (oldestFirst). A switch above the columns, Compact cards, makes every
+// card compact: cards=compact in the URL fragment. It is a switch, not a
+// button group: the shell's tiles are the page's only role="group" elements
+// (test/header-buttons.test.jsx).
 
 // The order of the cards in a column (G0.10): oldest lastActivity.at first,
 // so the package left longest is on top; then the packages with no activity,
@@ -455,6 +457,8 @@ export const MIN_COLUMN_HEIGHT = 200;
 // none of what is measured depends on the columns' own height.
 function useColumnMaxHeight(boardRef, rowRef) {
   const [max, setMax] = useState(undefined);
+  // The number last set.
+  const measured = useRef(undefined);
   const measure = () => {
     const board = boardRef.current;
     const row = rowRef.current;
@@ -468,11 +472,16 @@ function useColumnMaxHeight(boardRef, rowRef) {
     const scrollbar = row.offsetHeight - row.clientHeight;
     const top = rowBox.top + window.scrollY;
     const room = Math.floor(window.innerHeight - top - under - scrollbar);
-    setMax(Math.max(MIN_COLUMN_HEIGHT, room));
+    const next = Math.max(MIN_COLUMN_HEIGHT, room);
+    // State is set only for a new number. Setting the same one again is not
+    // always free in React (it can render once more), and this runs after
+    // every render: under the shell that became a render loop.
+    if (Object.is(next, measured.current)) return;
+    measured.current = next;
+    setMax(next);
   };
   // After every render: what is above the row (alerts, the shell's tiles) or
-  // under it (Merged opened) may have changed. A measure that finds the same
-  // number sets no state.
+  // under it (Merged opened) may have changed.
   useLayoutEffect(measure);
   useEffect(() => {
     window.addEventListener('resize', measure);
@@ -592,8 +601,6 @@ export default function Board({ fleet, packages, all }) {
   // G0.10: compact cards are cards=compact, the same way; detailed, the
   // default, is no parameter. Any other value is detailed.
   const compact = params.cards === 'compact';
-  // One of the two is always on: a click on the pressed one (value null) changes nothing.
-  const setDensity = (event, value) => { if (value) setParams({ cards: value === 'compact' ? 'compact' : null }); };
   const boardRef = useRef(null);
   const rowRef = useRef(null);
   const columnMaxHeight = useColumnMaxHeight(boardRef, rowRef);
@@ -616,10 +623,11 @@ export default function Board({ fleet, packages, all }) {
     <Box ref={boardRef}>
       <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
         <Typography variant="h5" component="h2">Board</Typography>
-        <ToggleButtonGroup size="small" exclusive value={compact ? 'compact' : 'detailed'} onChange={setDensity} aria-label="Card density">
-          <ToggleButton value="detailed" sx={{ py: 0.25, textTransform: 'none' }}>Detailed</ToggleButton>
-          <ToggleButton value="compact" sx={{ py: 0.25, textTransform: 'none' }}>Compact</ToggleButton>
-        </ToggleButtonGroup>
+        <FormControlLabel
+          control={<Switch size="small" checked={compact} onChange={e => setParams({ cards: e.target.checked ? 'compact' : null })} />}
+          label="Compact cards"
+          sx={{ mr: 0 }}
+        />
       </Stack>
       {failed.map(e => (
         <Alert key={e.fleet.id} severity="error" sx={{ mb: 2 }}>{`fleet ${e.fleet.id}: ${e.error.message}`}</Alert>

@@ -81,15 +81,16 @@ const full = () => [
   pkg({ id: 'B', issue: 13, title: 'B Stuck', status: 'cell:blocked', worker: null, lastActivity: at('2026-11-28T08:00:00Z') }),
 ];
 const lines = el => [...el.querySelectorAll('[data-line]')].map(l => l.getAttribute('data-line'));
-const density = () => screen.getByRole('group', { name: 'Card density' });
+const toggle = () => screen.getByLabelText('Compact cards');
 
 test('cards are detailed by default: the toggle says so and the URL carries no cards parameter', async () => {
   board(full());
   const card = within(column('Awaiting review')).getByRole('article', { name: 'A' });
   await within(card).findByText('worker a · attempt 1 · tier default');
   expect(lines(card)).toEqual(['title', 'head', 'run', 'pr', 'waits', 'activity']);
-  expect(within(density()).getByRole('button', { name: 'Detailed' }).getAttribute('aria-pressed')).toBe('true');
-  expect(within(density()).getByRole('button', { name: 'Compact' }).getAttribute('aria-pressed')).toBe('false');
+  expect(toggle().checked).toBe(false);
+  // The switch adds no role="group": the shell's tiles are the page's groups.
+  expect(screen.queryAllByRole('group')).toEqual([]);
   expect(window.location.hash).toBe('');
 });
 
@@ -99,11 +100,11 @@ test('the toggle writes cards=compact; compact cards keep title, chips and last 
   await within(card).findByText('worker a · attempt 1 · tier default');
   const entries = window.history.length;
 
-  fireEvent.click(within(density()).getByRole('button', { name: 'Compact' }));
+  fireEvent.click(toggle());
   expect(window.location.hash).toBe('#cards=compact');
   // A toggle is written in place: no history entry.
   expect(window.history.length).toBe(entries);
-  expect(within(density()).getByRole('button', { name: 'Compact' }).getAttribute('aria-pressed')).toBe('true');
+  expect(toggle().checked).toBe(true);
   expect(lines(card)).toEqual(['title', 'head', 'activity']);
   expect(card.querySelector('[data-line="run"]')).toBeNull();
   expect(card.querySelector('[data-line="pr"]')).toBeNull();
@@ -116,7 +117,8 @@ test('the toggle writes cards=compact; compact cards keep title, chips and last 
   expect(lines(blocked)).toEqual(['title', 'head', 'activity']);
   expect(within(blocked).getByText('blocked')).toBeTruthy();
 
-  fireEvent.click(within(density()).getByRole('button', { name: 'Detailed' }));
+  fireEvent.click(toggle());
+  expect(toggle().checked).toBe(false);
   expect(window.location.hash).toBe('');
   expect(lines(card)).toEqual(['title', 'head', 'run', 'pr', 'waits', 'activity']);
   expect(lines(blocked)).toEqual(['title', 'head', 'decision', 'activity']);
@@ -126,14 +128,15 @@ test('cards=compact in the URL opens the Board compact; another value is detaile
   window.history.replaceState(null, '', '#cards=compact&merged=1');
   const { unmount } = board(full());
   expect(lines(within(column('Awaiting review')).getByRole('article', { name: 'A' }))).toEqual(['title', 'head', 'activity']);
-  // Clicking the pressed button changes nothing: one of the two is always on.
-  fireEvent.click(within(density()).getByRole('button', { name: 'Compact' }));
-  expect(window.location.hash).toBe('#cards=compact&merged=1');
+  expect(toggle().checked).toBe(true);
+  // Switched off, cards leaves the URL; the other parameters stay.
+  fireEvent.click(toggle());
+  expect(window.location.hash).toBe('#merged=1');
   unmount();
 
   window.history.replaceState(null, '', '#cards=tiny');
   board(full());
-  expect(within(density()).getByRole('button', { name: 'Detailed' }).getAttribute('aria-pressed')).toBe('true');
+  expect(toggle().checked).toBe(false);
   expect(lines(within(column('Awaiting review')).getByRole('article', { name: 'A' }))).toContain('pr');
 });
 

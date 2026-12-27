@@ -490,17 +490,17 @@ test.describe('G0.10: columns scroll on their own', () => {
   test('the density toggle makes cards compact, writes cards=compact, and a reload keeps it', async ({ page }) => {
     const errors = watchErrors(page);
     await page.goto(url);
-    const density = page.getByRole('group', { name: 'Card density' });
+    const toggle = page.getByLabel('Compact cards');
     const review = page.getByRole('region', { name: 'Awaiting review' }).getByRole('article', { name: 'P1.3', exact: true });
     const lines = () => review.locator('[data-line]').evaluateAll(els => els.map(el => el.getAttribute('data-line')));
     await expect(review).toContainText('attempt 2 · tier strongest');
-    await expect(density.getByRole('button', { name: 'Detailed' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(toggle).not.toBeChecked();
     expect(await lines()).toEqual(['title', 'head', 'run', 'pr', 'waits', 'activity']);
     expect(page.url()).not.toContain('cards=');
     const detailed = (await review.boundingBox()).height;
 
-    await density.getByRole('button', { name: 'Compact' }).click();
-    await expect(density.getByRole('button', { name: 'Compact' })).toHaveAttribute('aria-pressed', 'true');
+    await toggle.check();
+    await expect(toggle).toBeChecked();
     expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('cards')).toBe('compact');
     expect(await lines()).toEqual(['title', 'head', 'activity']);
     await expect(review).not.toContainText('worker');
@@ -510,7 +510,8 @@ test.describe('G0.10: columns scroll on their own', () => {
     await page.reload();
     await expect(review).toBeVisible();
     expect(await lines()).toEqual(['title', 'head', 'activity']);
-    await page.getByRole('group', { name: 'Card density' }).getByRole('button', { name: 'Detailed' }).click();
+    await expect(toggle).toBeChecked();
+    await toggle.uncheck();
     await expect(review.locator('[data-line="pr"]')).toHaveCount(1);
     expect(page.url()).not.toContain('cards=');
     expect(errors).toEqual([]);
