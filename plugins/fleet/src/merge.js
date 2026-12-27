@@ -10,7 +10,10 @@
  *      before anything else is checked or asked;
  *   2. a base other than the integration branch is skipped;
  *   3. the condition, in order, the first unmet one named in the report:
- *        a current VERIFIED stamp at the head (stamp.js currentStamp);
+ *        verified at the head (stamp.js verifiedAtHead): a current VERIFIED
+ *          stamp, or a green CI run at the head (every check but the stamp
+ *          check passed, and one ran); a stamp.js without verifiedAtHead
+ *          needs the stamp (currentStamp);
  *        reviewMet(policy, currentReviews) when stamp.js exports reviewMet,
  *          else skipped and said so;
  *        gh pr checks all green (pass or skipping; none reported is not green);
@@ -37,12 +40,20 @@ const GREEN = new Set(['pass', 'skipping']);
 
 // The first unmet condition at <head>, or null when every one holds.
 function unmet({ stamp, policy, comments, head, checks, mergeable }) {
-  if (!stamp.currentStamp({ headSha: head, comments })) return `no current VERIFIED stamp at ${short(head)}`;
+  // Read once: the CI half of the verified rule and the all-green condition
+  // below judge the same checks.
+  let read;
+  const readChecks = () => (read = read || checks());
+  if (!stamp.currentStamp({ headSha: head, comments })) {
+    const viaCi = typeof stamp.verifiedAtHead === 'function' && readChecks().ok
+      && stamp.verifiedAtHead({ headSha: head, comments, checks: readChecks().checks });
+    if (!viaCi) return `no current VERIFIED stamp at ${short(head)}`;
+  }
   if (typeof stamp.reviewMet === 'function') {
     const reviews = stamp.currentReviews({ headSha: head, comments });
     if (!stamp.reviewMet(policy, reviews)) return `review policy not met: ${reviews.length} of ${policy.passes} REVIEWED stamp(s) at ${short(head)}`;
   }
-  const c = checks();
+  const c = readChecks();
   if (!c.ok) return `gh pr checks: ${oneLine(c.error)}`;
   if (!c.checks.length) return 'gh pr checks: no checks reported';
   const red = c.checks.filter(x => !GREEN.has(x.bucket));

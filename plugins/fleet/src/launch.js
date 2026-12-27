@@ -267,6 +267,10 @@ function standardsRecord(manifest, sc) {
   return { checks: manifest.checks.map(c => c.name), rules: manifest.rules.length, applicable: applicableRules(manifest, sc.allowedPaths).length };
 }
 
+// When a VERIFIED stamp is needed. Worker contract §6 step 2 says it in the
+// same words (standards-launch.test.sh compares them).
+const STAMP_RULE = 'A VERIFIED stamp is needed only when the checks ran outside CI: when a workflow in .github/workflows runs them on pull requests, a green CI run at the head is the evidence and no stamp is needed.';
+
 function standardsLines(target, title, sc, manifest) {
   const rel = target.standards.manifest;
   const checks = manifest.checks.map(c => `${c.name}: ${c.command}`).join('; ');
@@ -276,7 +280,7 @@ function standardsLines(target, title, sc, manifest) {
   const runOnce = `Before you claim ${title}, run every check in order in this worktree, once, before your first push, whatever its when; while you work, run only the tests your change touches.`;
   const lines = [(target.ci && target.ci.gate) === 'external'
     ? `Standards for ${target.repo} are in ${rel} in this worktree. ${runOnce} Then push once, and quote each command with its summary in the VERIFIED stamp: ${checks}`
-    : `Standards for ${target.repo} are in ${rel} in this worktree. Checks: ${checks}. ${runOnce} Then push once and open the PR: if a workflow in .github/workflows runs these checks on pull requests, wait for them at the head and stamp VERIFIED against the CI run; if none does, quote each command with its summary in the VERIFIED stamp. A CI red the worktree run did not show is classified under worker contract §5 before any push. A push is a change, never a way to run tests.`];
+    : `Standards for ${target.repo} are in ${rel} in this worktree. Checks: ${checks}. ${runOnce} Then push once, open the PR, and wait for every check at the head. ${STAMP_RULE} If none does, quote each command with its summary in the VERIFIED stamp. A CI red the worktree run did not show is classified under worker contract §5 before any push. A push is a change, never a way to run tests.`];
   const rules = applicableRules(manifest, sc.allowedPaths);
   lines.push(rules.length
     ? `Rules for your lane; read each doc before changing code under its paths: ${rules.map(r => `${r.doc} (${r.paths ? r.paths.join(', ') : 'all paths'})`).join('; ')}`

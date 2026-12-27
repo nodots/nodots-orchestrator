@@ -5,17 +5,27 @@ on:
     types: [opened, synchronize, reopened, edited]
   issue_comment:
     types: [created, edited, deleted]
+  # A green CI run at the head is the evidence: when the workflows this check
+  # judges complete on a PR, the rerun job re-runs the PR's stamp check, so a
+  # PR goes green with no comment. The names are those workflows' `name:`.
+  workflow_run:
+    workflows: [Standards checks, CI]
+    types: [completed]
 
 permissions:
   contents: read
   pull-requests: read
   issues: read
+  checks: read
+  statuses: read
 
 jobs:
   stamp:
+    # The name is stamp.js STAMP_CHECK: the CI half of the rule skips it.
     name: READY PRs carry a current VERIFIED stamp
-    # A comment-triggered run lands on the default branch, not the PR head, so
-    # it means nothing for the PR. rerun-on-comment re-runs this job instead.
+    # A comment- or workflow_run-triggered run lands on the default branch, not
+    # the PR head, so it means nothing for the PR. The rerun job re-runs this
+    # job instead.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -25,12 +35,14 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Collect title, head sha, comments and the base branch's manifest
+      - name: Collect title, head sha, checks, comments and the base branch's manifest
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
-          gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json title,headRefOid,baseRefName > "$RUNNER_TEMP/view.json"
+          # statusCheckRollup is every check at the head, this job's own among
+          # them; check-stamp.js skips it by name.
+          gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json title,headRefOid,baseRefName,statusCheckRollup > "$RUNNER_TEMP/view.json"
           gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate --jq '.[].body | @json' > "$RUNNER_TEMP/comments.ndjson"
           # The review policy comes from the base branch, so a PR cannot loosen
           # its own. A 404 is no manifest; any other error stops the check.
@@ -53,21 +65,27 @@ jobs:
             const v = JSON.parse(fs.readFileSync(view, "utf8"));
             const c = fs.readFileSync(comments, "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l));
             const m = manifest ? fs.readFileSync(manifest, "utf8") : null;
-            fs.writeFileSync(out, JSON.stringify({ title: v.title, headSha: v.headRefOid, comments: c, manifest: m }));
+            fs.writeFileSync(out, JSON.stringify({ title: v.title, headSha: v.headRefOid, checks: v.statusCheckRollup || [], comments: c, manifest: m }));
           ' "$RUNNER_TEMP/view.json" "$RUNNER_TEMP/comments.ndjson" "$MANIFEST" "$RUNNER_TEMP/pr.json"
 
       - name: Check the stamp
         run: node scripts/check-stamp.js "$RUNNER_TEMP/pr.json"
 
-  rerun-on-comment:
-    name: Re-run the PR's stamp check on a comment
-    # issue_comment fires for issues too; only PR comments matter. The re-run
-    # repeats the PR's pull_request run, which reads the comments again and
-    # reports on the PR head under the stamp job's name.
-    if: github.event_name == 'issue_comment' && github.event.issue.pull_request
-    # One at a time per PR, so two close comments do not re-run the same run twice.
+  rerun:
+    name: Re-run the PR's stamp check on a comment or a completed check
+    # issue_comment fires for issues too; only PR comments matter. workflow_run
+    # fires for pushes too; only a pull_request run that succeeded can turn the
+    # stamp check green. The re-run repeats the PR's pull_request run, which
+    # reads the checks and comments again and reports on the PR head under the
+    # stamp job's name.
+    if: >-
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request) ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.conclusion == 'success')
+    # One at a time per PR (a comment) or per head (a completed run), so two
+    # close events do not re-run the same run twice.
     concurrency:
-      group: stamp-rerun-${{ github.event.issue.number }}
+      group: stamp-rerun-${{ github.event.issue.number || github.event.workflow_run.head_sha }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -85,8 +103,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.issue.number }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          HEAD_SHA=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
+          # A comment names the PR, whose head is read now; a completed run
+          # names its head (github.event.workflow_run.head_sha).
+          if [ -n "$PR_NUMBER" ]; then
+            HEAD_SHA=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
+            WHAT="PR #$PR_NUMBER"
+          else
+            HEAD_SHA="$RUN_HEAD_SHA"
+            WHAT="the completed run's PR"
+          fi
           pick() {
             gh run list --repo "$GITHUB_REPOSITORY" --workflow "Stamp check" \
               --event pull_request --commit "$HEAD_SHA" --limit 100 \
@@ -94,10 +121,10 @@ jobs:
             node scripts/stamp-rerun.js "$RUNNER_TEMP/runs.json" "$HEAD_SHA"
           }
           PICK=$(pick)
-          echo "stamp-rerun: PR #$PR_NUMBER head $HEAD_SHA: $PICK"
+          echo "stamp-rerun: $WHAT head $HEAD_SHA: $PICK"
           case "$PICK" in
             none)
-              echo "stamp-rerun: PR #$PR_NUMBER has no pull_request Stamp check run on head $HEAD_SHA" >&2
+              echo "stamp-rerun: $WHAT has no pull_request Stamp check run on head $HEAD_SHA" >&2
               exit 1 ;;
             "wait "*)
               # Poll every 30 s, for at most 15 minutes. Follow the newest run on
@@ -113,7 +140,7 @@ jobs:
                   echo "stamp-rerun: run ${PICK#wait } did not complete within 15 minutes" >&2
                   exit 1 ;;
                 *)
-                  echo "stamp-rerun: PR #$PR_NUMBER head $HEAD_SHA: run waited on is gone ($PICK)" >&2
+                  echo "stamp-rerun: $WHAT head $HEAD_SHA: run waited on is gone ($PICK)" >&2
                   exit 1 ;;
               esac ;;
             "rerun "*) ;;

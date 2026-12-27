@@ -72,18 +72,22 @@ VERIFIED: <suite or run id> @ <full head sha>
 <its summary output>
 ```
 
-When CI runs the repo's checks on the PR, the CI run at the head is the
-evidence: the run id is its URL, and the body lists each check with its
-conclusion as `gh pr checks` reports it. The worker then does not run the full
-checks a second time in its worktree.
+A VERIFIED stamp is needed only when the checks ran outside CI: when a
+workflow in .github/workflows runs them on pull requests, a green CI run at
+the head is the evidence and no stamp is needed. Green means every check at
+the head other than the stamp check itself completed and passed (`SUCCESS`,
+`SKIPPED` or `NEUTRAL`), and at least one of them ran. The stamp check re-runs
+when the other workflows complete, so such a PR goes green with no comment.
+The rule has one definition, `verifiedAtHead` in `assets/scripts/stamp.js`.
 
 Three rules travel with it:
 
 - **A push after the stamp voids it.** The evidence describes a tree that is no
   longer the one under review. Re-run and re-stamp; do not argue that the
-  change was small.
-- **`[READY]` requires a current stamp** — one naming the PR's present head
-  sha. Without it the package is not ready; it is finished-looking.
+  change was small. A push starts CI again at the new head, too.
+- **`[READY]` requires evidence at the head** — a current stamp naming the
+  PR's present head sha, or a green CI run at it. Without it the package is
+  not ready; it is finished-looking.
 - **Credit only the enforcing tool call.** A teammate's, a subagent's or a
   script's report that "tests pass" is a pointer to go and re-query, never a
   clearance. The stamp records what *this* run observed, and only a run that
@@ -304,8 +308,9 @@ next action, never the inference.
   **removed in the same package**.
 - A red is **classified before it is retried**, and a blocked package files a
   `BLOCKER.md` with a structured kind — see `coordination.md` §`BLOCKER.md`.
-- Evidence is **stamped to the head sha**, and `[READY]` waits for a current
-  stamp.
+- Evidence is **tied to the head sha**, and `[READY]` waits for a current
+  stamp or a green CI run at the head. A stamp is needed only when the checks
+  ran outside CI.
 - Any package adding a field, type or dependency names its **boundary round-trip
   test**.
 - The target repo has **CI enabled, running, and free of silently skipped suites** —

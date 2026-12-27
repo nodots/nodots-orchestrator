@@ -188,6 +188,8 @@ c[`acme/api#${n}`] = [{ id: 9, body: `VERIFIED: test @ ${head}\n\ntest: true\nok
 fs.writeFileSync(`${dir}/comments.json`, JSON.stringify(c, null, 2));
 const k = JSON.parse(fs.readFileSync(`${dir}/checks.json`, 'utf8'));
 k[`acme/api#${n}`] = [{ name: 'test', state: 'SUCCESS', bucket: 'pass' }];
+// T1.5's head moved to H6: CI runs again there, so its checks are pending.
+k['acme/api#302'] = [{ name: 'test', state: 'IN_PROGRESS', bucket: 'pending' }];
 fs.writeFileSync(`${dir}/checks.json`, JSON.stringify(k, null, 2));
 JS
 # Let the detached worker finish before the next cycle reaps it.

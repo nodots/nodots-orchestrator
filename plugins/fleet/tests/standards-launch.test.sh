@@ -170,7 +170,17 @@ ARGV=$(cat "$TMP"/claude-log/T1.1.*.argv 2>/dev/null)
 assert_contains "$ARGV" "Standards for acme/api are in .claude/standards.json in this worktree. Checks: test: npm test;" "G: the prompt points at the manifest"
 assert_contains "$ARGV" "Before you claim [READY]: T1.1, run every check in order in this worktree, once, before your first push, whatever its when;" "G: a github-actions target runs every check in the worktree before the push"
 assert_not_contains "$ARGV" "Do not run them all here" "G: and is no longer told to leave the checks to CI"
-assert_contains "$ARGV" "if a workflow in .github/workflows runs these checks on pull requests, wait for them at the head and stamp VERIFIED against the CI run" "G: CI confirms the worktree run"
+# When a stamp is needed (Q0.6): the prompt and the worker contract say it in
+# the same words, and CI that runs the checks needs no stamp.
+RULE="A VERIFIED stamp is needed only when the checks ran outside CI: when a workflow in .github/workflows runs them on pull requests, a green CI run at the head is the evidence and no stamp is needed."
+assert_contains "$ARGV" "wait for every check at the head" "G: CI confirms the worktree run"
+assert_contains "$ARGV" "$RULE" "G: the prompt says when a stamp is needed"
+assert_not_contains "$ARGV" "stamp VERIFIED against the CI run" "G: and no longer asks for a stamp against CI"
+# The contract wraps its lines and quotes paths in backticks; compare the words.
+words() { tr '\n' ' ' | tr -d '`' | tr -s ' '; }
+for c in "$PLUGIN/skills/agentic-work-packages/assets/worker-contract.md" "$(cd ../../.. && pwd -P)/.claude/worker-contract.md"; do
+  assert_contains "$(words < "$c")" "$RULE" "G: the worker contract says it in the same words (${c#"$(cd ../../.. && pwd -P)/"})"
+done
 assert_contains "$ARGV" "A push is a change, never a way to run tests." "G: a push is not a test run"
 assert_contains "$ARGV" "test: npm test" "G: the prompt names the test command"
 assert_contains "$ARGV" "lint: npm run lint -- --max-warnings 0" "G: the prompt names the lint command"

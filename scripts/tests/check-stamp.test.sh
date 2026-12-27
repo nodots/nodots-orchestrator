@@ -112,6 +112,68 @@ run_policy "[READY]: R0.3" '{"review":{"passes":0}}' "[\"$V\"]"
 assert_ne "0" "$RC" "an invalid review policy fails rather than passing"
 assert_contains "$OUT" "review.passes" "the failure names the policy defect"
 
+# --- a green CI run at the head is the evidence (Q0.6) ------------------------
+# run_ci <title> <comments-json-array> <checks-json-array> [manifest-text] — as
+# run_pr, with the checks at the head as `gh pr view --json statusCheckRollup`
+# reports them.
+run_ci() {
+  node -e '
+    const [title, sha, comments, checks, manifest] = process.argv.slice(1);
+    process.stdout.write(JSON.stringify({ title, headSha: sha, manifest: manifest || null,
+      comments: JSON.parse(comments), checks: JSON.parse(checks) }));
+  ' "$1" "$HEAD_SHA" "$2" "$3" "${4:-}" > "$TMP/pr.json"
+  OUT=$(node "$CHECK" "$TMP/pr.json" 2>&1); RC=$?
+}
+SELF='{"name":"READY PRs carry a current VERIFIED stamp","workflowName":"Stamp check","status":"IN_PROGRESS","conclusion":""}'
+SELF_RED='{"name":"READY PRs carry a current VERIFIED stamp","workflowName":"Stamp check","status":"COMPLETED","conclusion":"FAILURE"}'
+OK='{"name":"standards","workflowName":"Standards checks","status":"COMPLETED","conclusion":"SUCCESS"}'
+OK2='{"name":"Commit checks","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS"}'
+SKIP='{"name":"standards (push)","workflowName":"Standards checks","status":"COMPLETED","conclusion":"SKIPPED"}'
+RED='{"name":"standards","workflowName":"Standards checks","status":"COMPLETED","conclusion":"FAILURE"}'
+PENDING='{"name":"Commit checks","workflowName":"CI","status":"IN_PROGRESS","conclusion":""}'
+STALE="\"VERIFIED: unit @ $OLD_SHA\""
+
+run_ci "[READY]: Q0.6" '[]' "[$SELF,$OK,$OK2,$SKIP]"
+assert_eq "0" "$RC" "no stamp, every other check green: passes"
+assert_contains "$OUT" "green CI" "the pass says CI is the evidence"
+assert_contains "$OUT" "$HEAD_SHA" "the pass names the head"
+
+run_ci "[READY]: Q0.6" '[]' "[$SELF_RED,$OK]"
+assert_eq "0" "$RC" "the stamp check's own earlier red does not count against the rule"
+
+run_ci "[READY]: Q0.6" '[]' "[$SELF,$RED,$OK2]"
+assert_ne "0" "$RC" "no stamp, one check red: fails"
+assert_contains "$OUT" "standards FAILURE" "the failure names the red check"
+
+run_ci "[READY]: Q0.6" '[]' "[$SELF,$OK,$PENDING]"
+assert_ne "0" "$RC" "no stamp, one check pending: fails"
+assert_contains "$OUT" "Commit checks" "the failure names the pending check"
+
+run_ci "[READY]: Q0.6" '[]' "[$SELF]"
+assert_ne "0" "$RC" "no stamp and no check but the stamp check: fails"
+
+run_ci "[READY]: Q0.6" '[]' "[$SELF,$SKIP]"
+assert_ne "0" "$RC" "no stamp and only skipped checks: fails, since none ran"
+
+run_ci "[READY]: Q0.6" '[]' '[{"context":"ext/lint","state":"SUCCESS"}]'
+assert_eq "0" "$RC" "a status context in SUCCESS counts as a check that ran"
+
+run_ci "[READY]: Q0.6" "[\"VERIFIED: unit @ $HEAD_SHA\"]" "[$SELF,$RED]"
+assert_eq "0" "$RC" "a current stamp passes as today, whatever the checks"
+
+run_ci "[READY]: Q0.6" "[$STALE]" "[$SELF,$OK,$OK2]"
+assert_eq "0" "$RC" "a stale stamp with green checks passes"
+
+run_ci "[READY]: Q0.6" "[$STALE]" "[$SELF,$RED]"
+assert_ne "0" "$RC" "a stale stamp with a red check fails"
+
+run_ci "[READY]: Q0.6" "[\"REVIEWED: alice @ $HEAD_SHA\"]" "[$SELF,$OK]" "$POLICY2"
+assert_ne "0" "$RC" "green CI does not stand in for a review policy"
+assert_contains "$OUT" "missing 1 review" "the review shortfall is still named"
+
+run_ci "[READY]: Q0.6" "[\"REVIEWED: alice @ $HEAD_SHA\",\"REVIEWED: bob @ $HEAD_SHA\"]" "[$SELF,$OK]" "$POLICY2"
+assert_eq "0" "$RC" "green CI and the review policy met: passes"
+
 # One definition of the stamp pattern in the repo, outside tests.
 N=$(cd "$ROOT" && git grep --untracked -n -F 'VERIFIED:\s' -- '*.js' '*.sh' ':!*.test.sh' | wc -l | tr -d ' ')
 assert_eq "1" "$N" "exactly one definition of the stamp pattern outside tests"

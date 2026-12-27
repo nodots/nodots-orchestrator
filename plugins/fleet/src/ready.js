@@ -24,7 +24,7 @@
  *   not [READY], no checks            ready      not a package PR (no CI checks)
  *   CI not green                      not ready  CI <red|running>
  *   not [READY]                       ready      not a package PR
- *   no VERIFIED first line at head    not ready  no VERIFIED stamp at <sha>
+ *   not verified at head              not ready  no VERIFIED stamp at <sha>
  *   REVIEWED at head                  ready      reviewer passed
  *   review failed at head, held       ready      review failed at <sha>; package held ...
  *   review failed at head             not ready  rework pending
@@ -32,6 +32,11 @@
  *   otherwise                         not ready  reviewer not finished at head
  * Green is every check SUCCESS, SKIPPED or NEUTRAL; as in pr-ready.jq's all(),
  * a [READY] PR with no checks is green.
+ * Verified at head is stamp.js's rule (verifiedAtHead): a comment whose first
+ * line is a VERIFIED stamp at the head, or a green CI run at the head
+ * (ciEvidence: every check but the stamp check passed, and one ran). A stamp
+ * is needed only when the checks ran outside CI. A stamp.js without
+ * ciEvidence leaves the stamp the only evidence.
  */
 
 const path = require('path');
@@ -67,7 +72,7 @@ function ciState(checks) {
   return values.some(v => !GREEN.has(v) && !RUNNING.has(v)) ? 'red' : 'running';
 }
 
-function classifyOne(pr, live, held, records, VERIFIED, REVIEWED) {
+function classifyOne(pr, live, held, records, VERIFIED, REVIEWED, ciVerified) {
   const title = String(pr.title || '');
   const head = pr.headRefOid;
   const out = (ready, state) => ({ number: pr.number, title, ready, state });
@@ -83,7 +88,8 @@ function classifyOne(pr, live, held, records, VERIFIED, REVIEWED) {
   if (!pkg) return out(true, 'not a package PR');
 
   const texts = bodies(pr);
-  const verified = texts.some(b => { const m = VERIFIED.exec(b.split('\n')[0]); return Boolean(m) && m[2] === head; });
+  const verified = texts.some(b => { const m = VERIFIED.exec(b.split('\n')[0]); return Boolean(m) && m[2] === head; })
+    || ciVerified(checks);
   if (!verified) return out(false, `no VERIFIED stamp at ${short(head)}`);
   const at = re => texts.some(b => [...b.matchAll(re)].some(m => m[m.length - 1] === head));
   if (at(REVIEWED)) return out(true, 'reviewer passed');
@@ -105,9 +111,10 @@ function classify({ prs, live, held, records, stamp } = {}) {
   // REVIEWED on any line, as stamp.js currentReviews reads it.
   const VERIFIED = new RegExp(s.STAMP.source);
   const REVIEWED = new RegExp(s.REVIEW_STAMP.source, 'gm');
+  const ciVerified = typeof s.ciEvidence === 'function' ? checks => s.ciEvidence(checks).ok : () => false;
   const l = asSet(live);
   const h = asSet(held);
-  return (prs || []).map(pr => classifyOne(pr, l, h, records || {}, VERIFIED, REVIEWED));
+  return (prs || []).map(pr => classifyOne(pr, l, h, records || {}, VERIFIED, REVIEWED, ciVerified));
 }
 
 module.exports = { classify, ciState };

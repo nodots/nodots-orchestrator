@@ -66,4 +66,31 @@ assert_eq "1" "$RC" "a missing head sha exits 1"
 OUT=$(node "$PICK" "$TMP/missing.json" "$HEAD_SHA" 2>&1); RC=$?
 assert_eq "1" "$RC" "an unreadable runs file exits 1"
 
+# --- the workflow: the stamp check re-runs when the other checks complete -----
+# A green CI run at the head is the evidence (Q0.6), so the PR's stamp check
+# must run again once the workflows it judges finish, with no comment posted.
+WF="$(cd ../.. && pwd -P)/.github/workflows"
+YML="$WF/stamp-check.yml"
+assert_file "$YML" "the stamp-check workflow exists"
+Y=$(cat "$YML")
+# The names the trigger lists are the workflows' own names.
+STD=$(sed -n 's/^name: *//p' "$WF/standards-checks.yml")
+CI=$(sed -n 's/^name: *//p' "$WF/ci.yml")
+assert_eq "Standards checks" "$STD" "the standards workflow is named Standards checks"
+assert_eq "CI" "$CI" "the commit-checks workflow is named CI"
+ON=$(sed -n '/^on:/,/^[a-z]/p' "$YML")
+assert_contains "$ON" "workflow_run:" "the workflow triggers on workflow_run"
+assert_contains "$ON" "workflows: [$STD, $CI]" "it names the standards and CI workflows"
+assert_contains "$ON" "types: [completed]" "it fires when they complete"
+assert_contains "$ON" "issue_comment:" "it still triggers on a comment"
+RERUN=$(sed -n '/^  rerun:/,/^  [a-z]/p' "$YML")
+assert_contains "$RERUN" "github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'" "the re-run job runs for a pull_request workflow_run"
+assert_contains "$RERUN" "github.event.workflow_run.conclusion == 'success'" "only when that workflow succeeded"
+assert_contains "$RERUN" "github.event.workflow_run.head_sha" "it re-runs the stamp check on that run's head"
+assert_contains "$RERUN" "node scripts/stamp-rerun.js" "through stamp-rerun.js"
+assert_contains "$RERUN" "gh run rerun" "and re-runs the pick"
+STAMP=$(sed -n '/^  stamp:/,/^  [a-z]/p' "$YML")
+assert_contains "$STAMP" "statusCheckRollup" "the stamp job reads the checks at the head"
+assert_contains "$STAMP" "if: github.event_name == 'pull_request'" "the stamp job still runs only on the PR itself"
+
 finish

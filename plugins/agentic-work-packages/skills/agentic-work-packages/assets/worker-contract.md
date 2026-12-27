@@ -170,8 +170,12 @@ whatever the fleet's decision policy.
      requests** (for example one that calls `run-checks.js`), CI confirms the
      worktree run. Wait for every check on the PR's head to finish with
      `gh pr checks <pr> --watch`, and run it again when the tool times out.
-     The stamp check itself fails until step 4; every other check must pass.
-     Stamp against the CI run (step 4).
+     Every check must pass. The stamp check re-runs when the others complete,
+     and passes on their green run.
+   - **When the stamp is needed.** A VERIFIED stamp is needed only when the
+     checks ran outside CI: when a workflow in .github/workflows runs them on
+     pull requests, a green CI run at the head is the evidence and no stamp is
+     needed.
    - **A CI red that the worktree run did not show** is classified under §5
      before any push. Read it with `gh run view <run id> --log-failed`. A fix
      is run in the worktree before it is pushed.
@@ -188,7 +192,8 @@ whatever the fleet's decision policy.
    `HANDOFF.md` (step 5) and commit it with the change. A push after the PR is
    open starts CI again and voids the stamp, so the handoff is not a commit of
    its own after the PR.
-4. **Stamp the evidence** in one PR comment, first line machine-readable:
+4. **Stamp the evidence** when the checks ran outside CI (step 2), in one PR
+   comment, first line machine-readable:
 
    ```
    VERIFIED: <suite or run id> @ <full head sha>
@@ -201,14 +206,15 @@ whatever the fleet's decision policy.
    ```
 
    The body lists each `checks[]` entry by name, with the command run and its
-   summary output. When CI ran them, the run id is the CI run's URL, and the
-   body lists each check on the head by name with its conclusion. The first
-   line keeps the `VERIFIED: <suite or run id> @ <sha>` shape, because the
-   coordinator's sync step parses it.
+   summary output. The first line keeps the
+   `VERIFIED: <suite or run id> @ <sha>` shape, because the coordinator's sync
+   step parses it. When CI ran the checks, post no stamp: the green CI run at
+   the head is the evidence.
 
-   A push after the stamp voids it — re-run and re-stamp. `[READY]` means a
-   current stamp exists for the present head sha. Someone else's "tests pass"
-   is a pointer to re-query, never a clearance.
+   A push after the stamp voids it — re-run and re-stamp; a push starts CI
+   again at the new head. `[READY]` means the present head sha is verified: a
+   current stamp, or a green CI run at it. Someone else's "tests pass" is a
+   pointer to re-query, never a clearance.
 5. **Write `HANDOFF.md`** before you open the PR (step 3), in this branch's
    cell directory (`.agentic/cells/<branch>/HANDOFF.md`, next to `SCOPE.json`),
    never at the repo root: a root file collides with every other package's
