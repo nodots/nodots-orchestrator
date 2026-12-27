@@ -87,10 +87,10 @@ Three specific habits:
   Read the result only after the `exit=` line is there.
 - **Run the full checks once, at completion.** While you work, run the test
   files your change touches (one `vitest run <file>`, one Playwright spec, one
-  test script). The full `checks[]` commands are §6 step 2: when CI runs them
-  on the PR, CI is the one full run and you do not run them in the worktree;
-  otherwise run them when the targeted tests pass, and again only after a
-  change made because they failed. Never run two of them at once.
+  test script). The full `checks[]` commands are §6 step 2: run them in the
+  worktree when the targeted tests pass, before your first push, and again
+  only after a change made because they failed. CI confirms that run; it is
+  not your test runner. Never run two of them at once.
 
 ## 5. Stopping conditions
 
@@ -162,19 +162,23 @@ whatever the fleet's decision policy.
 
 1. The acceptance criteria are met, each one observable.
 2. The `checks[]` commands in `.claude/standards.json` are the evidence. Run
-   them; do not infer them. They run in one of two places:
-   - **In CI**, when a workflow in `.github/workflows/` runs the manifest's
-     checks on pull requests (for example one that calls `run-checks.js`). Do
-     not run the full set in the worktree. Open the PR (step 3), then wait for
-     every check on its head to finish with `gh pr checks <pr> --watch`, and
-     run it again when the tool times out. The stamp check itself fails until
-     step 4; every other check must pass. Read a failed one with
-     `gh run view <run id> --log-failed`, fix it, push, and wait again.
-   - **In the worktree**, when no workflow runs them: every `checks[]` command,
-     in order.
+   them; do not infer them. One rule for every repo:
+   - **Run every `checks[]` command in the worktree, in order, once, before
+     your first push**, whatever its `when` (`pr` or `merge`). Push once, with
+     the change and `HANDOFF.md`, and open the PR (step 3).
+   - **When a workflow in `.github/workflows/` runs the checks on pull
+     requests** (for example one that calls `run-checks.js`), CI confirms the
+     worktree run. Wait for every check on the PR's head to finish with
+     `gh pr checks <pr> --watch`, and run it again when the tool times out.
+     The stamp check itself fails until step 4; every other check must pass.
+     Stamp against the CI run (step 4).
+   - **A CI red that the worktree run did not show** is classified under §5
+     before any push. Read it with `gh run view <run id> --log-failed`. A fix
+     is run in the worktree before it is pushed.
 
-   A check that fails is a red, and you classify it under §5 before you do
-   anything else. If `.claude/standards.json`
+   A push is a change, never a way to run tests. A check that fails is a red,
+   and you classify it under §5 before you do anything else. If
+   `.claude/standards.json`
    is absent, stop and write `BLOCKER.md` with bucket `on a missing capability`
    and kind `human-decision`, the coordinator as owner: the repo has not
    published its standards, and the coordinator installs them

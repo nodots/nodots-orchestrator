@@ -168,8 +168,10 @@ assert_eq '{"checks":["test","lint"],"rules":3,"applicable":2}' "$(standards "$O
 wait_for_file "$TMP/claude-log/T1.1.*.argv"
 ARGV=$(cat "$TMP"/claude-log/T1.1.*.argv 2>/dev/null)
 assert_contains "$ARGV" "Standards for acme/api are in .claude/standards.json in this worktree. Checks: test: npm test;" "G: the prompt points at the manifest"
-assert_contains "$ARGV" "Before you claim [READY]: T1.1: if a workflow in .github/workflows runs these checks on pull requests, CI is the evidence. Do not run them all here:" "G: a github-actions target stamps against CI"
-assert_contains "$ARGV" "If no workflow runs them, run every check in order" "G: and runs them in the worktree when no workflow does"
+assert_contains "$ARGV" "Before you claim [READY]: T1.1, run every check in order in this worktree, once, before your first push, whatever its when;" "G: a github-actions target runs every check in the worktree before the push"
+assert_not_contains "$ARGV" "Do not run them all here" "G: and is no longer told to leave the checks to CI"
+assert_contains "$ARGV" "if a workflow in .github/workflows runs these checks on pull requests, wait for them at the head and stamp VERIFIED against the CI run" "G: CI confirms the worktree run"
+assert_contains "$ARGV" "A push is a change, never a way to run tests." "G: a push is not a test run"
 assert_contains "$ARGV" "test: npm test" "G: the prompt names the test command"
 assert_contains "$ARGV" "lint: npm run lint -- --max-warnings 0" "G: the prompt names the lint command"
 assert_contains "$ARGV" "Rules for your lane; read each doc before changing code under its paths:" "G: the prompt lists the lane's rules"
@@ -205,7 +207,9 @@ console.log(buildPrompt({ repo: 'acme/host', contractPath: '/c.md' }, {
 }));
 JS
 )
-assert_contains "$EXT" "Before you claim [READY]: T1.1, run every check in order and quote each command with its summary in the VERIFIED stamp: test: npm test" "H: an external-gate target runs the checks in the worktree"
+assert_contains "$EXT" "Before you claim [READY]: T1.1, run every check in order in this worktree, once, before your first push, whatever its when;" "H: an external-gate target runs the checks in the worktree"
+assert_contains "$EXT" "quote each command with its summary in the VERIFIED stamp: test: npm test" "H: and quotes each in the stamp"
+assert_not_contains "$EXT" "Do not run them all here" "H: and is never told to skip them"
 assert_not_contains "$EXT" "CI is the evidence" "H: and is not told to stamp against CI"
 OFFP=$(node - "$LAUNCH" <<'JS'
 const { buildPrompt } = require(process.argv[2]);

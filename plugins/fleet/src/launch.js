@@ -270,11 +270,13 @@ function standardsRecord(manifest, sc) {
 function standardsLines(target, title, sc, manifest) {
   const rel = target.standards.manifest;
   const checks = manifest.checks.map(c => `${c.name}: ${c.command}`).join('; ');
-  // A GitHub Actions target may run the checks on the PR; the CI run is then
-  // the evidence, and the worker does not run the full set a second time.
+  // Every target: the worker runs every check in the worktree once, before its
+  // first push, and pushes once. CI, where a workflow runs the checks, confirms
+  // that run; it is never the worker's test runner (worker contract §6 step 2).
+  const runOnce = `Before you claim ${title}, run every check in order in this worktree, once, before your first push, whatever its when; while you work, run only the tests your change touches.`;
   const lines = [(target.ci && target.ci.gate) === 'external'
-    ? `Standards for ${target.repo} are in ${rel} in this worktree. Before you claim ${title}, run every check in order and quote each command with its summary in the VERIFIED stamp: ${checks}`
-    : `Standards for ${target.repo} are in ${rel} in this worktree. Checks: ${checks}. Before you claim ${title}: if a workflow in .github/workflows runs these checks on pull requests, CI is the evidence. Do not run them all here: run the tests your change touches, open the PR, wait for its checks at the head, and stamp VERIFIED against the CI run (worker contract §6 step 2). If no workflow runs them, run every check in order and quote each command with its summary in the VERIFIED stamp.`];
+    ? `Standards for ${target.repo} are in ${rel} in this worktree. ${runOnce} Then push once, and quote each command with its summary in the VERIFIED stamp: ${checks}`
+    : `Standards for ${target.repo} are in ${rel} in this worktree. Checks: ${checks}. ${runOnce} Then push once and open the PR: if a workflow in .github/workflows runs these checks on pull requests, wait for them at the head and stamp VERIFIED against the CI run; if none does, quote each command with its summary in the VERIFIED stamp. A CI red the worktree run did not show is classified under worker contract §5 before any push. A push is a change, never a way to run tests.`];
   const rules = applicableRules(manifest, sc.allowedPaths);
   lines.push(rules.length
     ? `Rules for your lane; read each doc before changing code under its paths: ${rules.map(r => `${r.doc} (${r.paths ? r.paths.join(', ') : 'all paths'})`).join('; ')}`
