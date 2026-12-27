@@ -100,6 +100,43 @@ assert_eq 0 "$?" "minimal: an empty rules array is valid"
 assert_eq "null" "$(field "$TMP/minimal.json" 'JSON.stringify(d.preamble)')" "minimal: absent preamble normalizes to null"
 assert_eq "[]" "$(field "$TMP/minimal.json" 'JSON.stringify(d.plugins)')" "minimal: absent plugins normalizes to []"
 assert_eq "null" "$(field "$TMP/minimal.json" 'JSON.stringify(d.review)')" "minimal: absent review normalizes to null"
+assert_eq '[{"name":"test","command":"make test","when":"pr"}]' "$(field "$TMP/minimal.json" 'JSON.stringify(d.checks)')" \
+  "minimal: absent checks[].when normalizes to pr"
+
+# --- checks[].when: "pr" or "merge" (Q0.3) ------------------------------------
+materialize "$FIX/valid-when.json" "$TMP/when"
+node "$SCRIPT" --root "$TMP/when" --json > "$TMP/when.json" 2> "$TMP/when.err"
+assert_eq 0 "$?" "when: \"merge\" and \"pr\" validate"
+assert_empty "$(cat "$TMP/when.err")" "when: nothing on stderr"
+assert_eq "lint:pr,unit:pr,e2e:merge" "$(field "$TMP/when.json" 'd.checks.map(c => c.name + ":" + c.when).join()')" \
+  "when --json: each check carries when, absent read as pr"
+assert_eq "name,command,when" "$(field "$TMP/when.json" 'Object.keys(d.checks[2]).join()')" \
+  "when --json: check keys in canonical order"
+
+out=$(node -e '
+  const { validateStandards } = require(process.argv[1]);
+  const m = (when) => JSON.stringify({ version: 1, checks: [{ name: "t", command: "x", when }], rules: [] });
+  const cases = [
+    ["pr"],
+    ["merge"],
+    ["nightly", "checks[0].when: \"nightly\" must be \"pr\" or \"merge\""],
+    ["all", "checks[0].when: \"all\" must be \"pr\" or \"merge\""],
+    ["PR", "checks[0].when: \"PR\" must be \"pr\" or \"merge\""],
+    ["", "checks[0].when: \"\" must be \"pr\" or \"merge\""],
+    [null, "checks[0].when: null must be \"pr\" or \"merge\""],
+    [1, "checks[0].when: 1 must be \"pr\" or \"merge\""],
+  ];
+  const bad = [];
+  for (const [when, ...want] of cases) {
+    const r = validateStandards({ text: m(when), files: [] });
+    if (r.ok !== (want.length === 0) || JSON.stringify(r.defects) !== JSON.stringify(want)) {
+      bad.push(`${JSON.stringify(when)} -> ${JSON.stringify(r.defects)}`);
+    }
+    if (r.ok && r.manifest.checks[0].when !== when) bad.push(`${JSON.stringify(when)} normalized to ${r.manifest.checks[0].when}`);
+  }
+  process.stdout.write(bad.length ? bad.join("; ") : "ok");
+' "$SCRIPT" 2>&1)
+assert_eq "ok" "$out" "when: pr and merge pass; every other value is named against checks[<i>].when"
 
 # --- the review policy --------------------------------------------------------
 mkdir -p "$TMP/review/.claude"
@@ -172,7 +209,7 @@ for fx in "$FIX"/invalid-*.json; do
   assert_eq "standards: $MANIFEST: $(field "$fx" 'd.expect')" "$err" "$name: stderr is exactly its defect, one line"
   assert_empty "$(cat "$TMP/$name.out")" "$name: --json prints nothing on failure"
 done
-assert_eq 19 "$n_invalid" "all nineteen invalid fixtures were found (unknown key at four levels, five plugin enablement)"
+assert_eq 20 "$n_invalid" "all twenty invalid fixtures were found (unknown key at four levels, five plugin enablement, one when)"
 
 # --- declared plugins must be enabled in tracked .claude/settings.json --------
 fx="$FIX/valid-plugin-enabled.json"

@@ -17,7 +17,11 @@
         "required": ["name", "command"],
         "properties": {
           "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
-          "command": { "type": "string", "minLength": 1 }
+          "command": { "type": "string", "minLength": 1 },
+          "when": {
+            "description": "When CI runs the check: \"pr\" on each pull request, \"merge\" on merge. Absent is \"pr\". A worker runs every check whatever its when.",
+            "enum": ["pr", "merge"]
+          }
         }
       }
     },

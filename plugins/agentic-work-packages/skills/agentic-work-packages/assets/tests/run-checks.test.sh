@@ -56,9 +56,9 @@ assert_contains "$(out pass)" "lint-ran" "all pass: the first check's stdout is 
 assert_contains "$(out pass)" "test-ran" "all pass: the second check's stdout is passed through"
 assert_contains "$(out pass)" "PASS  lint" "all pass: PASS line for lint"
 assert_contains "$(out pass)" "PASS  test" "all pass: PASS line for test"
-assert_eq "run-checks: 2 of 2 checks passed (manifest from HEAD)" "$(last_line pass)" \
+assert_eq "run-checks: 2 of 2 checks passed (when all, manifest from HEAD)" "$(last_line pass)" \
   "all pass: last line names the tally and the default base HEAD"
-assert_eq "lint-ran|PASS  lint|test-ran|PASS  test|run-checks: 2 of 2 checks passed (manifest from HEAD)" \
+assert_eq "lint-ran|PASS  lint|test-ran|PASS  test|run-checks: 2 of 2 checks passed (when all, manifest from HEAD)" \
   "$(out pass | paste -sd '|' -)" "all pass: checks run in manifest order, each followed by its line"
 assert_empty "$(err pass)" "all pass: nothing on stderr"
 
@@ -73,7 +73,7 @@ assert_contains "$(err onefail)" "first-err" "one of two fails: the check's stde
 assert_contains "$(out onefail)" "FAIL  first (exit 3)" "one of two fails: FAIL line carries the exit code"
 assert_contains "$(out onefail)" "second-ran" "one of two fails: the check after the failure still ran"
 assert_contains "$(out onefail)" "PASS  second" "one of two fails: PASS line for the second check"
-assert_eq "run-checks: 1 of 2 checks passed (manifest from HEAD)" "$(last_line onefail)" "one of two fails: last line"
+assert_eq "run-checks: 1 of 2 checks passed (when all, manifest from HEAD)" "$(last_line onefail)" "one of two fails: last line"
 
 # --- checks run with cwd <root> -----------------------------------------------
 r="$TMP/cwd"; repo "$r"
@@ -161,7 +161,7 @@ commit "$r" head
 run "$r" rewrite --base base
 assert_eq 1 "$(rc rewrite)" "head rewrites false to true: exits 1, the base command ran"
 assert_contains "$(out rewrite)" "FAIL  test (exit 1)" "head rewrites: FAIL line for the base command"
-assert_eq "run-checks: 0 of 1 checks passed (manifest from base)" "$(last_line rewrite)" \
+assert_eq "run-checks: 0 of 1 checks passed (when all, manifest from base)" "$(last_line rewrite)" \
   "head rewrites: last line names the base"
 
 # Uncommitted head edits are the head too: the working tree cannot change the command.
@@ -184,7 +184,7 @@ assert_eq 0 "$(rc added)" "head adds a check: exits 0 on the base's checks"
 if [ -e "$r/sneaked" ]; then _fail "head adds a check: the added check did not run"
 else _pass "head adds a check: the added check did not run"; fi
 assert_not_contains "$(out added)" "sneak" "head adds a check: no line names it"
-assert_eq "run-checks: 1 of 1 checks passed (manifest from base)" "$(last_line added)" "head adds a check: tally is the base's"
+assert_eq "run-checks: 1 of 1 checks passed (when all, manifest from base)" "$(last_line added)" "head adds a check: tally is the base's"
 
 # --- warnings go to stderr and never change the exit code ---------------------
 r="$TMP/warn"; repo "$r"
@@ -201,6 +201,58 @@ manifest "$r" '[{"name":"test","command":"false"}]' '[{"doc":"DOC.md","check":nu
 commit "$r" base
 run "$r" warnfail
 assert_eq 1 "$(rc warnfail)" "warnings: a failing check still exits 1"
+
+# --- --when pr|merge|all filters the base checks by checks[].when (Q0.3) -------
+r="$TMP/when"; repo "$r"
+manifest "$r" '[{"name":"unit","command":"echo unit-ran","when":"pr"},{"name":"e2e","command":"echo e2e-ran","when":"merge"}]'
+commit "$r" base
+run "$r" when-pr --when pr
+assert_eq 0 "$(rc when-pr)" "--when pr: exits 0"
+assert_eq "unit-ran|PASS  unit|run-checks: 1 of 1 checks passed (when pr, manifest from HEAD)" \
+  "$(out when-pr | paste -sd '|' -)" "--when pr: only the pr check runs, and the tally names the filter"
+run "$r" when-merge --when merge
+assert_eq 0 "$(rc when-merge)" "--when merge: exits 0"
+assert_eq "e2e-ran|PASS  e2e|run-checks: 1 of 1 checks passed (when merge, manifest from HEAD)" \
+  "$(out when-merge | paste -sd '|' -)" "--when merge: only the merge check runs"
+run "$r" when-none
+assert_eq "unit-ran|PASS  unit|e2e-ran|PASS  e2e|run-checks: 2 of 2 checks passed (when all, manifest from HEAD)" \
+  "$(out when-none | paste -sd '|' -)" "no --when: every check runs, in manifest order"
+run "$r" when-all --when all
+assert_eq "$(out when-none)" "$(out when-all)" "--when all: the same as no flag"
+
+# A check with no `when` is a pr check.
+r="$TMP/when-absent"; repo "$r"
+manifest "$r" '[{"name":"unit","command":"echo unit-ran"},{"name":"e2e","command":"touch e2e-ran","when":"merge"}]'
+commit "$r" base
+run "$r" when-absent --when pr
+assert_eq "unit-ran|PASS  unit|run-checks: 1 of 1 checks passed (when pr, manifest from HEAD)" \
+  "$(out when-absent | paste -sd '|' -)" "--when pr: a check with no when runs"
+if [ -e "$r/e2e-ran" ]; then _fail "--when pr: the merge check did not run"; else _pass "--when pr: the merge check did not run"; fi
+
+# No check of that kind: nothing runs, the tally is 0 of 0 and the exit is 0.
+run "$TMP/pass" when-empty --when merge
+assert_eq 0 "$(rc when-empty)" "--when merge, no merge check: exits 0"
+assert_eq "run-checks: 0 of 0 checks passed (when merge, manifest from HEAD)" "$(out when-empty)" \
+  "--when merge, no merge check: only the tally line"
+
+# The filter reads the base's when, not the head's.
+r="$TMP/when-head"; repo "$r"
+manifest "$r" '[{"name":"slow","command":"touch slow-ran","when":"merge"}]'
+commit "$r" base
+git_q -C "$r" tag base
+manifest "$r" '[{"name":"slow","command":"touch slow-ran","when":"pr"}]'
+commit "$r" head
+run "$r" when-head --base base --when pr
+assert_eq "run-checks: 0 of 0 checks passed (when pr, manifest from base)" "$(out when-head)" \
+  "--when: the head cannot move a base merge check into pr"
+
+# An unknown value, or --when with no value, exits 2 and runs nothing.
+run "$TMP/when" when-bad --when nightly
+assert_eq 2 "$(rc when-bad)" "--when nightly: exits 2"
+assert_contains "$(err when-bad)" "run-checks: usage:" "--when nightly: says how to call it"
+assert_empty "$(out when-bad)" "--when nightly: no check runs"
+run "$TMP/when" when-bare --when
+assert_eq 2 "$(rc when-bare)" "--when with no value: exits 2"
 
 # --- usage --------------------------------------------------------------------
 run "$TMP/pass" usage --bogus

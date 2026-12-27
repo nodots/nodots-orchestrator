@@ -17,7 +17,8 @@ a defect.
   "checks": [
     { "name": "lint", "command": "<lint command>" },
     { "name": "typecheck", "command": "<typecheck command>" },
-    { "name": "test", "command": "<test command>" }
+    { "name": "test", "command": "<test command>" },
+    { "name": "e2e", "command": "<end-to-end command>", "when": "merge" }
   ],
   "rules": [
     { "doc": "CLAUDE.md#ui-no-sx", "paths": ["packages/web/**"], "check": "lint" },
@@ -93,6 +94,31 @@ asset or is missing, naming the file, as it does for the hooks.
 Branch protection or a ruleset that requires the `standards` status check, with
 review required on `.github/**`, covers the second.
 
+### Which checks run when
+
+A check's `when` says when CI runs it: `"pr"` on each push of a pull request,
+`"merge"` on merge. Absent is `"pr"`, so a manifest without the key runs as
+before. A repo marks its slow suites, browser and end-to-end, `"merge"` to keep
+them off every push of every pull request.
+
+```
+node run-checks.js [--root <dir>] [--base <ref>] [--when pr|merge|all]
+```
+
+- `--when pr` runs the base checks whose `when` is `"pr"`, `--when merge` the
+  ones whose `when` is `"merge"`, and `--when all`, the default, every check.
+  The base manifest's `when` decides, never the head's, so a pull request
+  cannot move its own check out of the run.
+- The last line names the filter:
+  `run-checks: <k> of <n> checks passed (when <w>, manifest from <base>)`,
+  where `<n>` counts the checks selected. A filter that selects none prints
+  `0 of 0`, runs nothing and exits 0.
+- An unknown `--when` value, or `--when` with no value, exits 2 and runs no
+  check.
+
+`when` filters CI only. A worker runs every check whatever its `when`, and
+quotes each in the `VERIFIED` stamp (worker contract §6).
+
 ## Validation rules
 
 "Tracked" means listed by `git -C <root> ls-files`. Untracked files never count,
@@ -120,12 +146,16 @@ tracked.
   absent. Otherwise: `review: must be null or an object with one integer key,
   passes`.
 
-**Each `checks[]` item.** Allowed keys: `name`, `command`. Any other key is a
-defect: `checks[<i>].<key>: unknown key`.
+**Each `checks[]` item.** Allowed keys: `name`, `command`, `when`. Any other key
+is a defect: `checks[<i>].<key>: unknown key`.
 
 - `name` is a string matching `^[a-z][a-z0-9-]*$`, and no earlier check has the
   same name.
 - `command` is a non-empty string.
+- `when`, when present, is `"pr"` or `"merge"`; absent is `"pr"`. Any other
+  value, `null` included, is the defect
+  `checks[<i>].when: <value> must be "pr" or "merge"`. See §Which checks run
+  when.
 
 **Each `rules[]` item.** Allowed keys: `doc`, `paths`, `check`. Any other key is
 a defect: `rules[<i>].<key>: unknown key`.
@@ -186,8 +216,9 @@ node check-standards.js [--root <dir>] [--json] [<manifest>]
   exit code.
 
 **Normalized manifest.** Keys in the order shown in §The manifest
-(`version, checks, rules, preamble, plugins, review`; `name, command`;
-`doc, paths, check`; `name, marketplace`; `passes`). An absent
+(`version, checks, rules, preamble, plugins, review`; `name, command, when`;
+`doc, paths, check`; `name, marketplace`; `passes`). An absent check `when` is
+`"pr"`, an absent
 `preamble` is `null`, an absent `plugins` is `[]`, an absent rule `paths` is
 `null`, and an absent `review` is `null`. Array order is kept. A normalized
 manifest is itself valid.

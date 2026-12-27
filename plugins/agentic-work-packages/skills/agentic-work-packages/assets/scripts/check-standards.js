@@ -45,7 +45,9 @@ const CHECK_NAME = /^[a-z][a-z0-9-]*$/;
 const PLUGIN_FIELD = /^[A-Za-z0-9_.-]+$/;
 
 const TOP_KEYS = ['version', 'checks', 'rules', 'preamble', 'plugins', 'review'];
-const CHECK_KEYS = ['name', 'command'];
+const CHECK_KEYS = ['name', 'command', 'when'];
+// When a check runs in CI: on each pull request, or on merge. Absent is 'pr'.
+const CHECK_WHEN = ['pr', 'merge'];
 const RULE_KEYS = ['doc', 'paths', 'check'];
 const PLUGIN_KEYS = ['name', 'marketplace'];
 const REVIEW_KEYS = ['passes'];
@@ -166,6 +168,9 @@ function validateStandards({ text, files, settings }) {
       if (typeof c.command !== 'string' || c.command.length === 0) {
         defects.push(`${at}.command: must be a non-empty string`);
       }
+      if (has(c, 'when') && !CHECK_WHEN.includes(c.when)) {
+        defects.push(`${at}.when: ${show(c.when)} must be "pr" or "merge"`);
+      }
     });
   }
 
@@ -250,13 +255,13 @@ function validateStandards({ text, files, settings }) {
   return { ok: true, manifest: normalize(m), defects, warnings };
 }
 
-// Canonical key order; an absent preamble is null, absent plugins [], an
-// absent rule `paths` null, an absent review null. Only called on a manifest
-// with no defects.
+// Canonical key order; an absent check `when` is 'pr', an absent preamble null,
+// absent plugins [], an absent rule `paths` null, an absent review null. Only
+// called on a manifest with no defects.
 function normalize(m) {
   return {
     version: m.version,
-    checks: m.checks.map((c) => ({ name: c.name, command: c.command })),
+    checks: m.checks.map((c) => ({ name: c.name, command: c.command, when: has(c, 'when') ? c.when : 'pr' })),
     rules: m.rules.map((r) => ({
       doc: r.doc,
       paths: has(r, 'paths') && r.paths !== null ? r.paths.slice() : null,

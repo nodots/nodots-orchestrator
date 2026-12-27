@@ -1,0 +1,12 @@
+{
+  "files": ["CONTRIBUTING.md"],
+  "manifest": {
+    "version": 1,
+    "checks": [
+      { "name": "lint", "command": "make lint" },
+      { "name": "unit", "command": "make unit", "when": "pr" },
+      { "name": "e2e", "command": "make e2e", "when": "merge" }
+    ],
+    "rules": [{ "doc": "CONTRIBUTING.md", "check": "lint" }]
+  }
+}
