@@ -12,7 +12,9 @@
     "plugins/agentic-work-packages/skills/agentic-work-packages/assets/tests/run-checks.test.sh",
     "plugins/agentic-work-packages/skills/agentic-work-packages/assets/tests/fixtures/standards/**",
     "plugins/agentic-work-packages/skills/agentic-work-packages/assets/tests/sv0-standards-gate.test.sh",
-    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/tests/ev0-standards-enforcement-gate.test.sh"
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/tests/ev0-standards-enforcement-gate.test.sh",
+    ".github/standards/run-checks.js",
+    ".github/standards/check-standards.js"
   ],
   "forbiddenPaths": [
     "plugins/agentic-work-packages/skills/agentic-work-packages/references/working-agreements.md",
@@ -32,7 +34,8 @@
     "**/package-lock.json",
     "**/plugin.json",
     ".claude-plugin/**",
-    ".github/**",
+    ".github/workflows/**",
+    ".github/pull_request_template.md",
     ".claude/settings.json",
     ".claude/hooks/**",
     "plugins/agentic-work-packages/hooks/**",
