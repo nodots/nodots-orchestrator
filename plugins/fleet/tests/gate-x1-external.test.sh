@@ -98,6 +98,15 @@ rw('checks.json', k => { k[`acme/api#${n}`] = [{ name: 'test', state: 'SUCCESS',
 rw('comments.json', c => { const key = `acme/api#${n}`; c[key] = [...(c[key] || []), { id: Date.now(), body: `VERIFIED: test @ ${head}\n\ntest: true\nok`, created_at: new Date().toISOString() }]; });
 JS
 }
+# pending <pr>: the PR's checks run again, as GitHub leaves them at a new head.
+pending() {
+  node - "$TMP/gh" "$1" <<'JS'
+const fs = require('fs'); const [dir, n] = process.argv.slice(2);
+const rw = (f, fn) => { const p = `${dir}/${f}`; const v = JSON.parse(fs.readFileSync(p, 'utf8')); fn(v); fs.writeFileSync(p, JSON.stringify(v, null, 2)); };
+rw('prs.json', prs => { prs.find(x => x.number === Number(n)).statusCheckRollup = [{ __typename: 'CheckRun', name: 'test', status: 'IN_PROGRESS', conclusion: '' }]; });
+rw('checks.json', k => { k[`acme/api#${n}`] = [{ name: 'test', state: 'IN_PROGRESS', bucket: 'pending' }]; });
+JS
+}
 wait_verdicts() { wait_for_count "$TMP/state/review" "api-$1-stub-a-*/exit" "$2" 30; }
 # wait_head <pr> <not-sha>: the claude stub runs detached; poll until it has moved the PR head.
 wait_head() {
@@ -186,14 +195,18 @@ wait_head "$PR" "$HEAD2"
 HEAD3=$(pr_field "$BRANCH" headRefOid)
 assert_ne "$HEAD2" "$HEAD3" "4: the resumed worker pushed a new head"
 assert_eq "$HEAD3" "$(remote_sha "$BRANCH")" "4: the new head is on origin"
+# CI runs again at the new head. A green head is verified with no stamp
+# (stamp.js verifiedAtHead), so the PR leaves ready-for-review here because
+# its checks are pending, as GitHub leaves them after a push.
+pending "$PR"
 # The reviewer passes from here on. It is set before the next cycle because
 # the sync keeps a PR's last cell label when no rule matches (sync-cells.sh
 # derive: "no rule matched"), so P1.1 is still cell:awaiting-reviewer at the
-# unstamped new head and a reviewer may launch there in that same cycle.
+# new head and a reviewer may launch there in that same cycle.
 export "REVIEWER_STUB_VERDICT_$PR=pass"
 cycle
 assert_eq "1" "$(pr_label_writes "$PR" -ready-for-review)" "4: the new head: pr-label $PR -ready-for-review"
-assert_contains "$(jq_out "(r.ready||[]).filter(x=>x.pr===$PR).map(x=>x.state+' '+x.change).join()")" "no VERIFIED stamp at ${HEAD3:0:7} removed" "4: removed because nothing is stamped at the new head"
+assert_contains "$(jq_out "(r.ready||[]).filter(x=>x.pr===$PR).map(x=>x.state+' '+x.change).join()")" "CI running removed" "4: removed because the checks run again at the new head"
 green "$PR" "$HEAD3"
 # Whichever cycle launched the reviewer at HEAD3, at most three more see it
 # launch, finish and be judged, and the label go back on.

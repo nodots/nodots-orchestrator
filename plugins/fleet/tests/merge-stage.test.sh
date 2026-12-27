@@ -117,10 +117,27 @@ assert_eq "" "$(jq_out "r.alarms.filter(a=>/^merge-/.test(a.code)).map(a=>a.code
 
 # --- B. each missing condition leaves the PR open and names it -----------------
 reset '{"headRefOid":"'"$H3"'"}'
+set_checks 200 '[{"name":"test","state":"IN_PROGRESS","bucket":"pending"},{"name":"lint","state":"SUCCESS","bucket":"pass"}]'
 cycle --apply
-assert_eq "merge acme/api 201 --merge --match-head-commit $H2|" "$(merges)" "B1: a PR with no stamp at its head is not merged"
+assert_eq "merge acme/api 201 --merge --match-head-commit $H2|" "$(merges)" "B1: a PR with no stamp at its head and CI not green is not merged"
 assert_eq "OPEN" "$(pr_state 200)" "B1: it stays open"
 assert_contains "$(note 200)" "held: no current VERIFIED stamp at 3333333" "B1: the report names the stamp condition"
+
+# A green CI run at the head is the evidence (Q0.6): no stamp is needed.
+reset '{"headRefOid":"'"$H3"'"}'
+set_checks 200 '[{"name":"READY PRs carry a current VERIFIED stamp","state":"SUCCESS","bucket":"pass"},{"name":"test","state":"SUCCESS","bucket":"pass"}]'
+cycle --apply
+assert_eq "merge acme/api 200 --merge --match-head-commit $H3|merge acme/api 201 --merge --match-head-commit $H2|" "$(merges)" "B1: a stale stamp with green CI at the head merges"
+reset
+node -e "const f='$TMP/gh/comments.json',fs=require('fs');const a=JSON.parse(fs.readFileSync(f,'utf8'));a['acme/api#200']=[];fs.writeFileSync(f,JSON.stringify(a,null,2))"
+cycle --apply
+assert_eq "merge acme/api 200 --merge --match-head-commit $H1|merge acme/api 201 --merge --match-head-commit $H2|" "$(merges)" "B1: a green, unstamped [READY] PR meets the merge condition"
+reset
+node -e "const f='$TMP/gh/comments.json',fs=require('fs');const a=JSON.parse(fs.readFileSync(f,'utf8'));a['acme/api#200']=[];fs.writeFileSync(f,JSON.stringify(a,null,2))"
+set_checks 200 '[{"name":"READY PRs carry a current VERIFIED stamp","state":"SUCCESS","bucket":"pass"},{"name":"lint","state":"SKIPPED","bucket":"skipping"}]'
+cycle --apply
+assert_eq "OPEN" "$(pr_state 200)" "B1: unstamped, with no check that ran but the stamp check, is not merged"
+assert_contains "$(note 200)" "held: no current VERIFIED stamp at 1111111" "B1: and the stamp condition is named"
 
 reset
 set_checks 200 '[{"name":"test","state":"FAILURE","bucket":"fail"},{"name":"lint","state":"SUCCESS","bucket":"pass"}]'

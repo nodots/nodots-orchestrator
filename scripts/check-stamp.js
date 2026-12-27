@@ -1,19 +1,23 @@
 #!/usr/bin/env node
 'use strict';
-// check-stamp.js <pr.json> — a PR titled "[READY]: ..." must carry a VERIFIED
-// stamp comment whose sha equals the PR head sha. When the base branch's
-// manifest has a `review` policy, the head's REVIEWED stamps must meet it too.
+// check-stamp.js <pr.json> — a PR titled "[READY]: ..." must be verified at its
+// head (stamp.js verifiedAtHead): a VERIFIED stamp comment whose sha equals the
+// PR head sha, or every other check at the head completed and passed, with at
+// least one that ran. When the base branch's manifest has a `review` policy,
+// the head's REVIEWED stamps must meet it too.
 // pr.json: { "title": string, "headSha": string, "comments": [string],
-//            "manifest": string | null }
-// `manifest` is the raw text of .claude/standards.json on the PR's base branch,
-// null or absent when the base has none. The check reads nothing else.
-// Exit 0: pass, or not a READY PR. Exit 1: READY PR without a current stamp,
+//            "checks": [check] | absent, "manifest": string | null }
+// `checks` is statusCheckRollup at the head from `gh pr view`; this check's own
+// job is in it and is skipped. `manifest` is the raw text of
+// .claude/standards.json on the PR's base branch, null or absent when the base
+// has none. The check reads nothing else.
+// Exit 0: pass, or not a READY PR. Exit 1: READY PR not verified at its head,
 // short of the review policy, or input that cannot be read.
 const fs = require('fs');
 const path = require('path');
 const ASSETS = path.join(
   __dirname, '..', 'plugins', 'agentic-work-packages', 'skills', 'agentic-work-packages', 'assets', 'scripts');
-const { currentStamp, currentReviews, reviewMet } = require(path.join(ASSETS, 'stamp.js'));
+const { verifiedAtHead, ciEvidence, currentReviews, reviewMet } = require(path.join(ASSETS, 'stamp.js'));
 const { validateReview } = require(path.join(ASSETS, 'check-standards.js'));
 
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -62,10 +66,17 @@ if (pr.manifest !== null && pr.manifest !== undefined) {
 }
 
 const failures = [];
-const stamp = currentStamp(pr);
-if (!stamp) {
-  failures.push(`check-stamp: no comment carries "VERIFIED: <suite> @ ${pr.headSha}".`,
-    'A push after a stamp voids it. Re-run the suite and post a new stamp.');
+if (pr.checks !== undefined && pr.checks !== null && !Array.isArray(pr.checks)) {
+  console.error('check-stamp: `checks` in the input is not an array; cannot judge the CI run.');
+  process.exit(1);
+}
+const verified = verifiedAtHead(pr);
+if (!verified) {
+  const ci = ciEvidence(pr.checks);
+  const why = ci.failing.length ? `not every check has passed: ${ci.failing.join(', ')}` : 'no check other than this one ran';
+  failures.push(`check-stamp: no comment carries "VERIFIED: <suite> @ ${pr.headSha}", and CI at the head is not green: ${why}.`,
+    'A green CI run at the head is the evidence; a stamp is needed only when the checks ran outside CI.',
+    'This check re-runs when the other workflows complete. A push after a stamp voids it.');
 }
 
 let reviewLine = '';
@@ -84,5 +95,7 @@ if (failures.length) {
   for (const f of failures) console.error(f);
   process.exit(1);
 }
-console.log(`check-stamp: VERIFIED ${stamp.suite} @ ${stamp.sha}`);
+console.log(verified.by === 'stamp'
+  ? `check-stamp: VERIFIED ${verified.suite} @ ${verified.sha}`
+  : `check-stamp: green CI at ${verified.sha}: ${count(verified.ran, 'check', 'checks')} passed, no stamp needed`);
 if (reviewLine) console.log(`check-stamp: ${reviewLine}`);

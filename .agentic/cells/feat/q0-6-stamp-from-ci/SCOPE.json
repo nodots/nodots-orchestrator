@@ -1,0 +1,61 @@
+{
+  "feature": "q0-6-stamp-from-ci",
+  "project": "nodots-orchestrator",
+  "branch": "feat/q0-6-stamp-from-ci",
+  "baseBranch": "development",
+  "allowedPaths": [
+    "scripts/check-stamp.js",
+    "scripts/stamp-rerun.js",
+    "scripts/tests/check-stamp.test.sh",
+    "scripts/tests/stamp-rerun.test.sh",
+    ".github/workflows/stamp-check.yml",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/scripts/stamp.js",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/worker-contract.md",
+    ".claude/worker-contract.md",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/references/working-agreements.md",
+    "docs/working-agreements.md",
+    "plugins/fleet/src/ready.js",
+    "plugins/fleet/src/merge.js",
+    "plugins/fleet/src/launch.js",
+    "plugins/fleet/tests/ready.test.sh",
+    "plugins/fleet/tests/merge-stage.test.sh",
+    "plugins/fleet/tests/gate-c-merge.test.sh",
+    "plugins/fleet/tests/standards-launch.test.sh",
+    "scripts/tests/v1-gate.test.sh",
+    "scripts/tests/v3-gate.test.sh",
+    "plugins/fleet/tests/gate-x1-external.test.sh"
+  ],
+  "forbiddenPaths": [
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/standards.schema.json",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/scripts/check-standards.js",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/scripts/run-checks.js",
+    ".github/standards/**",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/references/gate.md",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/references/scope-design.md",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/references/coordinator-checklists.md",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/retrospective-template.md",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/tests/qv0-test-cost-gate.test.sh",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/workflows/ci.yml",
+    ".github/workflows/standards-checks.yml",
+    ".github/workflows/evals.yml",
+    ".claude/settings.json",
+    ".claude/hooks/**",
+    "plugins/agentic-work-packages/hooks/**",
+    "plugins/agentic-work-packages/skills/agentic-work-packages/assets/hooks/**",
+    "scripts/test.sh",
+    "scripts/select-tests.sh",
+    "evals/**"
+  ],
+  "dependsOn": [
+    "feat/q0-4-run-once-push-once"
+  ],
+  "estimatedScope": "one stamp rule, read in four places",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test"
+  }
+}

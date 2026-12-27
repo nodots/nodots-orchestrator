@@ -48,8 +48,17 @@ assert_eq "not | CI red" "$(cls '{"statusCheckRollup":[{"context":"ext","state":
 assert_eq "not | CI running" "$(cls '{"statusCheckRollup":[{"name":"t","status":"IN_PROGRESS","conclusion":""},{"name":"u","conclusion":"NEUTRAL"}]}')" "R4: a check in progress is CI running"
 assert_eq "not | CI running" "$(cls '{"title":"Bump deps","statusCheckRollup":[{"context":"ext","state":"PENDING"}]}')" "R4: a pending status on a non-package PR is CI running"
 assert_eq "ready | not a package PR" "$(cls '{"title":"Bump deps"}')" "R5: green and no [READY] is ready"
-assert_eq "not | no VERIFIED stamp at 1111111" "$(cls '{"comments":[{"body":"VERIFIED: test @ '$H2'"},{"body":"REVIEWED: r1 @ '$H1'"}]}')" "R6: a VERIFIED stamp at another head is not ready"
-assert_eq "not | no VERIFIED stamp at 1111111" "$(cls '{"comments":[{"body":"Evidence:\nVERIFIED: test @ '$H1'"},{"body":"REVIEWED: r1 @ '$H1'"}]}')" "R6: a VERIFIED line that is not the comment's first is not a stamp"
+# R6 judges the stamp half of the rule, so its checks all skipped: no CI run
+# that ran stands in for the stamp.
+SKIPPED='"statusCheckRollup":[{"name":"lint","conclusion":"SKIPPED"}]'
+assert_eq "not | no VERIFIED stamp at 1111111" "$(cls '{'"$SKIPPED"',"comments":[{"body":"VERIFIED: test @ '$H2'"},{"body":"REVIEWED: r1 @ '$H1'"}]}')" "R6: a VERIFIED stamp at another head is not ready"
+assert_eq "not | no VERIFIED stamp at 1111111" "$(cls '{'"$SKIPPED"',"comments":[{"body":"Evidence:\nVERIFIED: test @ '$H1'"},{"body":"REVIEWED: r1 @ '$H1'"}]}')" "R6: a VERIFIED line that is not the comment's first is not a stamp"
+# A green CI run at the head is the evidence (Q0.6): no stamp is needed.
+assert_eq "ready | reviewer passed" "$(cls '{"comments":[{"body":"REVIEWED: r1 @ '$H1'"}]}')" "R6: a green, unstamped [READY] PR is verified by CI"
+assert_eq "ready | reviewer passed" "$(cls '{"comments":[{"body":"VERIFIED: test @ '$H2'"},{"body":"REVIEWED: r1 @ '$H1'"}]}')" "R6: a stale stamp with green checks is verified by CI"
+assert_eq "ready | reviewer passed" "$(cls '{"statusCheckRollup":[{"name":"READY PRs carry a current VERIFIED stamp","conclusion":"SUCCESS"},{"name":"test","conclusion":"SUCCESS"}],"comments":[{"body":"REVIEWED: r1 @ '$H1'"}]}')" "R6: the stamp check, once green, beside a green check"
+assert_eq "not | no VERIFIED stamp at 1111111" "$(cls '{"statusCheckRollup":[{"name":"READY PRs carry a current VERIFIED stamp","conclusion":"SUCCESS"}],"comments":[{"body":"REVIEWED: r1 @ '$H1'"}]}')" "R6: the stamp check alone is not a CI run"
+assert_eq "not | CI running" "$(cls '{"statusCheckRollup":[{"name":"test","status":"IN_PROGRESS","conclusion":""}],"comments":[{"body":"REVIEWED: r1 @ '$H1'"}]}')" "R6: an unstamped PR with a check pending waits on CI"
 assert_eq "ready | reviewer passed" "$(cls)" "R7: REVIEWED at the head is ready"
 assert_eq "ready | reviewer passed" "$(cls '{}' '{"records":{"7":{"r1":{"headSha":"'$H1'","kind":"failed"}}}}')" "R7: a pass at the head wins over a recorded failure"
 FAILED='{"records":{"7":{"r1":{"headSha":"'$H1'","kind":"failed","reason":"x"}}}'
@@ -171,8 +180,9 @@ cycle --apply
 assert_eq "" "$(labels_writes)" "D: a label already right is not rewritten"
 assert_eq "ready | reviewer passed | none" "$(ready_row 200)" "D: r.ready says no change"
 
-# E. The head moves: the stamps are void and the label comes off.
-node -e "const f='$TMP/gh/prs.json',fs=require('fs');const a=JSON.parse(fs.readFileSync(f,'utf8'));a.find(x=>x.number===200).headRefOid='$H2';fs.writeFileSync(f,JSON.stringify(a,null,2))"
+# E. The head moves: the stamps are void and the label comes off. At the new
+# head no check but the stamp check ran, so CI does not verify it either.
+node -e "const f='$TMP/gh/prs.json',fs=require('fs');const a=JSON.parse(fs.readFileSync(f,'utf8'));const p=a.find(x=>x.number===200);p.headRefOid='$H2';p.statusCheckRollup=[{__typename:'CheckRun',name:'READY PRs carry a current VERIFIED stamp',status:'COMPLETED',conclusion:'SUCCESS'},{__typename:'CheckRun',name:'lint',status:'COMPLETED',conclusion:'SKIPPED'}];fs.writeFileSync(f,JSON.stringify(a,null,2))"
 : > "$TMP/gh/writes.log"
 cycle --apply
 assert_eq "pr-label 200 -ready-for-review|" "$(labels_writes)" "E: the label is removed once the head moves"
