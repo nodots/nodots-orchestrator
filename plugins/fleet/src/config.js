@@ -15,6 +15,7 @@ const path = require('path');
 const forgeConfig = require('./forge/config');
 const { run } = require('./exec');
 const scopeMod = require('./scope');
+const palette = require('./palette');
 
 const MODES = new Set(['local', 'cloud', 'external']);
 const PERMISSION_MODES = new Set(['acceptEdits', 'auto', 'dontAsk', 'default', 'plan', 'bypassPermissions']);
@@ -194,6 +195,9 @@ function defaultPluginRoot(fromDir = __dirname) {
 // each validated as in the fleet file.
 const USER_KEYS = new Set(['notify', 'workerTerminal', 'models', 'permissions', 'env', 'decisionPolicy', 'decisionPolicyAllow', 'decisionPolicyMaxPerPackage']);
 const DECISION_POLICY_KEYS = ['decisionPolicy', 'decisionPolicyAllow', 'decisionPolicyMaxPerPackage'];
+// Top-level keys of the fleet file that are not user-layer keys and are not in
+// the pinned KNOWN_KEYS.top: color (G0.3), one fleet's own.
+const FLEET_ONLY_KEYS = ['color'];
 const USER_PERMISSION_KEYS = new Set(['allow', 'deny']);
 
 function userConfigFile(env = process.env) {
@@ -427,9 +431,10 @@ function validateNotify(n) {
 // list (targets[i].permissions.allow, .deny) maps to [{ rule, layer }].
 function validate(raw, baseDir, layers = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail('the config must be a JSON object');
-  // The decision-policy keys are known too; they are kept out of KNOWN_KEYS.top,
-  // which tests/worker-permissions.test.sh pins, and listed in DECISION_POLICY_KEYS.
-  rejectUnknown(raw, new Set([...KNOWN_KEYS.top, ...DECISION_POLICY_KEYS]), k => k);
+  // The decision-policy keys and color are known too; they are kept out of
+  // KNOWN_KEYS.top, which tests/worker-permissions.test.sh pins, and listed in
+  // DECISION_POLICY_KEYS and FLEET_ONLY_KEYS.
+  rejectUnknown(raw, new Set([...KNOWN_KEYS.top, ...DECISION_POLICY_KEYS, ...FLEET_ONLY_KEYS]), k => k);
   const user = (layers.user && layers.user.raw) || {};
   const USER = layers.user ? `user:${layers.user.file}` : null;
   const FLEET = layers.file ? `fleet:${layers.file}` : 'fleet';
@@ -452,6 +457,12 @@ function validate(raw, baseDir, layers = {}) {
   if (c.programLabel !== undefined && (typeof c.programLabel !== 'string' || !c.programLabel.trim() || c.programLabel.includes(',') || c.programLabel !== c.programLabel.trim())) {
     fail(`programLabel [${c.programLabel}] must be one label name, without a comma or surrounding spaces`);
   }
+
+  // color (G0.3): the fleet's color in the UI and the CLI, a palette name
+  // (src/palette.js); without one, defaultColor(repo, epic).
+  if (raw.color !== undefined && !palette.isColorName(raw.color)) fail(`color [${raw.color}] must be one of ${palette.COLOR_NAMES.join(', ')}`);
+  c.color = raw.color !== undefined ? raw.color : palette.defaultColor(c.repo, c.epic);
+  sources.color = raw.color !== undefined ? FLEET : 'shipped';
 
   if (c.protectedBranches === undefined) c.protectedBranches = [];
   if (!Array.isArray(c.protectedBranches) || !c.protectedBranches.every(validBranchName)) fail(`protectedBranches [${c.protectedBranches}] must be an array of branch names`);
@@ -654,4 +665,4 @@ function saveConfigFile(file, body) {
   return writeConfigFile(file, body);
 }
 
-module.exports = { checkConfigChange, writeConfigFile, saveConfigFile, CONFIG_LOCKED, loadConfig, loadUserLayer, userConfigFile, effectiveConfig, USER_KEYS, validate, requireReviewers, requireFleetCoordinator, loginKey, defaultPluginRoot, approvalGate, approvalPayload, isProtected, DEFAULTS, MODES, DEFAULT_WORKER_ALLOW, DEFAULT_WORKER_DENY, DEFAULT_WORKER_ENV, KNOWN_KEYS, DECISION_CLASSES, DECISION_POLICY_KEYS };
+module.exports = { checkConfigChange, writeConfigFile, saveConfigFile, CONFIG_LOCKED, loadConfig, loadUserLayer, userConfigFile, effectiveConfig, USER_KEYS, validate, requireReviewers, requireFleetCoordinator, loginKey, defaultPluginRoot, approvalGate, approvalPayload, isProtected, DEFAULTS, MODES, DEFAULT_WORKER_ALLOW, DEFAULT_WORKER_DENY, DEFAULT_WORKER_ENV, KNOWN_KEYS, DECISION_CLASSES, DECISION_POLICY_KEYS, FLEET_ONLY_KEYS };
