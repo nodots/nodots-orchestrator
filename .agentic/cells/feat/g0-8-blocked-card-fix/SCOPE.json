@@ -10,7 +10,11 @@
     "plugins/fleet/ui/test/unblock-wizard.test.jsx",
     "plugins/fleet/ui/test/blocked-card.test.jsx",
     "plugins/fleet/ui/e2e/board.spec.js",
-    "plugins/fleet/ui/e2e/unblock-flow.spec.js"
+    "plugins/fleet/ui/e2e/unblock-flow.spec.js",
+    "plugins/fleet/src/ui/model.js",
+    "plugins/fleet/tests/ui-row-url.test.sh",
+    "plugins/fleet/tests/fixtures/uv0/packages.expected.json",
+    "plugins/fleet/tests/ui-read-api.test.sh"
   ],
   "forbiddenPaths": [
     "plugins/fleet/src/tracker.js",
@@ -35,7 +39,6 @@
     "plugins/fleet/ui/src/urlState.js",
     "plugins/fleet/ui/src/views/Workers.jsx",
     "plugins/fleet/ui/src/components/FleetGroup.jsx",
-    "plugins/fleet/src/ui/model.js",
     "plugins/fleet/ui/src/App.jsx",
     "plugins/fleet/CONFIG.md",
     "plugins/fleet/tests/fixtures/ui/**",
