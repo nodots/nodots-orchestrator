@@ -187,18 +187,30 @@ test('a failed unblock read leaves the alarm and fault texts, and shows no ask',
   expect(within(decision('T1')).getByRole('link', { name: 'Fix T1: accept workspace trust' })).toBeTruthy();
 });
 
+// A drop fleet's list is its snapshot's decision alarms, read-only (src/ui/routes/unblock.js peerAnswer).
 test('a peer: the link opens the wizard as a guide, as the header button does', async () => {
-  const reason = 'peer-acme-host-1 is a peer, read-only from GitHub (acme/host#1): the wizard is a guide only; its decisions are applied on its own machine';
-  answers.unblock = () => json(200, { fleet: 'peer-acme-host-1', readOnly: true, reason, items: [capAlarm], lock: null });
-  const peer = { id: 'peer-acme-host-1', peer: true };
+  const reason = 'drop-lab is a peer (a drop fleet, read from a snapshot in /drops/lab): the wizard is a guide only; its decisions are applied on its own machine';
+  answers.unblock = () => json(200, { fleet: 'drop-lab', readOnly: true, reason, items: [capAlarm], lock: null });
+  const peer = { id: 'drop-lab', peer: true, drop: true };
   const data = { ...packages, packages: [pkg({ id: 'P2.2', issue: 5, title: 'P2.2 rate limiter', status: 'cell:blocked' })] };
   await board({ fleet: peer, packages: data });
-  fireEvent.click(await within(card('P2.2')).findByRole('button', { name: 'Decide P2.2 escalation-cap' }));
+  const link = await within(card('P2.2')).findByRole('button', { name: 'Decide P2.2 escalation-cap' });
   expect(text('P2.2')).toBe(capAlarm.question);
+  fireEvent.click(link);
   const dialog = await screen.findByRole('dialog', { name: 'Unblock fleet' });
   expect(within(dialog).getByText(reason)).toBeTruthy();
   expect(within(dialog).getByRole('button', { name: 'Preview' }).disabled).toBe(true);
   expect(within(dialog).getByRole('button', { name: 'Apply' }).disabled).toBe(true);
+});
+
+// A GitHub peer's list is on its own machine: the server has none to answer.
+test('a GitHub peer\'s unblock list is not read; its card shows its fault', async () => {
+  const peer = { id: 'peer-acme-host-1', peer: true };
+  const data = { ...packages, packages: [pkg({ id: 'P2.2', issue: 5, status: 'cell:sideways' })] };
+  render(<Board all={[{ fleet: { id: 'fleet' }, status: 'ok', data: { ...packages, packages: [] } }, { fleet: peer, status: 'ok', data }]} />);
+  await waitFor(() => expect(unblockReads()).toEqual(['/api/fleets/fleet/unblock']));
+  expect(text('P2.2')).toBe('unknown label cell:sideways');
+  expect(links('P2.2')).toEqual([]);
 });
 
 test('a peer\'s launch-trust card links to its Alarms view: trust is accepted on its own machine', async () => {

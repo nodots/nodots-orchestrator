@@ -101,7 +101,8 @@ test('each package sits in the column of its place; Blocked holds cell:blocked a
 test('a package with no cell: label is in Backlog, never dropped; an unknown label is in Blocked, named', () => {
   render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
   expect(ids('Backlog')).toEqual(['Z1']);
-  expect(within(card('Blocked', 'Z2')).getByText('unknown label cell:sideways')).toBeTruthy();
+  // The chip names it; so does the card's decision line (G0.8, test/blocked-card.test.jsx).
+  expect(faultChips(card('Blocked', 'Z2'))).toEqual(['unknown label cell:sideways']);
 });
 
 test('an open launch-* or unlaunchable alarm puts a package in Blocked, the chip naming it; another alarm does not', () => {
@@ -273,7 +274,8 @@ test('tier and attempt come from the newest dispatch', async () => {
   expect(await within(card('Awaiting review', 'P1.3')).findByText('worker b · attempt 2 · tier strongest')).toBeTruthy();
   expect(within(card('Active', 'P1.2')).getByText('worker a · attempt 1 · tier default')).toBeTruthy();
   expect(within(card('Queued', 'P1.7')).getByText('no worker · not dispatched')).toBeTruthy();
-  expect(fetchMock).toHaveBeenCalledTimes(1);
+  // One sessions read and (G0.8) one unblock read for the fleet, whatever the number of cards.
+  expect(fetchMock.mock.calls.map(c => c[0]).sort()).toEqual(['/api/fleets/fleet/sessions', '/api/fleets/fleet/unblock']);
 });
 
 test('a card says what it waits on', () => {
