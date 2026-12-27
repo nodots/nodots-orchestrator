@@ -13,7 +13,13 @@
     "plugins/fleet/ui/test/url-state.test.jsx",
     "plugins/fleet/ui/e2e/board.spec.js",
     "plugins/fleet/ui/e2e/fleet-of-fleets.spec.js",
-    "plugins/fleet/ui/e2e/url-state.spec.js"
+    "plugins/fleet/ui/e2e/url-state.spec.js",
+    "plugins/fleet/ui/test/closed-fleets.test.jsx",
+    "plugins/fleet/ui/src/App.test.jsx",
+    "plugins/fleet/ui/test/drop.test.jsx",
+    "plugins/fleet/ui/e2e/gate-u3-fleets.spec.js",
+    "plugins/fleet/ui/e2e/gate-lv0-drop.spec.js",
+    "plugins/fleet/ui/e2e/drop.spec.js"
   ],
   "forbiddenPaths": [
     "plugins/fleet/src/tracker.js",
