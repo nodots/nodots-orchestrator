@@ -380,6 +380,143 @@ test.describe('G0.9: last activity', () => {
   });
 });
 
+// G0.10: rows added to, or put in place of, the fixture's packages as the page
+// reads them, in the shape GET /api/fleets/:id/packages answers
+// (src/ui/model.js). The server and its fixture are as they are.
+const queuedRow = n => ({
+  id: `S${n}`, issue: 9000 + n, title: `S${n} A synthetic queued package, number ${n}`, state: 'OPEN', status: 'cell:queued', worker: 'a',
+  package: true, phase: null, branch: null, dependsOn: [], problems: [], pr: null, stamp: null, merged: false, session: false,
+  deps: [], depsMerged: true, launchable: false,
+  // Later than every fixture activity, a minute apart: S1 is the oldest.
+  lastActivity: { text: 'labeled cell:queued', at: `2026-12-01T08:${String(n).padStart(2, '0')}:00Z` },
+});
+const withPackages = (page, change) => page.route('**/api/fleets/*/packages', async route => {
+  const response = await route.fetch();
+  const body = await response.json();
+  body.packages = change(body.packages);
+  await route.fulfill({ response, json: body });
+});
+const rows = count => Array.from({ length: count }, (_, i) => queuedRow(i + 1));
+// What the page and a column's scrolling part measure, in px.
+const pageSize = page => page.evaluate(() => ({
+  window: window.innerHeight, page: document.documentElement.scrollHeight, scrollY: window.scrollY,
+}));
+const scrollSize = scroller => scroller.evaluate(el => ({
+  scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, scrollTop: el.scrollTop,
+  overflowY: getComputedStyle(el).overflowY,
+}));
+
+test.describe('G0.10: columns scroll on their own', () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  test('with 30 cards in one column, the column scrolls, the page stays the window\'s height, and the header stays visible at the last card', async ({ page }) => {
+    const errors = watchErrors(page);
+    await withPackages(page, packages => [...packages.filter(p => p.status !== 'cell:queued'), ...rows(30).reverse()]);
+    await page.goto(url);
+    const queued = page.getByRole('region', { name: 'Queued' });
+    const heading = queued.getByRole('heading', { level: 3 });
+    const scroller = queued.locator('[data-column-scroll]');
+    const cards = queued.getByRole('article');
+    await expect(heading).toHaveText('Queued (30)');
+    await expect(cards).toHaveCount(30);
+    // Oldest activity first, whatever order the rows came in.
+    await expect(cards.first()).toHaveAttribute('aria-label', 'S1');
+    await expect(cards.last()).toHaveAttribute('aria-label', 'S30');
+
+    // The column is as tall as the window leaves it, and no taller: the page
+    // is the window's height, and the column ends above the Merged toggle.
+    await expect.poll(async () => (await pageSize(page)).page).toBe(720);
+    expect(await pageSize(page)).toEqual({ window: 720, page: 720, scrollY: 0 });
+    const before = await scrollSize(scroller);
+    expect(before.scrollHeight).toBeGreaterThan(before.clientHeight);
+    expect(before.clientHeight).toBeGreaterThan(100);
+    expect(before.overflowY).toBe('auto');
+    expect(before.scrollTop).toBe(0);
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    await expect(cards.first()).toBeInViewport({ ratio: 1 });
+    await expect(cards.last()).not.toBeInViewport();
+    const headingBox = await heading.boundingBox();
+    const columnBox = await queued.boundingBox();
+    const mergedBox = await page.getByRole('button', { name: /^Show Merged \(\d+\)$/ }).boundingBox();
+    expect(columnBox.y + columnBox.height).toBeLessThanOrEqual(mergedBox.y);
+    expect(mergedBox.y + mergedBox.height).toBeLessThanOrEqual(720);
+
+    // Scrolled to the last card: the column scrolled, the page did not, and
+    // the header and count are where they were.
+    await cards.last().scrollIntoViewIfNeeded();
+    // 0.99, not 1: the column's height is a fraction of a px and scrollTop a
+    // whole one, so a quarter px of the last card's edge may be past the end.
+    // The column is at its end: the scrollTop check below says so.
+    await expect(cards.last()).toBeInViewport({ ratio: 0.99 });
+    await expect(cards.first()).not.toBeInViewport();
+    const after = await scrollSize(scroller);
+    expect(after.scrollTop).toBeGreaterThan(0);
+    expect(after.scrollTop + after.clientHeight).toBeGreaterThanOrEqual(after.scrollHeight - 1);
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    await expect(heading).toHaveText('Queued (30)');
+    expect(await heading.boundingBox()).toEqual(headingBox);
+    expect(await pageSize(page)).toEqual({ window: 720, page: 720, scrollY: 0 });
+
+    // The other columns did not scroll with it: each has its own.
+    const blocked = page.getByRole('region', { name: 'Blocked' }).locator('[data-column-scroll]');
+    expect((await scrollSize(blocked)).scrollTop).toBe(0);
+
+    // A shorter window: the column follows it, and the page still fits.
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await expect.poll(async () => (await scrollSize(scroller)).clientHeight).toBeLessThan(before.clientHeight);
+    expect(await pageSize(page)).toEqual({ window: 600, page: 600, scrollY: 0 });
+    expect(errors).toEqual([]);
+  });
+
+  test('a column with three cards shows no scrollbar', async ({ page }) => {
+    const errors = watchErrors(page);
+    await withPackages(page, () => rows(3));
+    await page.goto(url);
+    const queued = page.getByRole('region', { name: 'Queued' });
+    await expect(queued.getByRole('heading', { level: 3 })).toHaveText('Queued (3)');
+    await expect(queued.getByRole('article')).toHaveCount(3);
+    for (const card of await queued.getByRole('article').all()) await expect(card).toBeInViewport({ ratio: 1 });
+    const size = await scrollSize(queued.locator('[data-column-scroll]'));
+    // overflow-y is auto: a scrollbar shows only when the cards overflow the
+    // part that scrolls, and they do not. (Headless Chromium draws overlay
+    // scrollbars, which take no width, so the overflow is what is measured.)
+    expect(size.overflowY).toBe('auto');
+    expect(size.clientHeight).toBeGreaterThan(0);
+    expect(size.scrollHeight).toBeLessThanOrEqual(size.clientHeight);
+    expect(await pageSize(page)).toEqual({ window: 720, page: 720, scrollY: 0 });
+    expect(errors).toEqual([]);
+  });
+
+  test('the density toggle makes cards compact, writes cards=compact, and a reload keeps it', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(url);
+    const density = page.getByRole('group', { name: 'Card density' });
+    const review = page.getByRole('region', { name: 'Awaiting review' }).getByRole('article', { name: 'P1.3', exact: true });
+    const lines = () => review.locator('[data-line]').evaluateAll(els => els.map(el => el.getAttribute('data-line')));
+    await expect(review).toContainText('attempt 2 · tier strongest');
+    await expect(density.getByRole('button', { name: 'Detailed' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await lines()).toEqual(['title', 'head', 'run', 'pr', 'waits', 'activity']);
+    expect(page.url()).not.toContain('cards=');
+    const detailed = (await review.boundingBox()).height;
+
+    await density.getByRole('button', { name: 'Compact' }).click();
+    await expect(density.getByRole('button', { name: 'Compact' })).toHaveAttribute('aria-pressed', 'true');
+    expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('cards')).toBe('compact');
+    expect(await lines()).toEqual(['title', 'head', 'activity']);
+    await expect(review).not.toContainText('worker');
+    await expect(review.getByRole('link', { name: 'acme/web#201' })).toHaveCount(0);
+    expect((await review.boundingBox()).height).toBeLessThan(detailed);
+
+    await page.reload();
+    await expect(review).toBeVisible();
+    expect(await lines()).toEqual(['title', 'head', 'activity']);
+    await page.getByRole('group', { name: 'Card density' }).getByRole('button', { name: 'Detailed' }).click();
+    await expect(review.locator('[data-line="pr"]')).toHaveCount(1);
+    expect(page.url()).not.toContain('cards=');
+    expect(errors).toEqual([]);
+  });
+});
+
 test('a waits-on line expands to one entry per line with its details toggle', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(url);
