@@ -101,11 +101,21 @@ function watchErrors(page) {
   return errors;
 }
 
+// The Fleet picker is an MUI Select (G0.11): a click opens its list, and an
+// entry carries its fleet id (All fleets: "*") as data-value.
+const fleetList = page => page.getByRole('listbox', { name: 'Fleet' });
+async function pickFleet(page, value) {
+  await page.getByRole('combobox', { name: 'Fleet', exact: true }).click();
+  await fleetList(page).locator(`[role="option"][data-value="${value}"]`).click();
+  await expect(fleetList(page)).toBeHidden();
+}
+
 async function openAll(page, view) {
   await page.goto(url);
-  const picker = page.getByRole('combobox', { name: 'Fleet' });
-  await expect(picker.locator('option')).toHaveText([`${LOCAL} (acme/host #1)`, `${PEER} (acme/other #7)`, 'All fleets']);
-  await picker.selectOption({ label: 'All fleets' });
+  await page.getByRole('combobox', { name: 'Fleet', exact: true }).click();
+  await expect(fleetList(page).getByRole('option')).toHaveText([`${LOCAL} (acme/host #1)`, `${PEER} (acme/other #7)`, 'All fleets']);
+  await fleetList(page).getByRole('option', { name: 'All fleets' }).click();
+  await expect(fleetList(page)).toBeHidden();
   await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: view }).click();
   await expect(page.getByRole('heading', { name: view, level: 2 })).toBeVisible();
 }
@@ -148,11 +158,10 @@ test('All fleets: the peer has no action button in any view', async ({ page }) =
     await expect(group(page, PEER).getByRole('button')).toHaveCount(0);
   }
   // A goto to the same URL changes only its hash, so the page keeps All fleets: pick each fleet.
-  const picker = page.getByRole('combobox', { name: 'Fleet' });
   const bar = page.getByRole('banner');
-  await picker.selectOption(LOCAL);
+  await pickFleet(page, LOCAL);
   await expect(bar.getByRole('button', { name: 'Run cycle' })).toBeVisible();
-  await picker.selectOption(PEER);
+  await pickFleet(page, PEER);
   await expect(bar.getByRole('button')).toHaveCount(0);
   expect(lines(stubCalls)).toEqual([]);
   expect(errors).toEqual([]);

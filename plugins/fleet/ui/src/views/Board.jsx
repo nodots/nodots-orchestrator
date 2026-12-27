@@ -12,6 +12,7 @@ import Switch from '@mui/material/Switch';
 import Typography from '@mui/material/Typography';
 import { get, getUnblock, send } from '../api.js';
 import { COLUMNS, columnOf, faultOf, isBlocked, isLaunchAlarm, placeOf } from '../columns.js';
+import { FleetDot, useFleetStripe } from '../components/FleetGroup.jsx';
 import UnblockWizard from '../components/unblock/UnblockWizard.jsx';
 import { localTime, relativeTime } from '../time.js';
 import { useUrlParams } from '../urlState.js';
@@ -345,13 +346,17 @@ function Decision({ fleet, p, unblock, onDecide }) {
 // compact (G0.10) leaves three lines: the title, the id line with its status
 // chips, and the last activity. The decision, the worker, the PR, what it
 // waits on and Dispatch are on the detailed card.
+//
+// G0.11: the card's left border is a stripe in its fleet's color; in All
+// fleets (showFleet) the fleet chip has the color's dot beside the name.
 function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet, unblock, onDecide, now, compact = false }) {
   const waits = compact ? [] : waitsOn(p);
   const fault = showFault ? blockedWhy(p) : null;
   const run = compact ? null : runText(p, dispatchState);
   const prLine = p.pr ? `${prText(p.pr)} · ${stampText(p.stamp)}` : null;
+  const stripe = useFleetStripe(fleet);
   return (
-    <Card component="article" aria-label={p.id} variant="outlined">
+    <Card component="article" aria-label={p.id} variant="outlined" style={stripe}>
       <CardContent sx={{ p: 1, '&:last-child': { pb: 1 } }}>
         <Typography
           data-line="title"
@@ -368,7 +373,19 @@ function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet,
           {isBlocked(p.status) && <Chip size="small" color="error" label="blocked" />}
           {showLabel && <Chip size="small" variant="outlined" label={p.status || 'no cell: label'} />}
           {fault && <Chip size="small" color="warning" label={fault} sx={{ maxWidth: '100%' }} />}
-          {showFleet && <Chip size="small" variant="outlined" color="primary" label={`fleet ${fleet.id}`} />}
+          {showFleet && (
+            <Chip
+              size="small"
+              variant="outlined"
+              color="primary"
+              label={(
+                <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                  <FleetDot fleet={fleet} size={8} />
+                  {`fleet ${fleet.id}`}
+                </Box>
+              )}
+            />
+          )}
         </Stack>
         {showFault && !compact && <Decision fleet={fleet} p={p} unblock={unblock} onDecide={onDecide} />}
         {run !== null && <Typography data-line="run" variant="body2" noWrap title={run}>{run}</Typography>}

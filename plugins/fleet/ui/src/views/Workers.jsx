@@ -18,7 +18,7 @@ import SvgIcon from '@mui/material/SvgIcon';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { get, send } from '../api.js';
-import FleetGroup, { PeerNote } from '../components/FleetGroup.jsx';
+import FleetGroup, { PeerNote, useFleetStripe } from '../components/FleetGroup.jsx';
 
 // The Workers view: one card per configured worker (fleet.workers, in config
 // order). A worker's session, the fleet's session timeout, its log tail and its
@@ -246,7 +246,9 @@ function StopDialog({ target, busy, onCancel, onStop }) {
   );
 }
 
-function WorkerCard({ id, mode, detailState, dispatchState, packages, now, onShow, onStop, note, readOnly = false }) {
+// G0.11: the card's left border is a stripe in its fleet's color.
+function WorkerCard({ fleet, id, mode, detailState, dispatchState, packages, now, onShow, onStop, note, readOnly = false }) {
+  const stripe = useFleetStripe(fleet);
   const ok = detailState && detailState.status === 'ok';
   const detail = ok ? detailState.data : null;
   const session = detail ? detail.session : null;
@@ -285,7 +287,7 @@ function WorkerCard({ id, mode, detailState, dispatchState, packages, now, onSho
     );
   }
   return (
-    <Card component="article" aria-label={`worker ${id}`} variant="outlined" sx={{ width: 320 }}>
+    <Card component="article" aria-label={`worker ${id}`} variant="outlined" sx={{ width: 320 }} style={stripe}>
       <CardContent sx={{ '&:last-child': { pb: 2 } }}>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
           <Typography variant="subtitle1" component="h3">{`Worker ${id}`}</Typography>
@@ -431,15 +433,16 @@ export function peerWorkers(packages) {
   return ids.map(id => ({ id, open: openPackages(id, packages) }));
 }
 
-function PeerWorkers({ packages }) {
+function PeerWorkers({ fleet, packages }) {
   const workers = peerWorkers(packages.packages);
+  const stripe = useFleetStripe(fleet);
   return (
     <>
       <PeerNote />
       {workers.length === 0 && <Typography color="text.secondary">no package of this peer is labeled for a worker</Typography>}
       <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap', rowGap: 2, alignItems: 'flex-start' }}>
         {workers.map(w => (
-          <Card key={w.id} component="article" aria-label={`worker ${w.id}`} variant="outlined" sx={{ width: 320 }}>
+          <Card key={w.id} component="article" aria-label={`worker ${w.id}`} variant="outlined" sx={{ width: 320 }} style={stripe}>
             <CardContent sx={{ '&:last-child': { pb: 2 } }}>
               <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                 <Typography variant="subtitle1" component="h3">{`Worker ${w.id}`}</Typography>
@@ -469,7 +472,7 @@ function PeerWorkers({ packages }) {
 // worker labels on its packages, a drop fleet's its snapshot's workers and sessions.
 export default function Workers({ fleet, packages, all }) {
   const one = (f, data) => (f.peer && !f.drop
-    ? <PeerWorkers packages={data} />
+    ? <PeerWorkers fleet={f} packages={data} />
     : <FleetWorkers fleet={f} packages={data} readOnly={Boolean(f.drop)} />);
   return (
     <Box>
@@ -591,6 +594,7 @@ function FleetWorkers({ fleet, packages, readOnly = false }) {
         {workers.map(([id, mode]) => (
           <WorkerCard
             key={id}
+            fleet={fleet}
             id={id}
             mode={mode}
             detailState={details[id]}

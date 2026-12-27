@@ -42,22 +42,38 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-const options = picker => within(picker).getAllByRole('option').map(o => o.textContent);
+// The Fleet picker is an MUI Select (G0.11): its entries are in a list it
+// opens, and its value is in the hidden input after it. hidden: the page
+// behind an open list is aria-hidden.
+const fleetPicker = () => screen.getByRole('combobox', { name: 'Fleet', hidden: true });
+const fleetList = () => screen.getByRole('listbox', { name: 'Fleet' });
+const pickedFleet = () => fleetPicker().nextElementSibling.value;
+function pickFleet(value) {
+  fireEvent.mouseDown(fleetPicker());
+  fireEvent.click(within(fleetList()).getAllByRole('option').find(o => o.getAttribute('data-value') === value));
+}
+// The entries' texts: the list is opened, read, and closed again.
+function options() {
+  fireEvent.mouseDown(fleetPicker());
+  const texts = within(fleetList()).getAllByRole('option').map(o => o.textContent);
+  fireEvent.keyDown(fleetList(), { key: 'Escape' });
+  return texts;
+}
 
 test('a closed fleet is left out of the picker; the switch shows it, marked closed', async () => {
   render(<App />);
-  const picker = await screen.findByRole('combobox', { name: 'Fleet' });
-  expect(options(picker)).toEqual(['live (acme/host #2)', 'All fleets']);
-  expect(picker.value).toBe('live');
+  await screen.findByRole('combobox', { name: 'Fleet' });
+  expect(options()).toEqual(['live (acme/host #2)', 'All fleets']);
+  expect(pickedFleet()).toBe('live');
   fireEvent.click(screen.getByRole('checkbox', { name: 'Show closed fleets (1)' }));
-  expect(options(picker)).toEqual(['done (acme/host #1) · closed', 'live (acme/host #2)', 'All fleets']);
-  expect(picker.value).toBe('live');
+  expect(options()).toEqual(['done (acme/host #1) · closed', 'live (acme/host #2)', 'All fleets']);
+  expect(pickedFleet()).toBe('live');
 });
 
 test('All fleets reads no closed fleet until the switch is on', async () => {
   render(<App />);
-  const picker = await screen.findByRole('combobox', { name: 'Fleet' });
-  fireEvent.change(picker, { target: { value: ALL_FLEETS } });
+  await screen.findByRole('combobox', { name: 'Fleet' });
+  pickFleet(ALL_FLEETS);
   expect(await screen.findByRole('article', { name: 'L1' })).toBeTruthy();
   expect(screen.queryByRole('article', { name: 'D1' })).toBeNull();
   expect(fetchMock.mock.calls.map(c => c[0])).not.toContain('/api/fleets/done/packages');
@@ -67,13 +83,13 @@ test('All fleets reads no closed fleet until the switch is on', async () => {
 
 test('a picked fleet hidden by the switch gives way to the first shown', async () => {
   render(<App />);
-  const picker = await screen.findByRole('combobox', { name: 'Fleet' });
+  await screen.findByRole('combobox', { name: 'Fleet' });
   const toggle = screen.getByRole('checkbox', { name: 'Show closed fleets (1)' });
   fireEvent.click(toggle);
-  fireEvent.change(picker, { target: { value: 'done' } });
-  expect(picker.value).toBe('done');
+  pickFleet('done');
+  expect(pickedFleet()).toBe('done');
   fireEvent.click(toggle);
-  expect(picker.value).toBe('live');
+  expect(pickedFleet()).toBe('live');
 });
 
 test('every fleet closed: an info note, and no switch-less dead end', async () => {
@@ -81,15 +97,15 @@ test('every fleet closed: an info note, and no switch-less dead end', async () =
   render(<App />);
   expect(await screen.findByText('Every fleet here is closed (2). Switch on Show closed fleets to see them.')).toBeTruthy();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Show closed fleets (2)' }));
-  const picker = await screen.findByRole('combobox', { name: 'Fleet' });
-  expect(options(picker)).toEqual(['done (acme/host #1) · closed', 'live (acme/host #2) · closed', 'All fleets']);
+  await screen.findByRole('combobox', { name: 'Fleet' });
+  expect(options()).toEqual(['done (acme/host #1) · closed', 'live (acme/host #2) · closed', 'All fleets']);
 });
 
 test('a status that cannot be read shows every fleet', async () => {
   fetchMock.mockImplementation(async (path) => (path === '/api/fleet-status' ? json(502, { error: 'boom' }) : routes(path)));
   render(<App />);
-  const picker = await screen.findByRole('combobox', { name: 'Fleet' });
-  expect(options(picker)).toEqual(['done (acme/host #1)', 'live (acme/host #2)', 'All fleets']);
+  await screen.findByRole('combobox', { name: 'Fleet' });
+  expect(options()).toEqual(['done (acme/host #1)', 'live (acme/host #2)', 'All fleets']);
 });
 
 test('no closed fleet: no switch', async () => {
@@ -162,9 +178,9 @@ test('Close fleet: a live worker blocks the close; nothing can be sent', async (
 test('Reopen fleet: a closed fleet, shown, reopens with a reason', async () => {
   const posts = withActions({});
   render(<App />);
-  const picker = await screen.findByRole('combobox', { name: 'Fleet' });
+  await screen.findByRole('combobox', { name: 'Fleet' });
   fireEvent.click(screen.getByRole('checkbox', { name: 'Show closed fleets (1)' }));
-  fireEvent.change(picker, { target: { value: 'done' } });
+  pickFleet('done');
   fireEvent.click(screen.getByRole('button', { name: 'Reopen fleet' }));
   const dialog = await screen.findByRole('dialog', { name: 'Reopen fleet' });
   const send = within(dialog).getByRole('button', { name: 'Reopen fleet' });
@@ -178,9 +194,9 @@ test('Reopen fleet: a closed fleet, shown, reopens with a reason', async () => {
 test('All fleets and a peer have no Close fleet button', async () => {
   list = [...list, { id: 'peer-x', peer: true, repo: 'acme/p', epic: 3, closed: false }];
   render(<App />);
-  const picker = await screen.findByRole('combobox', { name: 'Fleet' });
-  fireEvent.change(picker, { target: { value: ALL_FLEETS } });
+  await screen.findByRole('combobox', { name: 'Fleet' });
+  pickFleet(ALL_FLEETS);
   expect(screen.queryByRole('button', { name: 'Close fleet' })).toBeNull();
-  fireEvent.change(picker, { target: { value: 'peer-x' } });
+  pickFleet('peer-x');
   expect(screen.queryByRole('button', { name: 'Close fleet' })).toBeNull();
 });

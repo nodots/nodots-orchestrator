@@ -93,11 +93,19 @@ test('summaryLines: a peer summary\'s alarms and launches', () => {
   expect(summaryLines({ alarms: [], launched: [] })).toEqual([]);
 });
 
+// The Fleet picker is an MUI Select (G0.11): its entries are in a list it
+// opens. hidden: the page behind an open list is aria-hidden.
+const fleetOptions = () => within(screen.getByRole('listbox', { name: 'Fleet' })).getAllByRole('option');
+function pickFleet(value) {
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Fleet', hidden: true }));
+  fireEvent.click(fleetOptions().find(o => o.getAttribute('data-value') === value));
+}
+
 async function pickAll(view) {
   render(<App />);
-  const picker = await screen.findByRole('combobox', { name: 'Fleet' });
-  expect(within(picker).getAllByRole('option').map(o => o.textContent)).toEqual(['one (acme/host #1)', 'peer-acme-fleet2-5 (acme/fleet2 #5)', 'All fleets']);
-  fireEvent.change(picker, { target: { value: ALL_FLEETS } });
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Fleet' }));
+  expect(fleetOptions().map(o => o.textContent)).toEqual(['one (acme/host #1)', 'peer-acme-fleet2-5 (acme/fleet2 #5)', 'All fleets']);
+  fireEvent.click(fleetOptions()[2]);
   fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: view }));
   await screen.findAllByRole('heading', { name: view, level: 2 });
 }
@@ -108,10 +116,9 @@ test('All fleets has no app-bar action, and a peer picked alone has none either'
   render(<App />);
   const bar = screen.getByRole('banner');
   expect(await within(bar).findByRole('button', { name: 'Run cycle' })).toBeTruthy();
-  const picker = screen.getByRole('combobox', { name: 'Fleet' });
-  fireEvent.change(picker, { target: { value: peer.id } });
+  pickFleet(peer.id);
   expect(within(bar).queryAllByRole('button')).toEqual([]);
-  fireEvent.change(picker, { target: { value: ALL_FLEETS } });
+  pickFleet(ALL_FLEETS);
   expect(within(bar).queryAllByRole('button')).toEqual([]);
 });
 

@@ -41,6 +41,15 @@ const params = () => Object.fromEntries(new URLSearchParams(window.location.hash
 const nav = () => screen.getByRole('navigation', { name: 'Views' });
 const selected = () => within(nav()).getAllByRole('button').filter(b => b.classList.contains('Mui-selected'));
 
+// The Fleet picker is an MUI Select (G0.11): its entries are in a list it
+// opens, and its value is in the hidden input after it.
+const fleetPicker = () => screen.getByRole('combobox', { name: 'Fleet' });
+const pickedFleet = () => fleetPicker().nextElementSibling.value;
+function pickFleet(value) {
+  fireEvent.mouseDown(fleetPicker());
+  fireEvent.click(within(screen.getByRole('listbox', { name: 'Fleet' })).getAllByRole('option').find(o => o.getAttribute('data-value') === value));
+}
+
 // These two run in order: the first leaves nav=rail in the hash, and
 // test/setup.js clears it before the second.
 test('collapsing the nav writes nav=rail', async () => {
@@ -62,7 +71,7 @@ test('a hash with view, fleet, nav and closed opens that place', async () => {
   const errors = vi.spyOn(console, 'error');
   render(<App />);
   expect(await screen.findByRole('heading', { name: 'Cycles', level: 2 })).toBeTruthy();
-  expect(screen.getByRole('combobox', { name: 'Fleet' }).value).toBe('done');
+  expect(pickedFleet()).toBe('done');
   expect(screen.getByRole('checkbox', { name: 'Show closed fleets (1)' }).checked).toBe(true);
   expect(nav().getAttribute('data-collapsed')).toBe('true');
   expect(selected().map(b => b.getAttribute('aria-label'))).toEqual(['Cycles']);
@@ -82,7 +91,7 @@ test('a view or fleet change is a history entry; a toggle replaces the entry', a
   fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }));
   expect(params()).toEqual({ view: 'cycles', closed: '1', nav: 'rail' });
   expect(window.history.length).toBe(start + 1);
-  fireEvent.change(screen.getByRole('combobox', { name: 'Fleet' }), { target: { value: 'done' } });
+  pickFleet('done');
   expect(params()).toEqual({ view: 'cycles', closed: '1', nav: 'rail', fleet: 'done' });
   expect(window.history.length).toBe(start + 2);
   fireEvent.click(screen.getByRole('checkbox', { name: 'Show closed fleets (1)' }));
@@ -129,23 +138,23 @@ test('Back and Forward keep the nav rail and Show closed fleets as they are', as
 
 test('a picked fleet hidden by the switch leaves the URL; the switch back on does not return to it', async () => {
   render(<App />);
-  const picker = await screen.findByRole('combobox', { name: 'Fleet' });
+  await screen.findByRole('combobox', { name: 'Fleet' });
   const toggle = screen.getByRole('checkbox', { name: 'Show closed fleets (1)' });
   fireEvent.click(toggle);
-  fireEvent.change(picker, { target: { value: 'done' } });
+  pickFleet('done');
   expect(params().fleet).toBe('done');
   fireEvent.click(toggle);
-  expect(picker.value).toBe('live');
+  expect(pickedFleet()).toBe('live');
   expect(params().fleet).toBeUndefined();
   fireEvent.click(toggle);
-  expect(picker.value).toBe('live');
+  expect(pickedFleet()).toBe('live');
 });
 
 test('a fleet parameter not in the list is dropped from the URL', async () => {
   window.history.replaceState(null, '', '#fleet=gone&view=cycles');
   render(<App />);
   await screen.findByRole('heading', { name: 'Cycles', level: 2 });
-  expect(screen.getByRole('combobox', { name: 'Fleet' }).value).toBe('live');
+  expect(pickedFleet()).toBe('live');
   expect(params()).toEqual({ view: 'cycles' });
 });
 
