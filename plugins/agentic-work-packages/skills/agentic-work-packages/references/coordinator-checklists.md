@@ -189,7 +189,97 @@ Once a week, spend about ten minutes on the packages that merged:
 2. Look for repeats: the same kind of blocker, the same scope violation.
 3. Update the templates and the `SCOPE.json` defaults those repeats point to.
 4. Adjust the process if needed: a longer scope design pass, more CI checks.
-5. Tell the team what is working and what is not.
+5. Run the test-cost audit (below) over the week's merged packages.
+6. Tell the team what is working and what is not.
+
+## Test-cost audit
+
+Run this at each program's close, over every package in the program, and in
+the weekly review, over the packages merged that week. A suite that grows by
+one browser test per package is otherwise seen only when the bill arrives.
+
+```
+[ ] Thresholds for the program are on the epic
+[ ] CI runs and job-minutes per package branch
+[ ] Slowest test files from the last full run, and the browser/e2e share
+[ ] Assertions on exact sets or goldens of shared output
+[ ] Tests that duplicate a cheaper one
+[ ] Each finding filed as a package; the numbers go in the retrospective
+```
+
+**Thresholds.** The coordinator sets them per program and writes them on the
+epic before the first wave, so a package is measured against a number fixed in
+advance, not one chosen after the bill:
+
+- **Job-minutes per package:** the CI job-minutes one package branch may spend,
+  every run on the branch counted.
+- **Runs per package:** the CI runs one package branch may take.
+- **Slow file:** the wall time above which one test file is listed.
+- **Browser and end-to-end share:** the share of full-suite time those suites
+  may take.
+
+A program with no thresholds on its epic is audited against none, and the
+audit says so; it does not invent them afterwards.
+
+**1. CI runs and job-minutes per package branch.** For each package branch
+`<b>`, list its runs, then read each run's jobs and sum their times:
+
+```
+gh run list --branch <b> --limit 1000 --json databaseId --jq '.[].databaseId'
+gh run view <id> --json jobs --jq '[.jobs[] | select(.completedAt != null)
+  | (.completedAt | fromdateiso8601) - (.startedAt | fromdateiso8601)]
+  | add // 0'
+```
+
+The first command's line count is the branch's runs. The second prints one
+run's job-seconds; sum them over the branch's runs and divide by 60 for its
+job-minutes. List every package above either threshold, with its runs, its
+job-minutes and the cause read from the runs: re-runs of a red, pushes after
+`[READY]`, a slow suite the lane selected.
+
+**2. Slowest test files.** From the last full run of the repo's test command
+(the `checks[]` entry in `.claude/standards.json`, or the last CI run on the
+base branch), list each test file's wall time, slowest first. Where the runner
+prints a time per file, read it from the log (`gh run view <id> --log` for a
+CI run). Where it does not, time each file alone:
+
+```
+for f in <test files>; do
+  s=$(date +%s); <runner> "$f" >/dev/null 2>&1
+  echo "$(( $(date +%s) - s )) $f"
+done | sort -rn | head -20
+```
+
+List every file above the slow-file threshold. Then sum the times of the
+browser and end-to-end files and divide by the full run's time: that share,
+against its threshold, is the second number.
+
+**3. Assertions on exact sets or goldens of shared output.** A test that pins
+the whole of a shared output — every entry of a list, a full snapshot, a golden
+file — breaks on every package that adds to that output, and is rewritten each
+time instead of proving anything new. Find the candidates:
+
+```
+git grep -nE 'toMatchSnapshot|toMatchInlineSnapshot|deepStrictEqual|toEqual\(\[|golden|diff -u' -- <test globs>
+git log --since=<program start> --name-only --format= -- <golden and fixture paths> | sort | uniq -c | sort -rn
+```
+
+The second command counts how often each golden changed in the program; one
+changed by several packages is the strongest candidate. Each is a candidate to
+rewrite as an assertion on the part the test is about.
+
+**4. Tests that duplicate a cheaper one.** Read the slow files from step 2
+against the cheaper tests of the same behavior. A browser or end-to-end test
+whose assertions a unit or contract test already makes, with nothing a real
+browser or process adds, is a candidate to remove. Name the cheaper test that
+covers it; a candidate without one stays.
+
+**Outcome.** Each finding becomes a package filed on the tracker: a rewrite,
+a removal, a split suite or a lane change, with its numbers in the issue. Never
+edit a test in a live lane to act on the audit; the lane belongs to its
+package. Record the numbers and the packages filed in the retrospective's
+test-cost section (`assets/retrospective-template.md`) and in the epic's
+progress log.
 
 ## Troubleshooting
 

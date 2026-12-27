@@ -302,6 +302,49 @@ Tests added: [n]
 
 ---
 
+## Test-cost audit
+
+From the audit in `references/coordinator-checklists.md` §Test-cost audit.
+Fill it in for a program's close; for a single package, fill in its own row.
+
+**Thresholds (from the epic):** job-minutes per package [n] · runs per package
+[n] · slow file [n s] · browser and end-to-end share [n %]
+
+| Package | Branch | CI runs | Job-minutes | Over threshold | Cause |
+|---------|--------|---------|-------------|----------------|-------|
+| [id] | [branch] | [n] | [n] | [yes / no] | [re-runs, pushes after `[READY]`, slow suite] |
+
+**Full suite:** [n s] · **Browser and end-to-end share:** [n %]
+
+**Slowest test files (last full run):**
+
+```
+- [n s] [path]
+- [n s] [path]
+```
+
+**Exact-set and golden assertions on shared output (candidates to rewrite):**
+
+```
+- [path:line]: [what it pins] ([n] changes this program)
+```
+
+If none, write: "None found."
+
+**Tests that duplicate a cheaper one (candidates to remove):**
+
+```
+- [path]: covered by [cheaper test path]
+```
+
+If none, write: "None found."
+
+**Packages filed:**
+
+- #[issue]: [rewrite / remove / split suite / lane change]: [what]
+
+---
+
 ## Sign-off
 
 **Completed by:** [Name]
