@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -9,16 +9,29 @@ import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { get, send } from '../api.js';
-import { COLUMNS, columnOf, faultOf, isBlocked, placeOf } from '../columns.js';
+import { COLUMNS, columnOf, faultOf, isBlocked, isLaunchAlarm, placeOf } from '../columns.js';
 import { useUrlParams } from '../urlState.js';
 
-// The Board: one column per cell: label group (columns.js), one card per
-// package. A closed issue is not shown, unless it merged (Merged). A package
-// with a missing or unknown cell: label is in Backlog, the first column; a
-// Backlog card that is a fault (faultOf) carries a warning chip naming why. An
+// The Board: one column per place (columns.js), one card per package. A package
+// with no cell: label is in Backlog, the first column. One that needs the
+// operator is in Blocked, the second: cell:blocked, a fault (faultOf) or an
+// open launch alarm, its card carrying a warning chip naming why. A closed
+// issue is not shown, unless it merged: then it is under Merged, collapsed. An
 // open issue that is not a package is under Not a package, collapsed. Packages
 // come from the shell (GET /api/fleets/:id/packages); tier and attempt come
 // from the newest dispatch in GET /api/fleets/:id/sessions.
+
+// The id of the Merged section, which the Merged tile scrolls to.
+export const MERGED_SECTION_ID = 'board-merged';
+
+// Why a package in Blocked is there, beyond its cell:blocked label, or null:
+// its fault, else its first open launch alarm.
+export function blockedWhy(p) {
+  const fault = faultOf(p);
+  if (fault) return fault;
+  const alarm = (Array.isArray(p.alarms) ? p.alarms : []).find(isLaunchAlarm);
+  return alarm ? `alarm ${alarm.code}` : null;
+}
 
 // What a package waits on, from the read model's own fields.
 export function waitsOn(p) {
@@ -146,7 +159,7 @@ function WaitsOn({ waits }) {
 // worker · attempt · tier; PR · stamp; then what it waits on.
 function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet }) {
   const waits = waitsOn(p);
-  const fault = showFault ? faultOf(p) : null;
+  const fault = showFault ? blockedWhy(p) : null;
   const run = `${p.worker ? `worker ${p.worker}` : 'no worker'} · ${attemptText(dispatchState, p.id)}`;
   const prLine = `${prText(p.pr)} · ${stampText(p.stamp)}`;
   return (
@@ -181,28 +194,63 @@ function PackageCard({ fleet, p, dispatchState, showLabel, showFault, showFleet 
   );
 }
 
-// A card shows its cell: label when it is not its column's own. In Backlog it
-// never does: there the fault chip names an unknown label.
+// A card shows its cell: label when it is not its column's own. In Backlog
+// there is none to show. In Blocked a card shows a known label other than
+// cell:blocked; the fault chip names an unknown one. Under Merged it shows any
+// label but cell:merged.
 const CANONICAL = { queued: 'cell:queued', active: 'cell:active', review: 'cell:awaiting-review', merged: 'cell:merged' };
+function showLabelIn(key) {
+  if (key === 'backlog') return () => false;
+  if (key === 'blocked') return p => !isBlocked(p.status) && columnOf(p.status) !== null;
+  return p => !isBlocked(p.status) && p.status !== CANONICAL[key];
+}
 
 // items are { fleet, p }; dispatch maps a fleet id to its dispatch state.
-function Column({ label, items, dispatch, showLabel, showFault = false, showFleet }) {
+function Cards({ items, dispatch, showLabel, showFault = false, showFleet }) {
+  return (
+    <Stack spacing={0.75}>
+      {items.map(({ fleet, p }) => (
+        <PackageCard
+          key={`${fleet.id}/${p.issue}`}
+          fleet={fleet}
+          p={p}
+          dispatchState={dispatch[fleet.id] || { status: 'loading' }}
+          showLabel={showLabel(p)}
+          showFault={showFault}
+          showFleet={showFleet}
+        />
+      ))}
+    </Stack>
+  );
+}
+
+function Column({ label, items, ...rest }) {
   return (
     <Box component="section" aria-label={label} sx={{ flex: 1, minWidth: 240 }}>
       <Typography variant="h6" component="h3" sx={{ mb: 1 }}>{`${label} (${items.length})`}</Typography>
-      <Stack spacing={0.75}>
-        {items.map(({ fleet, p }) => (
-          <PackageCard
-            key={`${fleet.id}/${p.issue}`}
-            fleet={fleet}
-            p={p}
-            dispatchState={dispatch[fleet.id] || { status: 'loading' }}
-            showLabel={showLabel(p)}
-            showFault={showFault}
-            showFleet={showFleet}
-          />
-        ))}
-      </Stack>
+      <Cards items={items} {...rest} />
+    </Box>
+  );
+}
+
+// Merged packages are history: a section under the columns, collapsed unless
+// merged=1 is in the URL. Opened, it is scrolled into view.
+function MergedSection({ items, open, onToggle, ...rest }) {
+  const ref = useRef(null);
+  const listId = useId();
+  useEffect(() => {
+    if (open && ref.current && typeof ref.current.scrollIntoView === 'function') ref.current.scrollIntoView({ block: 'start' });
+  }, [open]);
+  return (
+    <Box component="section" aria-label="Merged" id={MERGED_SECTION_ID} ref={ref} sx={{ mt: 3 }}>
+      <Button size="small" aria-expanded={open} aria-controls={listId} onClick={onToggle}>
+        {`${open ? 'Hide' : 'Show'} Merged (${items.length})`}
+      </Button>
+      {open && (
+        <Box id={listId} sx={{ mt: 1, maxWidth: 480 }}>
+          <Cards items={items} showLabel={showLabelIn('merged')} {...rest} />
+        </Box>
+      )}
     </Box>
   );
 }
@@ -243,14 +291,18 @@ export default function Board({ fleet, packages, all }) {
   const [params, setParams] = useUrlParams();
   const showOther = params.other === '1';
   const toggleOther = () => setParams({ other: showOther ? null : '1' });
+  // Merged shown is merged=1, the same way; the Merged tile sets it too.
+  const showMerged = params.merged === '1';
+  const toggleMerged = () => setParams({ merged: showMerged ? null : '1' });
 
   const byColumn = Object.fromEntries(COLUMNS.map(c => [c.key, []]));
   const other = [];
+  const merged = [];
   for (const e of loaded) {
     for (const p of e.data.packages) {
       const place = placeOf(p);
       if (place === null) continue;
-      const list = place === 'other' ? other : byColumn[place];
+      const list = place === 'other' ? other : place === 'merged' ? merged : byColumn[place];
       list.push({ fleet: e.fleet, p });
     }
   }
@@ -276,11 +328,12 @@ export default function Board({ fleet, packages, all }) {
             items={byColumn[c.key]}
             dispatch={dispatch}
             showFleet={showFleet}
-            showLabel={c.key === 'backlog' ? () => false : p => !isBlocked(p.status) && p.status !== CANONICAL[c.key]}
-            showFault={c.key === 'backlog'}
+            showLabel={showLabelIn(c.key)}
+            showFault={c.key === 'blocked'}
           />
         ))}
       </Stack>
+      <MergedSection items={merged} open={showMerged} onToggle={toggleMerged} dispatch={dispatch} showFleet={showFleet} />
       {other.length > 0 && (
         <Box sx={{ mt: 3 }}>
           <Button size="small" aria-expanded={showOther} onClick={toggleOther}>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
+import ButtonBase from '@mui/material/ButtonBase';
 import CssBaseline from '@mui/material/CssBaseline';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
@@ -25,6 +26,7 @@ import UnblockButton from './components/unblock/UnblockButton.jsx';
 import FleetGroup, { ALL_FLEETS, DropBadge } from './components/FleetGroup.jsx';
 import { countPackages } from './columns.js';
 import { views } from './views/index.js';
+import { MERGED_SECTION_ID } from './views/Board.jsx';
 import { initialMode, keepMode, makeTheme } from './theme.js';
 import Loading from './components/Loading.jsx';
 import ViewIcon from './components/ViewIcon.jsx';
@@ -37,25 +39,42 @@ const RAIL_WIDTH = 56;
 // readable on the bar in both modes. theme.js keeps a disabled one readable.
 const HEADER_BUTTON = { variant: 'outlined', color: 'inherit' };
 
-// The tiles over every view, from GET /api/fleets/:id/packages.
-function SummaryTiles({ packages }) {
+// The tiles over every view, from GET /api/fleets/:id/packages. Blocked counts
+// the Board's Blocked column. Merged is a button: it opens the Board with its
+// Merged section expanded (merged=1) and scrolls to it.
+function SummaryTiles({ packages, onOpenMerged }) {
   const n = countPackages(packages.packages);
   const tiles = [
     ['Packages', n.total],
     ['Backlog', n.backlog],
+    ['Blocked', n.blocked],
     ['Queued', n.queued],
     ['Active', n.active],
-    ['Blocked', n.blocked],
     ['Awaiting review', n.review],
-    ['Merged', n.merged],
+    ['Merged', n.merged, onOpenMerged],
     ['Launchable', n.launchable],
   ];
+  const body = (label, value) => (
+    <>
+      <Typography variant="caption" color="text.secondary">{label}</Typography>
+      <Typography variant="h5" data-testid="tile-value">{value}</Typography>
+    </>
+  );
   return (
     <Stack direction="row" spacing={2} sx={{ mb: 3, flexWrap: 'wrap', rowGap: 2 }}>
-      {tiles.map(([label, value]) => (
-        <Paper key={label} role="group" aria-label={label} variant="outlined" sx={{ px: 2, py: 1, minWidth: 110 }}>
-          <Typography variant="caption" color="text.secondary">{label}</Typography>
-          <Typography variant="h5" data-testid="tile-value">{value}</Typography>
+      {tiles.map(([label, value, onClick]) => (
+        <Paper key={label} role="group" aria-label={label} variant="outlined" sx={{ minWidth: 110, overflow: 'hidden', ...(onClick ? {} : { px: 2, py: 1 }) }}>
+          {onClick
+            ? (
+              <ButtonBase
+                aria-label={`Show ${n.merged} merged`}
+                onClick={onClick}
+                sx={{ display: 'block', textAlign: 'left', width: '100%', px: 2, py: 1, '&:hover': { bgcolor: 'action.hover' } }}
+              >
+                {body(label, value)}
+              </ButtonBase>
+            )
+            : body(label, value)}
         </Paper>
       ))}
     </Stack>
@@ -139,6 +158,16 @@ export default function App() {
   const [packages, setPackages] = useState({ status: 'loading', fleetId: null });
   const viewId = views.some(v => v.id === params.view) ? params.view : views[0].id;
   const setViewId = id => setParams({ view: id }, { push: true });
+  // The Merged tile: the Board, its Merged section expanded. The Board scrolls
+  // to the section when it opens; when it is open already, this does.
+  const openMerged = () => {
+    const already = viewId === 'board' && params.merged === '1';
+    setParams({ view: 'board', merged: '1' }, { push: true });
+    if (already) {
+      const el = document.getElementById(MERGED_SECTION_ID);
+      if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start' });
+    }
+  };
   // The nav collapsed to an icon rail (nav=rail). Expanded by default.
   const navCollapsed = params.nav === 'rail';
   const toggleNav = () => setParams({ nav: navCollapsed ? null : 'rail' });
@@ -220,7 +249,7 @@ export default function App() {
     const loaded = current.entries.filter(e => e.status === 'ok');
     body = (
       <>
-        <SummaryTiles packages={{ packages: loaded.flatMap(e => e.data.packages) }} />
+        <SummaryTiles packages={{ packages: loaded.flatMap(e => e.data.packages) }} onOpenMerged={openMerged} />
         {/* A view that shows every fleet itself takes them all; any other is shown once per fleet. */}
         {View.allFleets
           ? <View key={`${ALL_FLEETS}/${view.id}/${reload}`} all={current.entries} />
@@ -234,7 +263,7 @@ export default function App() {
   } else if (current.status === 'ok' && fleet) {
     body = (
       <>
-        <SummaryTiles packages={current.data} />
+        <SummaryTiles packages={current.data} onOpenMerged={openMerged} />
         {/* A finished action remounts the view, so it reads its own data again. */}
         <View key={`${fleet.id}/${view.id}/${reload}`} fleet={fleet} packages={current.data} />
       </>

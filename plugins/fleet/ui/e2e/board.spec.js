@@ -4,7 +4,7 @@
 // The page needs the session token fleet-ui prints, and Playwright's webServer
 // does not hand its output to a test, so this file starts its own e2e/server.js
 // on a second free loopback port and reads the printed URL from it.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { spawn } from 'node:child_process';
 import { join, dirname } from 'node:path';
@@ -16,21 +16,33 @@ const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const fixtureDir = join(uiDir, '..', 'tests', 'fixtures', 'ui');
 
 // The expected Board, read from the fixture's own issues: the epic's packages
-// (a **Part of** #1 line), each in the column of its cell: label.
+// (a **Part of** #1 line), each in the column of its cell: label, unless it is
+// blocked (G0.6): a fault, or an open unlaunchable or launch-* alarm in the
+// newest cycle record, puts it in Blocked. A merged package is under the
+// Merged section, which is no column.
 const COLUMN = {
   'cell:queued': 'Queued',
   'cell:active': 'Active',
-  'cell:blocked': 'Active',
+  'cell:blocked': 'Blocked',
   'cell:awaiting-review': 'Awaiting review',
   'cell:merged': 'Merged',
 };
+// P1.9's SCOPE.json block is not JSON: the fixture's one fault.
+const FAULTS = ['P1.9'];
+const cyclesDir = join(fixtureDir, 'fleet', 'state', 'cycles');
+const newestCycle = JSON.parse(readFileSync(join(cyclesDir, readdirSync(cyclesDir).filter(f => f.endsWith('.json')).sort().at(-1)), 'utf8'));
+const launchAlarmIssues = new Set((newestCycle.alarms || [])
+  .filter(a => a.code === 'unlaunchable' || a.code.startsWith('launch-'))
+  .map(a => a.issue));
 const issues = JSON.parse(readFileSync(join(fixtureDir, 'gh-root', 'acme__host', 'issues.json'), 'utf8'));
 const fixturePackages = issues
   .filter(i => /\*\*Part of\*\* #1\b/.test(i.body))
   .map(i => {
+    const id = i.title.split(' ')[0];
     const cell = i.labels.find(l => l.startsWith('cell:'));
     const worker = i.labels.find(l => l.startsWith('worker:'));
-    return { id: i.title.split(' ')[0], issue: i.number, state: i.state, cell, column: COLUMN[cell], worker: worker ? worker.slice('worker:'.length) : null };
+    const blocked = i.state === 'OPEN' && (FAULTS.includes(id) || launchAlarmIssues.has(i.number));
+    return { id, issue: i.number, state: i.state, cell, column: blocked ? 'Blocked' : COLUMN[cell], worker: worker ? worker.slice('worker:'.length) : null };
   });
 // The Board shows no closed issue unless it merged (P1.11 is closed and queued).
 const boardPackages = fixturePackages.filter(p => p.state !== 'CLOSED' || p.cell === 'cell:merged');
@@ -88,7 +100,12 @@ function watchErrors(page) {
 test('the fixture has the packages this test expects', () => {
   expect(fixturePackages.map(p => p.id)).toEqual(['P1.1', 'P1.2', 'P1.3', 'P1.4', 'P1.5', 'P1.6', 'P1.7', 'P1.8', 'P1.9', 'P1.10', 'P1.11', 'P1.12']);
   for (const p of fixturePackages) expect(p.column, `${p.id} ${p.cell}`).toBeTruthy();
+  // Blocked holds the two cell:blocked packages, the fault and the launch-alarmed one.
+  expect(boardPackages.filter(p => p.column === 'Blocked').map(p => p.id).sort()).toEqual(['P1.12', 'P1.5', 'P1.8', 'P1.9']);
 });
+
+// The Merged section is collapsed until its toggle (or the Merged tile) opens it.
+const showMerged = page => page.getByRole('region', { name: 'Merged' }).getByRole('button', { name: /^Show Merged \(\d+\)$/ }).click();
 
 test('the token leaves the address bar, and every API call carries it', async ({ page }) => {
   const token = url.split('#token=')[1];
@@ -97,7 +114,7 @@ test('the token leaves the address bar, and every API call carries it', async ({
   const errors = watchErrors(page);
 
   await page.goto(url);
-  await expect(page.getByRole('region', { name: 'Merged' }).getByRole('article', { name: 'P1.1' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Active' }).getByRole('article', { name: 'P1.2' })).toBeVisible();
 
   expect(page.url()).not.toContain('token');
   expect(page.url()).not.toContain(token);
@@ -109,6 +126,7 @@ test('the token leaves the address bar, and every API call carries it', async ({
 test('the Board shows each fixture package in the column of its cell label, with worker, PR and stamp', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(url);
+  await showMerged(page);
 
   for (const p of boardPackages) {
     const card = page.getByRole('region', { name: p.column }).getByRole('article', { name: p.id, exact: true });
@@ -129,18 +147,61 @@ test('the Board shows each fixture package in the column of its cell label, with
   await expect(review.getByRole('link', { name: 'acme/web#201' })).toBeVisible();
   await expect(review).toContainText('stamp web-ci-81 @ 2222222 (current)');
   await expect(review).toContainText('attempt 2 · tier strongest');
-  const release = page.getByRole('region', { name: 'Active' }).getByRole('article', { name: 'P1.8', exact: true });
+  const release = page.getByRole('region', { name: 'Blocked' }).getByRole('article', { name: 'P1.8', exact: true });
   await expect(release.getByRole('link', { name: 'acme/web#202 (draft)' })).toBeVisible();
   await expect(release).toContainText('stamp web-ci-90 @ 7777777 (stale)');
   const active = page.getByRole('region', { name: 'Active' }).getByRole('article', { name: 'P1.2', exact: true });
   await expect(active).toContainText('no PR');
   await expect(active).toContainText('attempt 1 · tier default');
-  const reports = page.getByRole('region', { name: 'Queued' }).getByRole('article', { name: 'P1.5', exact: true });
+  const reports = page.getByRole('region', { name: 'Blocked' }).getByRole('article', { name: 'P1.5', exact: true });
   await expect(reports).toContainText('waits on P1.2');
 
   // Summary tiles, from the same packages.
   await expect(page.getByRole('group', { name: 'Packages' }).getByTestId('tile-value')).toHaveText(String(boardPackages.length));
   await expect(page.getByRole('group', { name: 'Launchable' }).getByTestId('tile-value')).toHaveText('1');
+  expect(errors).toEqual([]);
+});
+
+test('G0.6: the fixture\'s blocked and fault packages are in Blocked, each naming why; Active holds no blocked package', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(url);
+  const blocked = page.getByRole('region', { name: 'Blocked' });
+  const expected = boardPackages.filter(p => p.column === 'Blocked');
+  await expect(blocked.getByRole('article')).toHaveCount(expected.length);
+  for (const p of expected) await expect(blocked.getByRole('article', { name: p.id, exact: true })).toBeVisible();
+  await expect(blocked.getByRole('heading', { level: 3 })).toHaveText(`Blocked (${expected.length})`);
+  await expect(blocked.getByRole('article', { name: 'P1.9', exact: true })).toContainText('SCOPE.json:');
+  await expect(blocked.getByRole('article', { name: 'P1.5', exact: true })).toContainText('alarm launch-trust');
+
+  const active = page.getByRole('region', { name: 'Active' });
+  await expect(active.getByRole('article', { name: 'P1.2', exact: true })).toBeVisible();
+  for (const p of expected) await expect(active.getByRole('article', { name: p.id, exact: true })).toHaveCount(0);
+  await expect(active.getByText('blocked', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Blocked' }).getByTestId('tile-value')).toHaveText(String(expected.length));
+  expect(errors).toEqual([]);
+});
+
+test('G0.6: Merged is no column; the Merged tile opens the Board\'s Merged section, and a reload keeps it open', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(url);
+  await expect(page.getByRole('region', { name: 'Queued' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 3 })).toHaveText([/^Backlog/, /^Blocked/, /^Queued/, /^Active/, /^Awaiting review/]);
+  const section = page.getByRole('region', { name: 'Merged' });
+  await expect(section.getByRole('article')).toHaveCount(0);
+
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Workers' }).click();
+  await expect(page.getByRole('heading', { name: 'Workers', level: 2 })).toBeVisible();
+  await page.getByRole('group', { name: 'Merged' }).getByRole('button').click();
+  await expect(page.getByRole('heading', { name: 'Board', level: 2 })).toBeVisible();
+  await expect(section.getByRole('article', { name: 'P1.1', exact: true })).toBeVisible();
+  await expect(section).toBeInViewport();
+  expect(page.url()).toContain('merged=1');
+
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Merged' }).getByRole('article', { name: 'P1.1', exact: true })).toBeVisible();
+  await page.getByRole('region', { name: 'Merged' }).getByRole('button', { name: 'Hide Merged (1)' }).click();
+  await expect(page.getByRole('region', { name: 'Merged' }).getByRole('article')).toHaveCount(0);
+  expect(page.url()).not.toContain('merged=1');
   expect(errors).toEqual([]);
 });
 
@@ -150,7 +211,7 @@ test('the first Board column is Backlog, empty on the fixture fleet', async ({ p
   await expect(page.getByRole('region', { name: 'Queued' })).toBeVisible();
   const headings = page.getByRole('heading', { level: 3 });
   await expect(headings.first()).toHaveText('Backlog (0)');
-  await expect(headings.nth(1)).toHaveText(/^Queued \(\d+\)$/);
+  await expect(headings.nth(1)).toHaveText(/^Blocked \(\d+\)$/);
   await expect(page.getByRole('region', { name: 'No column' })).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Backlog' }).getByTestId('tile-value')).toHaveText('0');
   expect(errors).toEqual([]);
@@ -163,6 +224,7 @@ test('at 1920x1080 with the nav expanded, no card is taller than 200 px, not cou
   await expect(page.getByRole('navigation', { name: 'Views' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Awaiting review' }).getByRole('article', { name: 'P1.3', exact: true }))
     .toContainText('attempt 2 · tier strongest');
+  await showMerged(page);
 
   const cards = page.getByRole('region').getByRole('article');
   await expect(cards).toHaveCount(boardPackages.length);
@@ -201,7 +263,7 @@ test('at 1920x1080 with the nav expanded, no card is taller than 200 px, not cou
 test('a waits-on line expands to one entry per line with its details toggle', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(url);
-  const reports = page.getByRole('region', { name: 'Queued' }).getByRole('article', { name: 'P1.5', exact: true });
+  const reports = page.getByRole('region', { name: 'Blocked' }).getByRole('article', { name: 'P1.5', exact: true });
   const toggle = reports.getByRole('button', { name: 'details' });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(reports.getByRole('list')).toHaveCount(0);

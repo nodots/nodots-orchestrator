@@ -51,12 +51,15 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   sessionStorage.clear();
+  window.history.replaceState(null, '', window.location.pathname);
 });
 
 const card = id => screen.getByRole('article', { name: id });
 const launchCalls = () => fetchMock.mock.calls.filter(([p]) => p === LAUNCH);
 
 test('Board: Dispatch is on the launchable card only', () => {
+  // P1.1 is merged: its card is in the Merged section, opened by merged=1.
+  window.history.replaceState(null, '', '#merged=1');
   render(<Board fleet={fleet} packages={packages} />);
   expect(within(card('P1.4')).getByRole('button', { name: 'Dispatch P1.4' })).toBeTruthy();
   for (const id of ['P1.1', 'P1.5', 'P1.7']) expect(within(card(id)).queryByRole('button', { name: /^Dispatch/ })).toBeNull();

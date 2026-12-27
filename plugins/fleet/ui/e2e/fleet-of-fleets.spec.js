@@ -220,7 +220,9 @@ test('All fleets: Config switches between fleets, and is read-only for the peer'
   await expect(peer).toContainText('read-only');
   await expect(peer).toContainText('acme/fleet2');
   await expect(peer).toContainText('acme/fleet2#5@x');
-  await expect(page.getByRole('main').getByRole('button')).toHaveCount(0);
+  // No button but the Merged tile, which only opens the Board.
+  await expect(page.getByRole('main').getByRole('button')).toHaveCount(1);
+  await expect(page.getByRole('main').getByRole('button')).toHaveAccessibleName(/^Show \d+ merged$/);
   expect(errors).toEqual([]);
 });
 

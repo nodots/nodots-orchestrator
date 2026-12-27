@@ -188,7 +188,8 @@ test('Config: a drop fleet shows the drop note and --drop <dir>, read-only', asy
   expect(shown.textContent).toContain('--drop');
   expect(shown.textContent).toContain('/srv/drop/box');
   expect(shown.textContent).toContain('box.example');
-  expect(within(screen.getByRole('main')).queryAllByRole('button')).toEqual([]);
+  // No button but the Merged tile, which only opens the Board.
+  expect(within(screen.getByRole('main')).queryAllByRole('button').filter(b => !/^Show \d+ merged$/.test(b.getAttribute('aria-label')))).toEqual([]);
   expect(calls().map(([p]) => p).filter(p => p.endsWith('/config'))).toEqual([]);
 });
 

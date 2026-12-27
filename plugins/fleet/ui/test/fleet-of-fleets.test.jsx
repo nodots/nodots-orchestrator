@@ -128,7 +128,9 @@ test('All fleets: the tiles count every fleet\'s packages', async () => {
   const q54 = within(queued).getByRole('article', { name: 'Q54' });
   expect(q54.textContent).toContain(`fleet ${peer.id}`);
   expect(q54.textContent).toContain('attempt on the peer\'s machine');
-  // Q51 is closed and merged: Merged, whatever its label says.
+  // Q51 is closed and merged: Merged, whatever its label says. Merged is a
+  // collapsed section under the columns; its toggle opens it.
+  fireEvent.click(within(screen.getByRole('region', { name: 'Merged' })).getByRole('button', { name: /^Show Merged/ }));
   expect(within(screen.getByRole('region', { name: 'Merged' })).getByRole('article', { name: 'Q51' }).textContent).toContain(`fleet ${peer.id}`);
   // A peer answers only its packages: nothing here asks it for local state.
   expect(fetchMock.mock.calls.map(c => c[0]).filter(p => p.startsWith(`/api/fleets/${peer.id}/`) && !p.endsWith('/packages'))).toEqual([]);
@@ -173,7 +175,8 @@ test('All fleets: Config switches between fleets, and the peer\'s is read-only',
   const shown = screen.getByRole('region', { name: `config ${peer.id}` });
   expect(shown.textContent).toContain('read-only');
   expect(shown.textContent).toContain('acme/fleet2#5@x');
-  expect(within(screen.getByRole('main')).queryAllByRole('button')).toEqual([]);
+  // No button but the Merged tile, which only opens the Board.
+  expect(within(screen.getByRole('main')).queryAllByRole('button').filter(b => !/^Show \d+ merged$/.test(b.getAttribute('aria-label')))).toEqual([]);
 });
 
 test('a fleet whose packages fail shows its error in its group; the others still show', async () => {

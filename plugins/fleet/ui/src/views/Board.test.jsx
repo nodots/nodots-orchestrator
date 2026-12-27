@@ -70,42 +70,59 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   sessionStorage.clear();
+  window.history.replaceState(null, '', '#');
 });
 
 const column = name => screen.getByRole('region', { name });
 const card = (col, id) => within(column(col)).getByRole('article', { name: id });
+const ids = col => within(column(col)).queryAllByRole('article').map(a => a.getAttribute('aria-label'));
+// The Merged section starts collapsed; merged=1 in the URL fragment opens it.
+const openMerged = () => window.history.replaceState(null, '', '#merged=1');
 
-test('the five columns, in order, Backlog first; no No column region', () => {
+test('the five columns, in order, Backlog then Blocked; Merged is a section under them, not a column', () => {
   render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
   const names = screen.getAllByRole('region').map(r => r.getAttribute('aria-label'));
-  expect(names).toEqual(['Backlog', 'Queued', 'Active', 'Awaiting review', 'Merged']);
+  expect(names).toEqual(['Backlog', 'Blocked', 'Queued', 'Active', 'Awaiting review', 'Merged']);
   expect(screen.queryByRole('region', { name: 'No column' })).toBeNull();
-  expect(screen.getAllByRole('heading', { level: 3 })[0].textContent).toBe('Backlog (2)');
+  expect(screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent))
+    .toEqual(['Backlog (1)', 'Blocked (3)', 'Queued (2)', 'Active (1)', 'Awaiting review (1)']);
 });
 
-test('each package sits in the column of its cell label; blocked sits in active, marked', () => {
+test('each package sits in the column of its place; Blocked holds cell:blocked and faults, Active none of them', () => {
   render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
-  const ids = col => within(column(col)).queryAllByRole('article').map(a => a.getAttribute('aria-label'));
-  expect(ids('Queued')).toEqual(['P1.5', 'P1.7', 'P1.9']);
-  expect(ids('Active')).toEqual(['P1.2', 'P1.8']);
+  expect(ids('Blocked')).toEqual(['P1.8', 'P1.9', 'Z2']);
+  expect(ids('Queued')).toEqual(['P1.5', 'P1.7']);
+  expect(ids('Active')).toEqual(['P1.2']);
   expect(ids('Awaiting review')).toEqual(['P1.3']);
-  expect(ids('Merged')).toEqual(['P1.1']);
-  expect(within(card('Active', 'P1.8')).getByText('blocked')).toBeTruthy();
+  expect(within(card('Blocked', 'P1.8')).getByText('blocked')).toBeTruthy();
   expect(within(card('Active', 'P1.2')).queryByText('blocked')).toBeNull();
 });
 
-test('a package with no column label is in Backlog, never dropped', () => {
+test('a package with no cell: label is in Backlog, never dropped; an unknown label is in Blocked, named', () => {
   render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
-  const ids = within(column('Backlog')).queryAllByRole('article').map(a => a.getAttribute('aria-label'));
-  expect(ids).toEqual(['Z1', 'Z2']);
-  expect(within(card('Backlog', 'Z2')).getByText('unknown label cell:sideways')).toBeTruthy();
+  expect(ids('Backlog')).toEqual(['Z1']);
+  expect(within(card('Blocked', 'Z2')).getByText('unknown label cell:sideways')).toBeTruthy();
+});
+
+test('an open launch-* or unlaunchable alarm puts a package in Blocked, the chip naming it; another alarm does not', () => {
+  const data = { ...packages, packages: [
+    pkg({ id: 'L1', issue: 90, status: 'cell:queued', worker: 'a', alarms: [{ code: 'launch-trust', detail: 'folder not trusted' }] }),
+    pkg({ id: 'L2', issue: 91, status: 'cell:active', worker: 'a', alarms: [{ code: 'unlaunchable', detail: 'x' }] }),
+    pkg({ id: 'L3', issue: 92, status: 'cell:active', worker: 'a', alarms: [{ code: 'stale-session', detail: 'x' }] }),
+  ] };
+  render(<Board fleet={{ id: 'fleet' }} packages={data} />);
+  expect(ids('Blocked')).toEqual(['L1', 'L2']);
+  expect(ids('Active')).toEqual(['L3']);
+  expect(faultChips(card('Blocked', 'L1'))).toEqual(['alarm launch-trust']);
+  // A known label other than cell:blocked is shown, so the operator sees where it was.
+  expect(within(card('Blocked', 'L1')).getByText('cell:queued')).toBeTruthy();
 });
 
 const PR = { repo: 'acme/web', number: 301, head: '3'.repeat(40), state: 'OPEN', isDraft: false, url: 'https://example.invalid/acme/web/pull/301' };
 const chips = el => [...el.querySelectorAll('.MuiChip-root')];
 const faultChips = el => [...el.querySelectorAll('.MuiChip-colorWarning')].map(c => c.textContent);
 
-test('ordinary backlog carries no fault chip; each fault carries one chip naming its reason', () => {
+test('ordinary backlog carries no fault chip; each fault is in Blocked with one chip naming its reason', () => {
   const data = { ...packages, packages: [
     pkg({ id: 'B1', issue: 70, status: null, package: true, depsMerged: false, deps: [{ branch: 'feat/p1-2', id: 'P1.2', issue: 12, merged: false }] }),
     pkg({ id: 'B2', issue: 71, status: null, package: true, problems: ['SCOPE.json block is not JSON'] }),
@@ -113,28 +130,30 @@ test('ordinary backlog carries no fault chip; each fault carries one chip naming
     pkg({ id: 'B4', issue: 73, status: null, package: true, pr: PR }),
   ] };
   render(<Board fleet={{ id: 'fleet' }} packages={data} />);
-  const ids = within(column('Backlog')).queryAllByRole('article').map(a => a.getAttribute('aria-label'));
-  expect(ids).toEqual(['B1', 'B2', 'B3', 'B4']);
+  expect(ids('Backlog')).toEqual(['B1']);
+  expect(ids('Blocked')).toEqual(['B2', 'B3', 'B4']);
   expect(chips(card('Backlog', 'B1'))).toEqual([]);
   expect(within(card('Backlog', 'B1')).getByText('waits on P1.2')).toBeTruthy();
-  expect(faultChips(card('Backlog', 'B2'))).toEqual(['SCOPE.json: SCOPE.json block is not JSON']);
-  expect(faultChips(card('Backlog', 'B3'))).toEqual(['unknown label cell:sideways']);
-  expect(chips(card('Backlog', 'B3'))).toHaveLength(1);
-  expect(faultChips(card('Backlog', 'B4'))).toEqual(['PR #301 has no cell: label']);
+  expect(faultChips(card('Blocked', 'B2'))).toEqual(['SCOPE.json: SCOPE.json block is not JSON']);
+  expect(faultChips(card('Blocked', 'B3'))).toEqual(['unknown label cell:sideways']);
+  expect(chips(card('Blocked', 'B3'))).toHaveLength(1);
+  expect(faultChips(card('Blocked', 'B4'))).toEqual(['PR #301 has no cell: label']);
 });
 
-test('a queued package with SCOPE.json problems keeps its waits-on text and gets no fault chip', () => {
+test('a queued package with SCOPE.json problems is in Blocked, keeps its waits-on text and shows its label', () => {
   render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
-  expect(faultChips(card('Queued', 'P1.9'))).toEqual([]);
-  expect(within(card('Queued', 'P1.9')).getByText('waits on SCOPE.json: SCOPE.json block is not JSON')).toBeTruthy();
+  expect(faultChips(card('Blocked', 'P1.9'))).toEqual(['SCOPE.json: SCOPE.json block is not JSON']);
+  expect(within(card('Blocked', 'P1.9')).getByText('cell:queued')).toBeTruthy();
+  expect(within(card('Blocked', 'P1.9')).getByText('waits on SCOPE.json: SCOPE.json block is not JSON')).toBeTruthy();
 });
 
-test('a closed issue that did not merge is not listed; a closed merged package counts in Merged', () => {
+test('a closed issue that did not merge is not listed; a closed merged package is under Merged', () => {
   const data = { ...packages, packages: [
     pkg({ id: 'C1', issue: 50, state: 'CLOSED', status: 'cell:queued' }),
     pkg({ id: 'C2', issue: 51, state: 'CLOSED', status: null, package: false }),
     pkg({ id: 'C3', issue: 52, state: 'CLOSED', status: 'cell:awaiting-review', merged: true }),
   ] };
+  openMerged();
   render(<Board fleet={{ id: 'fleet' }} packages={data} />);
   expect(screen.queryByRole('article', { name: 'C1' })).toBeNull();
   expect(screen.queryByRole('article', { name: 'C2' })).toBeNull();
@@ -157,9 +176,26 @@ test('an open issue that is not a package is under Not a package, collapsed, nev
   expect(screen.getByRole('button', { name: 'Hide Not a package (1)' }).getAttribute('aria-expanded')).toBe('true');
 });
 
+test('Merged is collapsed; its toggle opens it, writes merged=1, and a reload keeps it open', () => {
+  render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
+  const toggle = within(column('Merged')).getByRole('button', { name: 'Show Merged (1)' });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(ids('Merged')).toEqual([]);
+  fireEvent.click(toggle);
+  expect(ids('Merged')).toEqual(['P1.1']);
+  expect(window.location.hash).toContain('merged=1');
+  const hide = within(column('Merged')).getByRole('button', { name: 'Hide Merged (1)' });
+  expect(hide.getAttribute('aria-expanded')).toBe('true');
+  expect(document.getElementById(hide.getAttribute('aria-controls'))).toBeTruthy();
+  cleanup();
+  render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
+  expect(ids('Merged')).toEqual(['P1.1']);
+});
+
 const line = (el, name) => el.querySelector(`[data-line="${name}"]`);
 
 test('a card shows id, issue, title, worker, PR and stamp', async () => {
+  openMerged();
   render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
   const c = within(card('Merged', 'P1.1'));
   expect(c.getByText('P1.1')).toBeTruthy();
@@ -189,12 +225,12 @@ test('a card is compact: id, issue and chips on line 1; worker, attempt and tier
   expect(line(el, 'pr').getAttribute('title')).toBe('acme/web#201 · stamp web-ci-9 @ 0000000 (stale)');
   expect(within(line(el, 'pr')).getByRole('link', { name: 'acme/web#201' })).toBeTruthy();
 
-  const blocked = card('Active', 'P1.8');
+  const blocked = card('Blocked', 'P1.8');
   expect(line(blocked, 'head').textContent).toBe('P1.8#18blocked');
   expect(line(blocked, 'pr').textContent).toBe('acme/web#202 (draft) · no stamp');
 
-  // In Backlog the fault chip is on line 1, with the id and issue.
-  const odd = card('Backlog', 'Z2');
+  // In Blocked the fault chip is on line 1, with the id and issue.
+  const odd = card('Blocked', 'Z2');
   expect(line(odd, 'head').textContent).toBe('Z2#41unknown label cell:sideways');
 });
 
@@ -207,7 +243,7 @@ test('three waits-on entries show on one line; the details toggle lists all thre
     pkg({ id: 'W1', issue: 80, status: 'cell:queued', worker: 'a', problems, deps: [{ branch: 'feat/p1-2', id: 'P1.2', issue: 12, merged: false }] }),
   ] };
   render(<Board fleet={{ id: 'fleet' }} packages={data} />);
-  const el = card('Queued', 'W1');
+  const el = card('Blocked', 'W1');
   const entries = [`SCOPE.json: ${problems[0]}`, `SCOPE.json: ${problems[1]}`, 'P1.2'];
   expect(line(el, 'waits').textContent).toBe(`waits on ${entries.join(', ')}details`);
   expect(within(el).queryByRole('list')).toBeNull();
@@ -227,7 +263,7 @@ test('three waits-on entries show on one line; the details toggle lists all thre
 
 test('a PR url that is not http(s) is not a link', () => {
   render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
-  const c = within(card('Active', 'P1.8'));
+  const c = within(card('Blocked', 'P1.8'));
   expect(c.queryByRole('link')).toBeNull();
   expect(c.getByText('acme/web#202 (draft)')).toBeTruthy();
 });
@@ -244,13 +280,14 @@ test('a card says what it waits on', () => {
   render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
   expect(within(card('Queued', 'P1.5')).getByText('waits on P1.2')).toBeTruthy();
   expect(within(card('Queued', 'P1.7')).getByText('waits on a worker: label')).toBeTruthy();
-  expect(within(card('Queued', 'P1.9')).getByText('waits on SCOPE.json: SCOPE.json block is not JSON')).toBeTruthy();
+  expect(within(card('Blocked', 'P1.9')).getByText('waits on SCOPE.json: SCOPE.json block is not JSON')).toBeTruthy();
   expect(within(card('Awaiting review', 'P1.3')).getByText('waits on review')).toBeTruthy();
   expect(within(card('Active', 'P1.2')).queryByText(/^waits on/)).toBeNull();
 });
 
 test('a sessions read that fails is shown, and the cards still render', async () => {
   fetchMock.mockImplementation(async () => new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 }));
+  openMerged();
   render(<Board fleet={{ id: 'fleet' }} packages={packages} />);
   expect(await screen.findByText('session expired: open the URL fleet-ui printed')).toBeTruthy();
   expect(card('Merged', 'P1.1')).toBeTruthy();
