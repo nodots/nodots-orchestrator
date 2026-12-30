@@ -13,7 +13,7 @@ import { createInterface } from 'node:readline';
 import { test, expect } from '@playwright/test';
 
 const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..');
-const VIEWS = ['Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config'];
+const VIEWS = ['Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config', 'Now'];
 
 async function freePort() {
   return new Promise((resolve, reject) => {

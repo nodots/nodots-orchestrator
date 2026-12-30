@@ -49,9 +49,9 @@ function pickFleet(value) {
   fireEvent.click(within(screen.getByRole('listbox', { name: 'Fleet' })).getAllByRole('option').find(o => o.getAttribute('data-value') === value));
 }
 
-test('the registry holds six views, Board first', () => {
-  expect(views.map(v => v.label)).toEqual(['Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config']);
-  expect(new Set(views.map(v => v.id)).size).toBe(6);
+test('the registry holds seven views, Board first', () => {
+  expect(views.map(v => v.label)).toEqual(['Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config', 'Now']);
+  expect(new Set(views.map(v => v.id)).size).toBe(7);
 });
 
 test('the app bar has the title, a fleet picker, and Dry run and Run cycle enabled once a fleet is loaded', async () => {
@@ -76,7 +76,7 @@ test('summary tiles count the packages', async () => {
   expect(value('Launchable')).toBe('1');
 });
 
-test('the nav lists six views and each one renders', async () => {
+test('the nav lists seven views and each one renders', async () => {
   const errors = vi.spyOn(console, 'error');
   render(<App />);
   const nav = screen.getByRole('navigation', { name: 'Views' });

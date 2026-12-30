@@ -85,7 +85,7 @@ test('from the Alarms view\'s Fix link, accept trust: the temp CLAUDE_CONFIG_FIL
   await page.goto(url);
   const nav = page.getByRole('navigation', { name: 'Views' });
   // Trust is not in the nav: the Fix link is the way in.
-  await expect(nav.getByRole('button')).toHaveCount(6);
+  await expect(nav.getByRole('button')).toHaveCount(7);
   await expect(nav.getByRole('button', { name: /trust/i })).toHaveCount(0);
   await nav.getByRole('button', { name: 'Alarms' }).click();
   await expect(page.getByRole('heading', { name: 'Alarms', level: 2 })).toBeVisible();
