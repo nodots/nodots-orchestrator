@@ -42,8 +42,12 @@
  *   record   one comment on the epic: "<id> decided (coordinator <login>, <date>): <option>. <note>",
  *            or, from the decide stage, "<id> decided (policy recommended, <date>): <option>."
  *   unpark   in the package worktree: git rm BLOCKER.md, commit that path only,
- *            plain push of the branch (no --force, no --no-verify)
- *   rework   on the package's open PR: "REWORK: <login> @ <pushed head sha>"
+ *            plain push of the branch (no --force, no --no-verify). A
+ *            BLOCKER.md git does not track is deleted, with no commit and no
+ *            push; an absent one changes nothing
+ *   rework   on the package's open PR: "REWORK: <login> @ <pushed head sha>":
+ *            the unpark commit, or origin's head of the branch (fetched) when
+ *            the unpark step pushed nothing
  *   label    add (or remove) one label on the package issue
  *   config   set one key of fleet.config.json through config.saveConfigFile
  *            (validated, the old file kept as <file>.bak-<time>)
@@ -493,6 +497,25 @@ function policyVerdict(cfg, item, counts = {}) {
   return 'apply';
 }
 
+// blockerState(gitBin, file) -> 'tracked' | 'untracked' | 'absent': whether git
+// tracks the BLOCKER.md at file, asked in the file's own directory (inside the
+// session's worktree). Throws EREAD when git cannot say.
+function blockerState(gitBin, file) {
+  if (!fs.existsSync(file)) return 'absent';
+  const r = run(gitBin, ['-C', path.dirname(file), 'ls-files', '--error-unmatch', '--', path.basename(file)], { timeoutMs: 120000 });
+  if (r.status === 0) return 'tracked';
+  if (r.status === 1) return 'untracked';
+  throw readError(`git ls-files ${file}: ${why(r)}`);
+}
+
+// What the unpark step will do with the BLOCKER.md at file, by its state.
+function unparkDetail(gitBin, file) {
+  const st = blockerState(gitBin, file);
+  if (st === 'untracked') return `delete ${file} (untracked): no commit, no push`;
+  if (st === 'absent') return `nothing to remove: ${file} is absent`;
+  return `git rm ${file}, commit it alone, plain push`;
+}
+
 // The plan of one option: its steps, each with what it will do. by, when set,
 // is who decided in place of "coordinator <login>" (POLICY_DECIDER), and the
 // record line ends at the option label: the note is then the resume reason only.
@@ -508,7 +531,7 @@ function plan(cfg, item, key, note, { tracker, now = () => Date.now(), by = null
   const body = `${item.decisionId} decided (${by || `coordinator ${me.login}`}, ${date}): ${label.replace(/[.\s]+$/, '')}.${text && !by ? ` ${text}` : ''}`;
   const steps = o.steps.map(s => {
     if (s.kind === 'record') return { kind: 'record', repo: cfg.repo, issue: cfg.epic, body, detail: `comment on ${cfg.repo}#${cfg.epic}: ${body}` };
-    if (s.kind === 'unpark') return { kind: 'unpark', path: item.blocker.path, detail: `git rm ${item.blocker.path}, commit it alone, plain push` };
+    if (s.kind === 'unpark') return { kind: 'unpark', path: item.blocker.path, detail: unparkDetail(cfg.bins.git, item.blocker.path) };
     if (s.kind === 'rework') return { kind: 'rework', repo: item.pr.repo, pr: item.pr.number, login: me.login, detail: `comment on ${item.pr.repo}#${item.pr.number}: REWORK: ${me.login} @ <the pushed head sha>` };
     if (s.kind === 'label') {
       return s.add
@@ -540,6 +563,13 @@ function runStep(cfg, step, ctx) {
     const head = git(['rev-parse', '--abbrev-ref', 'HEAD']);
     if (head.status !== 0) return { ok: false, error: `git rev-parse in ${session.worktree}: ${why(head)}` };
     if (head.stdout.trim() !== session.branch) return { ok: false, error: `${session.worktree} is on ${head.stdout.trim()}, not ${session.branch}; nothing changed` };
+    let st;
+    try { st = blockerState(cfg.bins.git, step.path); } catch (e) { return { ok: false, error: `${e.message}; nothing changed` }; }
+    if (st === 'absent') return { ok: true, absent: true };
+    if (st === 'untracked') {
+      try { fs.unlinkSync(step.path); } catch (e) { return { ok: false, error: `delete ${step.path}: ${e.message}` }; }
+      return { ok: true, untracked: true };
+    }
     const rm = git(['rm', '-q', '--', rel]);
     if (rm.status !== 0) return { ok: false, error: `git rm ${rel}: ${why(rm)}` };
     const commit = git(['commit', '-q', '-m', `${ctx.item.package}: ${ctx.item.decisionId} decided; BLOCKER.md removed`, '--', rel]);
@@ -551,8 +581,19 @@ function runStep(cfg, step, ctx) {
     return { ok: true, sha };
   }
   if (step.kind === 'rework') {
-    if (!ctx.pushed) return { ok: false, error: 'no pushed head to name: the unpark step did not push' };
-    const body = `REWORK: ${step.login} @ ${ctx.pushed}`;
+    let sha = ctx.pushed;
+    if (!sha) {
+      // The unpark step pushed nothing (BLOCKER.md untracked or absent): the
+      // pushed head is origin's, read after a fetch of the branch.
+      if (!session) return { ok: false, error: 'no pushed head to name: the unpark step did not push, and the item has no session' };
+      const git = args => run(cfg.bins.git, ['-C', session.worktree, ...args], { timeoutMs: 120000 });
+      const fetch = git(['fetch', 'origin', `${session.branch}`]);
+      if (fetch.status !== 0) return { ok: false, error: `no pushed head to name: git fetch origin ${session.branch}: ${why(fetch)}` };
+      const head = git(['rev-parse', '--verify', '-q', `origin/${session.branch}^{commit}`]);
+      if (head.status !== 0 || !head.stdout.trim()) return { ok: false, error: `no pushed head to name: git rev-parse origin/${session.branch}: ${why(head)}` };
+      sha = head.stdout.trim();
+    }
+    const body = `REWORK: ${step.login} @ ${sha}`;
     const r = tracker.prComment(step.repo, step.pr, body);
     return r.ok ? { ok: true, url: r.url || null, body } : { ok: false, error: r.error };
   }
