@@ -249,9 +249,19 @@ function main() {
     process.env.FLEET_ONLY_ISSUE = String(n);
     const { report: r, exit } = runCycle(cfg, { apply: Boolean(flags.apply) });
     const mine = r.launched.filter(l => l.issue === n);
-    const alarms = r.alarms.filter(a => a.issue === n);
+    // The alarms for this issue, and every alarm with no issue: those are the
+    // fleet's own (latched, locked, a failed read) and are why nothing launched.
+    const alarms = r.alarms.filter(a => a.issue === n || a.issue == null);
+    // The cycle raises `latched` only under --apply; a dry run names the latch
+    // too, with the same detail, read from the state the cycle left as it was.
+    if (!flags.apply && !alarms.some(a => a.code === 'latched')) {
+      const latched = new Store(cfg.stateDir).load().latched;
+      if (latched) alarms.push({ code: 'latched', detail: `stop condition fired at ${latched.at} after ${latched.streak} cycles without movement; run \`fleet resume --reason <text>\`` });
+    }
     process.stdout.write(JSON.stringify({ cycleId: r.cycleId, launched: mine, alarms, dryRun: r.dryRun }, null, 2) + '\n');
-    process.exit(mine.length ? EXIT.ok : (alarms.length ? EXIT.internal : exit));
+    // A launch: 0, whatever alarms are listed. Else an alarm for the issue:
+    // internal. Else the cycle's own exit (78 latched, 79 locked).
+    process.exit(mine.length ? EXIT.ok : (alarms.some(a => a.issue === n) ? EXIT.internal : exit));
   }
 
   if (cmd === 'claim') {
