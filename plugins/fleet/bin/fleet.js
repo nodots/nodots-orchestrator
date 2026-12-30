@@ -27,6 +27,9 @@
  *                                                       packages), each with its options and the recommended one
  *   fleet unblock apply --item <id> --option <key> [--note <text>] [--apply]
  *                                                       the plan of one decision; dry run unless --apply
+ *   fleet journal [--json] [--limit <n>] [--issue <n>] [--since <iso>]
+ *                                                       the journal (<stateDir>/events.jsonl), oldest first, one
+ *                                                       line per event; --json prints { events, skipped }; read-only
  *   fleet export [--config <file>] [--out <file> | --dry-run] [--host <label>]
  *                                                       one fleet-snapshot/1 of this fleet, local paths, pids and
  *                                                       tokens removed: --out writes it (0600), --dry-run prints it
@@ -62,7 +65,7 @@ function parse(argv) {
     if (a.startsWith('--')) {
       const k = a.slice(2);
       const next = argv[i + 1];
-      if (['config', 'reason', 'issue', 'interval', 'target', 'out', 'host', 'item', 'option', 'note'].includes(k)) { out.flags[k] = next; i++; if (k === 'config') out.configs.push(next); }
+      if (['config', 'reason', 'issue', 'interval', 'target', 'out', 'host', 'item', 'option', 'note', 'limit', 'since'].includes(k)) { out.flags[k] = next; i++; if (k === 'config') out.configs.push(next); }
       else out.flags[k] = true;
     } else out._.push(a);
   }
@@ -420,6 +423,47 @@ function main() {
     process.stdout.write(JSON.stringify(r.report, null, 2) + '\n');
     process.stderr.write(`fleet unblock: ${r.summary}\n`);
     process.exit(r.exit);
+  }
+
+  if (cmd === 'journal') {
+    // src/journal.js read: what the exceptions' record holds (J0.10), the read
+    // GET /api/fleets/:id/journal makes. Read-only. --limit keeps the newest n
+    // of what --issue and --since keep; with none, every event. An unknown
+    // flag is refused, as unblock's are.
+    const allowed = ['json', 'limit', 'issue', 'since', 'config'];
+    const unknown = Object.keys(flags).filter(k => !allowed.includes(k));
+    const count = k => typeof flags[k] === 'string' && /^[1-9]\d*$/.test(flags[k]) && Number.isSafeInteger(Number(flags[k]));
+    const bad = [];
+    if (unknown.length) bad.push(`unknown option ${unknown.map(k => `--${k}`).join(', ')}`);
+    if (pos.length !== 1) bad.push(`unexpected argument ${pos.slice(1).map(a => JSON.stringify(a)).join(', ')}`);
+    for (const k of ['limit', 'issue']) if (k in flags && !count(k)) bad.push(`--${k} takes a positive integer`);
+    if ('since' in flags && (typeof flags.since !== 'string' || Number.isNaN(Date.parse(flags.since)))) bad.push('--since takes an ISO 8601 time');
+    if (bad.length) {
+      for (const b of bad) process.stderr.write(`fleet journal: ${b}\n`);
+      process.stderr.write('fleet journal: usage: fleet journal [--json] [--limit <n>] [--issue <n>] [--since <iso>]\n');
+      process.exit(EXIT.usage);
+    }
+    const cfg = config(flags);
+    const r = require('../src/journal').read(cfg.stateDir, {
+      since: flags.since,
+      issue: 'issue' in flags ? Number(flags.issue) : undefined,
+      limit: 'limit' in flags ? Number(flags.limit) : undefined,
+    });
+    if (flags.json) process.stdout.write(JSON.stringify(r, null, 2) + '\n');
+    else {
+      // One line per event: a line break in a note or a detail is a space.
+      const flat = v => String(v).replace(/\s*[\r\n]+\s*/g, ' ');
+      for (const e of r.events) {
+        const what = [e.issue !== undefined && e.issue !== null ? `#${e.issue}` : null, e.package].filter(Boolean).join(' ');
+        const parts = [e.at, e.type, e.key, what,
+          e.by ? `by ${e.by}` : null,
+          e.option ? `${e.option}${e.label ? ` (${e.label})` : ''}` : null,
+          e.note, e.detail];
+        process.stdout.write(parts.filter(p => p !== undefined && p !== null && p !== '').map(flat).join('  ') + '\n');
+      }
+      if (r.skipped) process.stderr.write(`fleet journal: ${r.skipped} line${r.skipped === 1 ? '' : 's'} skipped: not an event (a torn line)\n`);
+    }
+    process.exit(EXIT.ok);
   }
 
   if (cmd === 'export') {

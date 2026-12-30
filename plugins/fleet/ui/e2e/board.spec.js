@@ -211,9 +211,11 @@ test('G0.8: a Blocked card says what it waits on; the launch-trust card\'s link 
   await expect(page.getByRole('region', { name: 'Active' }).locator('[data-line="decision"]')).toHaveCount(0);
 
   const other = blocked.getByRole('article', { name: 'P1.8', exact: true }).locator('[data-line="decision"]');
+  // The unlaunchable alarm is an item of the fleet's unblock list: once that
+  // read has answered, the card is an ask, decided in the unblock wizard.
+  await expect(other).toHaveAttribute('data-kind', 'ask');
   await expect(other.locator('[data-decision]')).toHaveText(unlaunchable.detail);
-  const alarmsHref = await other.getByRole('link', { name: 'Open alarm unlaunchable for P1.8' }).getAttribute('href');
-  expect(new URLSearchParams(alarmsHref.slice(1)).get('view')).toBe('alarms');
+  await expect(other.getByRole('button', { name: 'Decide P1.8 unlaunchable' })).toBeVisible();
 
   // P1.9's SCOPE.json does not parse: its link is its issue on the tracker,
   // the URL the server put on the row.
