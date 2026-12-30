@@ -4,7 +4,9 @@
 // package through `fleet launch <issue> --apply` (U-D4), as a child through the
 // action runner of U2.1: one action per fleet at a time (409 naming the running
 // one), each run logged to <stateDir>/ui-actions.jsonl. Answers the run's
-// result, as the other actions do (routes/actions.js).
+// result, as the other actions do (routes/actions.js). A run that launched
+// nothing also answers `reason` (J0.4): the detail of the alarm that stopped
+// it, or null.
 //
 // Refused before anything runs or is logged:
 //   400  the body has no issue that is a positive integer
@@ -40,6 +42,24 @@ function whyNot(p, ownedIds) {
   return out.length ? out : ['the read model does not mark it launchable'];
 }
 
+// Whether the run launched: `fleet launch` lists only this issue's launches.
+function launchedIn(result) {
+  const report = result && result.report;
+  return Boolean(report && Array.isArray(report.launched) && report.launched.length);
+}
+
+// Why a run launched nothing, from the alarms `fleet launch` printed: the
+// detail of the first alarm with no issue (the fleet's own: latched, locked, a
+// failed read), else of the first alarm for the issue, else null. A run with no
+// report, or whose alarms carry no detail, has no reason here; its exit and
+// its output tails are in the result.
+function reasonOf(result, issue) {
+  const report = result && result.report;
+  const alarms = report && Array.isArray(report.alarms) ? report.alarms.filter(a => a && typeof a === 'object') : [];
+  const a = alarms.find(x => x.issue == null) || alarms.find(x => x.issue === issue);
+  return a && typeof a.detail === 'string' ? a.detail : null;
+}
+
 module.exports = [
   {
     method: 'POST',
@@ -54,7 +74,8 @@ module.exports = [
       const p = (await model.packages(fleet, { refresh: true })).packages.find(r => r.issue === issue);
       if (!p) throw httpError(404, `#${issue} is not a package of epic #${fleet.config.epic}`);
       if (!p.launchable) throw httpError(409, `${p.id} (#${issue}) is not launchable: ${whyNot(p, fleet.config.ownedIds).join('; ')}`);
-      return runExclusive(fleet, 'launch', () => runFleet(fleet, ['launch', String(issue), '--apply']));
+      const result = await runExclusive(fleet, 'launch', () => runFleet(fleet, ['launch', String(issue), '--apply']));
+      return launchedIn(result) ? result : { ...result, reason: reasonOf(result, issue) };
     },
   },
 ];
