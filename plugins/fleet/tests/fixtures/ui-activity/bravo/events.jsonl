@@ -1,0 +1,2 @@
+{"at":"2026-12-20T14:59:00.000Z","type":"acknowledged","key":"held:8","issue":8,"package":"B2.2","by":"ken","option":"hold","label":"Keep holding"}
+{"at":"2026-12-20T15:00:00.000Z","type":"failed","key":"held:8","issue":8,"package":"B2.2","by":"ken","option":"release","label":"Release","detail":"step 1 (label): boom"}

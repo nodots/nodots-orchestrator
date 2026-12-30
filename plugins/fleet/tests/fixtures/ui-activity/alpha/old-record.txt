@@ -1,0 +1,1 @@
+this record is not JSON: a read that opens it fails

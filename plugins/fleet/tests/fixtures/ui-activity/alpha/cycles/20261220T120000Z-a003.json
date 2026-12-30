@@ -1,0 +1,12 @@
+{
+  "cycleId": "20261220T120000Z-a003",
+  "at": "2026-12-20T12:00:00.000Z",
+  "dryRun": false,
+  "outcome": "movement",
+  "movement": [
+    { "package": "A1.1", "issue": 4, "artifact": { "type": "merged", "ref": "abc1234def", "detail": "acme/api#40 into development at 1234567" } }
+  ],
+  "alarms": [],
+  "escalations": [],
+  "latched": null
+}
