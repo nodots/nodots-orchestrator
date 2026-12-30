@@ -1,0 +1,176 @@
+{
+  "about": "The five rows of the table in #559 on one local fleet, plus one package in CI that needs nobody. inbox is the GET /api/inbox answer (J0.10); packages, sessions, configs and blockers are keyed by fleet id and hold the answers of GET /api/fleets/:id/packages (rows as A0.1 gives them), /sessions, /config and /blockers (A0.7).",
+  "now": "2026-12-27T12:00:00.000Z",
+  "fleets": [
+    {
+      "id": "web",
+      "peer": false,
+      "file": "/fixture/web.config.json",
+      "repo": "acme/host",
+      "epic": 100,
+      "color": "#1565c0",
+      "targets": ["acme/web"],
+      "workers": { "a": "local", "x": "external" },
+      "stateDir": "/fixture/state/web"
+    }
+  ],
+  "inbox": {
+    "items": [
+      {
+        "id": "latched",
+        "source": "latch",
+        "decisionId": "latched",
+        "issue": null,
+        "package": null,
+        "title": null,
+        "url": null,
+        "gate": false,
+        "since": "2026-12-27T08:00:00.000Z",
+        "latch": { "at": "2026-12-27T08:00:00.000Z", "streak": 3, "reason": "3 consecutive cycles without movement" },
+        "class": "resume",
+        "question": "The fleet is latched (since 2026-12-27T08:00:00.000Z): 3 consecutive cycles without movement. No cycle runs until it is resumed.",
+        "decideBy": null,
+        "costOfWaiting": "every cycle exits 78 (latched) and does nothing",
+        "optionsParsed": true,
+        "recommended": "resume",
+        "options": [
+          { "key": "resume", "label": "Resume", "steps": [{ "kind": "record" }, { "kind": "resume" }], "noteRequired": true },
+          { "key": "stay", "label": "Stay latched", "steps": [{ "kind": "record" }], "hold": true }
+        ],
+        "fleet": "web",
+        "readOnly": false,
+        "raisedAt": "2026-12-27T08:00:00.000Z"
+      },
+      {
+        "id": "held:11",
+        "source": "held",
+        "decisionId": "W1.1 hold",
+        "issue": 11,
+        "package": "W1.1",
+        "title": "W1.1 queue names",
+        "url": "https://github.com/acme/host/issues/11",
+        "gate": false,
+        "since": null,
+        "class": "scope",
+        "held": { "dependsOn": [], "dependencyLine": null, "depsMerged": true },
+        "question": "W1.1 is open without agent-ready.",
+        "decideBy": null,
+        "costOfWaiting": null,
+        "optionsParsed": true,
+        "recommended": "ready",
+        "options": [
+          { "key": "ready", "label": "Add agent-ready now", "steps": [{ "kind": "record" }, { "kind": "label", "add": "agent-ready" }] },
+          { "key": "hold", "label": "Keep held", "steps": [{ "kind": "record" }], "hold": true }
+        ],
+        "fleet": "web",
+        "readOnly": false,
+        "raisedAt": null
+      }
+    ],
+    "fleets": [{ "id": "web", "count": 2, "lock": null, "error": null }]
+  },
+  "packages": {
+    "web": {
+      "fleet": "web",
+      "fetchedAt": "2026-12-27T11:59:30.000Z",
+      "edges": [],
+      "lock": null,
+      "packages": [
+        {
+          "id": "W1.1", "issue": 11, "title": "W1.1 queue names", "url": "https://github.com/acme/host/issues/11",
+          "state": "OPEN", "status": null, "worker": "a", "phase": "Phase 1", "branch": "feat/w1-1-queue-names",
+          "dependsOn": [], "problems": [], "pr": null, "stamp": null, "merged": false, "session": false,
+          "lastActivity": { "kind": "label", "text": "labeled worker:a", "at": "2026-12-20T09:00:00.000Z" },
+          "alarms": [], "package": true, "deps": [], "depsMerged": true, "launchable": false
+        },
+        {
+          "id": "W1.2", "issue": 12, "title": "W1.2 admin names", "url": "https://github.com/acme/host/issues/12",
+          "state": "OPEN", "status": "cell:awaiting-review", "worker": "a", "phase": "Phase 1", "branch": "feat/w1-2-admin-names",
+          "dependsOn": [], "problems": [],
+          "pr": {
+            "repo": "acme/web", "number": 42, "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "state": "OPEN", "isDraft": false,
+            "url": "https://example.invalid/acme/web/pull/42", "base": "main",
+            "ci": { "state": "SUCCESS", "pass": 5, "fail": 0, "pending": 0 }, "ready": true
+          },
+          "stamp": null, "merged": false, "session": true,
+          "lastActivity": { "kind": "pr", "text": "PR #42 opened", "at": "2026-12-26T10:00:00.000Z" },
+          "alarms": [], "package": true, "deps": [], "depsMerged": true, "launchable": false
+        },
+        {
+          "id": "W1.3", "issue": 13, "title": "W1.3 row actions", "url": "https://github.com/acme/host/issues/13",
+          "state": "OPEN", "status": "cell:awaiting-review", "worker": "a", "phase": "Phase 1", "branch": "feat/w1-3-row-actions",
+          "dependsOn": [], "problems": [],
+          "pr": {
+            "repo": "acme/web", "number": 43, "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "state": "OPEN", "isDraft": false,
+            "url": "https://example.invalid/acme/web/pull/43", "base": "main",
+            "ci": { "state": "FAILURE", "pass": 4, "fail": 1, "pending": 0 }, "ready": true
+          },
+          "stamp": null, "merged": false, "session": true,
+          "lastActivity": { "kind": "pr", "text": "PR #43 opened", "at": "2026-12-17T10:00:00.000Z" },
+          "alarms": [], "package": true, "deps": [], "depsMerged": true, "launchable": false
+        },
+        {
+          "id": "W1.4", "issue": 14, "title": "W1.4 label types", "url": "https://github.com/acme/host/issues/14",
+          "state": "OPEN", "status": "cell:active", "worker": "a", "phase": "Phase 1", "branch": "feat/w1-4-label-types",
+          "dependsOn": [], "problems": [], "pr": null, "stamp": null, "merged": false, "session": true,
+          "lastActivity": { "kind": "label", "text": "labeled cell:active", "at": "2026-12-27T11:50:00.000Z" },
+          "alarms": [], "package": true, "deps": [], "depsMerged": true, "launchable": false
+        },
+        {
+          "id": "W1.5", "issue": 15, "title": "W1.5 exports", "url": "https://github.com/acme/host/issues/15",
+          "state": "OPEN", "status": "cell:awaiting-review", "worker": "a", "phase": "Phase 1", "branch": "feat/w1-5-exports",
+          "dependsOn": [], "problems": [],
+          "pr": {
+            "repo": "acme/web", "number": 45, "head": "cccccccccccccccccccccccccccccccccccccccc", "state": "OPEN", "isDraft": false,
+            "url": "https://example.invalid/acme/web/pull/45", "base": "main",
+            "ci": { "state": "PENDING", "pass": 1, "fail": 0, "pending": 4 }, "ready": true
+          },
+          "stamp": null, "merged": false, "session": true,
+          "lastActivity": { "kind": "pr", "text": "PR #45 opened", "at": "2026-12-27T11:55:00.000Z" },
+          "alarms": [], "package": true, "deps": [], "depsMerged": true, "launchable": false
+        }
+      ]
+    }
+  },
+  "sessions": {
+    "web": {
+      "stateDir": "/fixture/state/web",
+      "streak": 3,
+      "latched": { "at": "2026-12-27T08:00:00.000Z", "streak": 3, "reason": "3 consecutive cycles without movement" },
+      "lastCycleId": "20261227T080000Z-aaaa",
+      "unposted": [],
+      "dispatches": {},
+      "sessions": [
+        { "id": "W1.2", "issue": 12, "branch": "feat/w1-2-admin-names", "worker": "a", "status": "closed", "outcome": "pr", "pid": 4102, "alive": false },
+        { "id": "W1.3", "issue": 13, "branch": "feat/w1-3-row-actions", "worker": "a", "status": "closed", "outcome": "pr", "pid": 4103, "alive": false },
+        { "id": "W1.4", "issue": 14, "branch": "feat/w1-4-label-types", "worker": "a", "status": "closed", "outcome": "failed", "pid": 4104, "alive": false },
+        { "id": "W1.5", "issue": 15, "branch": "feat/w1-5-exports", "worker": "a", "status": "closed", "outcome": "pr", "pid": 4105, "alive": false }
+      ]
+    }
+  },
+  "configs": {
+    "web": {
+      "file": "/fixture/web.config.json",
+      "raw": {},
+      "loaded": {
+        "repo": "acme/host",
+        "epic": 100,
+        "workers": { "a": { "mode": "local" }, "x": { "mode": "external" } },
+        "targets": [{ "repo": "acme/web", "localPath": "/fixture/clones/web", "defaultBranch": "main", "autoMerge": false }]
+      }
+    }
+  },
+  "blockers": {
+    "web": {
+      "blockers": [
+        {
+          "issue": 14,
+          "package": "W1.4",
+          "path": "/fixture/worktrees/web-w1-4/BLOCKER.md",
+          "recognized": false,
+          "text": "# BLOCKER: W1.4\n\nThe label types are not in the schema yet.\n"
+        }
+      ]
+    }
+  }
+}
