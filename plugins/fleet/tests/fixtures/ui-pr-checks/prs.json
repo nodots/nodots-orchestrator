@@ -1,0 +1,92 @@
+[
+  {
+    "number": 301,
+    "title": "[READY]: C1.1 green",
+    "body": "Closes acme/host#41",
+    "state": "OPEN",
+    "headRefName": "feat/c1-1",
+    "headRefOid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "baseRefName": "development",
+    "isDraft": false,
+    "url": "https://example.invalid/acme/web/pull/301",
+    "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS", "contexts": {
+      "checkRunCountsByState": [{ "state": "SUCCESS", "count": 3 }, { "state": "SKIPPED", "count": 1 }, { "state": "NEUTRAL", "count": 1 }],
+      "statusContextCountsByState": [{ "state": "SUCCESS", "count": 1 }] } } } }] }
+  },
+  {
+    "number": 302,
+    "title": "[READY]: C1.2 red",
+    "body": "Closes acme/host#42",
+    "state": "OPEN",
+    "headRefName": "feat/c1-2",
+    "headRefOid": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+    "isDraft": false,
+    "url": "https://example.invalid/acme/web/pull/302",
+    "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "FAILURE", "contexts": {
+      "checkRunCountsByState": [{ "state": "SUCCESS", "count": 2 }, { "state": "FAILURE", "count": 1 }],
+      "statusContextCountsByState": [{ "state": "ERROR", "count": 1 }] } } } }] }
+  },
+  {
+    "number": 303,
+    "title": "[WIP]: C1.3 running",
+    "body": "Closes acme/host#43",
+    "state": "OPEN",
+    "headRefName": "feat/c1-3",
+    "headRefOid": "a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3",
+    "isDraft": false,
+    "url": "https://example.invalid/acme/web/pull/303",
+    "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "PENDING", "contexts": {
+      "checkRunCountsByState": [{ "state": "SUCCESS", "count": 1 }, { "state": "IN_PROGRESS", "count": 1 }, { "state": "QUEUED", "count": 1 }],
+      "statusContextCountsByState": [{ "state": "PENDING", "count": 1 }] } } } }] }
+  },
+  {
+    "number": 304,
+    "title": "[BLOCKED]: C1.4 no checks",
+    "body": "Closes acme/host#44",
+    "state": "OPEN",
+    "headRefName": "feat/c1-4",
+    "headRefOid": "a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4",
+    "isDraft": false,
+    "url": "https://example.invalid/acme/web/pull/304",
+    "commits": { "nodes": [{ "commit": { "statusCheckRollup": null } }] }
+  },
+  {
+    "number": 305,
+    "title": "[READY]: C1.5 cancelled",
+    "body": "Closes acme/host#45",
+    "state": "OPEN",
+    "headRefName": "feat/c1-5",
+    "headRefOid": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+    "isDraft": false,
+    "url": "https://example.invalid/acme/web/pull/305",
+    "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "FAILURE", "contexts": {
+      "checkRunCountsByState": [{ "state": "SUCCESS", "count": 1 }, { "state": "CANCELLED", "count": 1 }, { "state": "TIMED_OUT", "count": 1 }, { "state": "ACTION_REQUIRED", "count": 1 }],
+      "statusContextCountsByState": [] } } } }] }
+  },
+  {
+    "number": 306,
+    "title": "[READY]: C1.6 unknown state",
+    "body": "Closes acme/host#46",
+    "state": "OPEN",
+    "headRefName": "feat/c1-6",
+    "headRefOid": "a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6",
+    "isDraft": false,
+    "url": "https://example.invalid/acme/web/pull/306",
+    "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS", "contexts": {
+      "checkRunCountsByState": [{ "state": "SUCCESS", "count": 1 }, { "state": "NOT_A_STATE_YET", "count": 2 }],
+      "statusContextCountsByState": [{ "state": "ALSO_NEW", "count": 1 }] } } } }] }
+  },
+  {
+    "number": 307,
+    "title": "[READY]: C1.7 draft",
+    "body": "Closes acme/host#47",
+    "state": "OPEN",
+    "headRefName": "feat/c1-7",
+    "headRefOid": "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+    "isDraft": true,
+    "url": "https://example.invalid/acme/web/pull/307",
+    "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS", "contexts": {
+      "checkRunCountsByState": [{ "state": "SUCCESS", "count": 2 }],
+      "statusContextCountsByState": [] } } } }] }
+  }
+]

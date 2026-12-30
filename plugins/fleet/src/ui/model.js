@@ -88,6 +88,40 @@ function prForBranch(pulls, branch) {
   return mine.reduce((best, p) => (!best || p.number > best.number ? p : best), null);
 }
 
+// Check-run and status-context states, by the bucket a row counts them in. A
+// state this map does not name counts as pending (ciOf), so a state GitHub
+// adds later never reads as green. COMPLETED, a check run with no conclusion,
+// is left out for that reason.
+const CI_BUCKET = {
+  SUCCESS: 'pass', NEUTRAL: 'pass', SKIPPED: 'pass',
+  FAILURE: 'fail', ERROR: 'fail', TIMED_OUT: 'fail', CANCELLED: 'fail', ACTION_REQUIRED: 'fail', STARTUP_FAILURE: 'fail', STALE: 'fail',
+  QUEUED: 'pending', IN_PROGRESS: 'pending', PENDING: 'pending', WAITING: 'pending', EXPECTED: 'pending', REQUESTED: 'pending',
+};
+
+// ciOf(pr) -> { state, pass, fail, pending } | null: the head commit's check
+// rollup (tracker.js PR_FIELDS). state is the forge's rollup state, as given;
+// the counts are of check runs and status contexts together. null when the
+// read carries no rollup: a head with no checks, or a Gitea PR, whose rollup
+// costs one request per PR (forge/gitea.js listOpenPullsForReview).
+function ciOf(pr) {
+  const nodes = pr && pr.commits && Array.isArray(pr.commits.nodes) ? pr.commits.nodes : [];
+  const last = nodes[nodes.length - 1];
+  const roll = last && last.commit ? last.commit.statusCheckRollup : null;
+  if (!roll || typeof roll.state !== 'string') return null;
+  const ctx = roll.contexts || {};
+  const out = { state: roll.state, pass: 0, fail: 0, pending: 0 };
+  for (const list of [ctx.checkRunCountsByState, ctx.statusContextCountsByState]) {
+    for (const { state, count } of Array.isArray(list) ? list : []) out[CI_BUCKET[state] || 'pending'] += count;
+  }
+  return out;
+}
+
+// Whether a PR is offered for merge: its title starts [READY]: (the prefix
+// verify.js retitles to and from) and it is not a draft. Its checks are ci.
+function readyOf(pr) {
+  return /^\[READY\]:/.test(String(pr.title || '')) && !pr.isDraft;
+}
+
 // The last VERIFIED stamp in a PR's comments, in comment order, whatever sha it
 // names; current when that sha is the PR's head.
 function lastStamp(stampMod, comments, headSha) {
@@ -95,6 +129,14 @@ function lastStamp(stampMod, comments, headSha) {
   let last = null;
   for (const c of comments) for (const m of String(c.body || '').matchAll(all)) last = { suite: m[1], sha: m[2] };
   return last && { ...last, current: last.sha === headSha };
+}
+
+// A drop snapshot row's pr, with the fields a snapshot from before A0.1 lacks
+// as null. A field the snapshot has is kept as the fleet's machine built it.
+function dropPr(pr) {
+  if (!pr || typeof pr !== 'object') return null;
+  const had = k => (pr[k] === undefined ? null : pr[k]);
+  return { ...pr, base: had('base'), ci: had('ci'), ready: had('ready') };
 }
 
 // The open alarms by issue, Map<issue number, [{ code, detail }]>, of a list
@@ -145,7 +187,12 @@ function rowsOf(data, { stampMod, ownedIds, sessions, alarms = new Map(), tracke
       branch: typeof sc.branch === 'string' ? sc.branch : null,
       dependsOn: Array.isArray(sc.dependsOn) ? sc.dependsOn : [],
       problems: d.problems,
-      pr: pr && { repo: pr.repo, number: pr.number, head: pr.headRefOid, state: String(pr.state).toUpperCase(), isDraft: Boolean(pr.isDraft), url: pr.url },
+      // base: the branch the PR targets. ci: its head's checks (ciOf), null
+      // when the forge gives none. ready: titled [READY]: and no draft (A0.1).
+      pr: pr && {
+        repo: pr.repo, number: pr.number, head: pr.headRefOid, state: String(pr.state).toUpperCase(), isDraft: Boolean(pr.isDraft), url: pr.url,
+        base: typeof pr.baseRefName === 'string' && pr.baseRefName ? pr.baseRefName : null, ci: ciOf(pr), ready: readyOf(pr),
+      },
       stamp: pr ? lastStamp(stampMod, data.comments[`${pr.repo}#${pr.number}`] || [], pr.headRefOid) : null,
       // Merged: the sync's cell:merged label, or the package PR merged.
       merged: status === 'cell:merged' || Boolean(pr && String(pr.state).toUpperCase() === 'MERGED'),
@@ -407,7 +454,9 @@ function createModel({ now = () => Date.now(), ttlMs = TTL_MS, peerReader = peer
       drop: true,
       // url: the snapshot's, as the fleet's machine built it. A snapshot from
       // before rows had one answers null: its forge is not known here.
-      packages: s.packages.packages.map(r => ({ ...r, url: typeof r.url === 'string' ? r.url : null, lastActivity: r.lastActivity || null, alarms: open.get(r.issue) || [], launchable: false })),
+      // pr: the snapshot's. One from before a pr had base, ci and ready (A0.1)
+      // answers each as null: the PR's title and checks are not known here.
+      packages: s.packages.packages.map(r => ({ ...r, url: typeof r.url === 'string' ? r.url : null, pr: dropPr(r.pr), lastActivity: r.lastActivity || null, alarms: open.get(r.issue) || [], launchable: false })),
       edges: s.packages.edges,
       snapshot: { host: s.host, at: s.at, ageSeconds, stale: ageSeconds > minutes * 60 },
     };

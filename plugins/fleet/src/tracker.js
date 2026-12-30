@@ -7,7 +7,8 @@
  * forge/gitea.js, the same reads and writes over its REST API:
  *   reads:  issue list (with bodies, filtered to the program label when the
  *           config names one), issue view, the PRs on given head branches (one
- *           GraphQL query per HEADS_PER_QUERY branches), the open PRs against
+ *           GraphQL query per HEADS_PER_QUERY branches, each PR with its head
+ *           commit's check rollup; a Gitea PR has none), the open PRs against
  *           one base with their checks, comments and labels (the ready stage),
  *           PR view, PR checks, issue comments, an issue's timeline (who
  *           applied each label), the last activity on issues and PRs (one
@@ -36,7 +37,12 @@ const PAGE_LIMIT = Number(process.env.FLEET_PAGE_LIMIT || 1000);
 // text. A branch with more than PRS_PER_HEAD PRs is an error, not a cut list.
 const HEADS_PER_QUERY = 50;
 const PRS_PER_HEAD = 20;
-const PR_FIELDS = 'number title body state headRefName headRefOid isDraft url baseRefName';
+// The head commit's check rollup rides along, for the UI's rows (ui/model.js
+// ciOf): its state, and the count of check runs and of status contexts in each
+// state. contexts(first:1) is the connection the counts hang on; no context
+// node is read. No request per PR.
+const PR_FIELDS = 'number title body state headRefName headRefOid isDraft url baseRefName '
+  + 'commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:1){checkRunCountsByState{state count} statusContextCountsByState{state count}}}}}}';
 const COMMENT_PRS_PER_QUERY = 50;
 const COMMENTS_PER_PR = 100;
 
