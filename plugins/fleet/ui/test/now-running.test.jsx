@@ -139,7 +139,8 @@ test('a null config leaves out the slots and the timeout', () => {
   });
   const [line] = sessionLines();
   expect(line.textContent).toContain('8 h 20 min');
-  expect(line.textContent).not.toMatch(/ of |timeout/);
+  // The row's title has an " of " of its own.
+  expect(line.textContent).not.toMatch(/8 h 20 min of|timeout/);
   expect(line.hasAttribute('data-timeout')).toBe(false);
   expect(fleetLine('web').textContent).not.toMatch(/launchable|slot/);
 });
