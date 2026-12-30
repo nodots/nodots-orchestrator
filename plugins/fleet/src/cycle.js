@@ -198,6 +198,9 @@ function epicStage({ cfg, apply, tracker, store, state, first, merged, pending, 
 // step stops that item and raises decision-policy-failed; the stage goes on.
 // Records r.decided = [{ id, issue, package, option, label, class }] and
 // r.decideNotes. A dry run lists the would-be decisions and changes nothing.
+// Under --apply each decision is journaled around its plan
+// (unblock.applyJournaled, J0.8): answered by "policy recommended", then
+// applied or failed; a journal write that throws goes to r.journalError.
 // Returns whether the state changed.
 function decideStage({ cfg, apply, state, store, tracker, alarm, r }) {
   r.decided = [];
@@ -229,7 +232,8 @@ function decideStage({ cfg, apply, state, store, tracker, alarm, r }) {
     counts[key] = (counts[key] || 0) + 1;
     const row = { id: it.id, issue: it.issue, package: it.package, option: it.recommended, label: p.option.label, class: it.class };
     if (!apply) { r.decided.push(row); return 'applied'; }
-    const out = unblockMod.applyPlan(cfg, it, p, { state, tracker, configFile: null });
+    const out = unblockMod.applyJournaled(cfg, it, p, { state, tracker, configFile: null, cycleId: r.cycleId });
+    if (out.journalError && !r.journalError) r.journalError = out.journalError;
     state.policyDecisions = { ...counts };
     changed = true;
     if (!out.ok) {
@@ -270,7 +274,9 @@ function decideStage({ cfg, apply, state, store, tracker, alarm, r }) {
 // failed step raises refusal-redispatch-failed. Without a PR, the session is
 // closed and an unpark request returned, so this cycle's launch stage
 // re-dispatches it; with one, the rework line does. A dry run lists, applies
-// nothing. Returns the requests.
+// nothing. Under --apply the re-dispatch is journaled around its plan
+// (unblock.applyJournaled, J0.8): answered by "fleet", then applied or failed;
+// a journal write that throws goes to r.journalError. Returns the requests.
 function refusalStage({ cfg, apply, state, tracker, pulls, reaped, alarm, r }) {
   r.refused = [];
   const requests = [];
@@ -310,7 +316,8 @@ function refusalStage({ cfg, apply, state, tracker, pulls, reaped, alarm, r }) {
       continue;
     }
     if (!apply) continue;
-    const out = unblockMod.applyPlan(cfg, item, p, { state, tracker, configFile: null });
+    const out = unblockMod.applyJournaled(cfg, item, p, { state, tracker, configFile: null, cycleId: r.cycleId });
+    if (out.journalError && !r.journalError) r.journalError = out.journalError;
     if (!out.ok) { alarm('refusal-redispatch-failed', out.summary, s.issue); continue; }
     state.refusalRedispatch = { ...(state.refusalRedispatch || {}), [s.id]: [...done, ...rules] };
     const at = new Date().toISOString();
@@ -360,8 +367,9 @@ function exceptionsOf(report, state, packageOf = () => null) {
 // the key removed. A cycle that is not full (an early return, a `fleet launch`
 // cycle) did not evaluate every exception, so it only adds. The map changes
 // only after the line is written. A write that throws stops here: the message
-// goes to r.journalError, the cycle goes on, and the keys not written are
-// tried again by the next cycle.
+// goes to r.journalError (the first of the cycle is kept: a policy stage may
+// have set it, J0.8), the cycle goes on, and the keys not written are tried
+// again by the next cycle.
 function journalExceptions({ cfg, state, r, full, packageOf = () => null }) {
   const open = exceptionsOf(r, state, packageOf);
   const map = { ...(state.openExceptions || {}) };
@@ -389,7 +397,7 @@ function journalExceptions({ cfg, state, r, full, packageOf = () => null }) {
       }
     }
   } catch (e) {
-    r.journalError = e.message;
+    if (!r.journalError) r.journalError = e.message;
   }
   return changed;
 }
