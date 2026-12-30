@@ -1,0 +1,65 @@
+[
+  {
+    "number": 1,
+    "title": "Fixture epic: PR checks on rows",
+    "state": "OPEN",
+    "labels": ["epic"],
+    "body": "The epic. It has no **Part of** line, so it is not a package."
+  },
+  {
+    "number": 41,
+    "title": "C1.1 Green",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:awaiting-review", "worker:b"],
+    "body": "**Part of** #1 · **Phase 1 · Checks** · **Repo:** `acme/web`\n\n### SCOPE.json\n```json\n{\"feature\": \"c1-1\", \"branch\": \"feat/c1-1\", \"allowedPaths\": [\"src/a/**\"], \"dependsOn\": [], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 42,
+    "title": "C1.2 Red",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:awaiting-review", "worker:b"],
+    "body": "**Part of** #1 · **Phase 1 · Checks** · **Repo:** `acme/web`\n\n### SCOPE.json\n```json\n{\"feature\": \"c1-2\", \"branch\": \"feat/c1-2\", \"allowedPaths\": [\"src/b/**\"], \"dependsOn\": [], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 43,
+    "title": "C1.3 Running",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:active", "worker:b"],
+    "body": "**Part of** #1 · **Phase 1 · Checks** · **Repo:** `acme/web`\n\n### SCOPE.json\n```json\n{\"feature\": \"c1-3\", \"branch\": \"feat/c1-3\", \"allowedPaths\": [\"src/c/**\"], \"dependsOn\": [], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 44,
+    "title": "C1.4 No checks",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:blocked", "worker:b"],
+    "body": "**Part of** #1 · **Phase 1 · Checks** · **Repo:** `acme/web`\n\n### SCOPE.json\n```json\n{\"feature\": \"c1-4\", \"branch\": \"feat/c1-4\", \"allowedPaths\": [\"src/d/**\"], \"dependsOn\": [], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 45,
+    "title": "C1.5 Cancelled",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:awaiting-review", "worker:b"],
+    "body": "**Part of** #1 · **Phase 1 · Checks** · **Repo:** `acme/web`\n\n### SCOPE.json\n```json\n{\"feature\": \"c1-5\", \"branch\": \"feat/c1-5\", \"allowedPaths\": [\"src/e/**\"], \"dependsOn\": [], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 46,
+    "title": "C1.6 Unknown state",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:awaiting-review", "worker:b"],
+    "body": "**Part of** #1 · **Phase 1 · Checks** · **Repo:** `acme/web`\n\n### SCOPE.json\n```json\n{\"feature\": \"c1-6\", \"branch\": \"feat/c1-6\", \"allowedPaths\": [\"src/f/**\"], \"dependsOn\": [], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 47,
+    "title": "C1.7 Draft",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:active", "worker:b"],
+    "body": "**Part of** #1 · **Phase 1 · Checks** · **Repo:** `acme/web`\n\n### SCOPE.json\n```json\n{\"feature\": \"c1-7\", \"branch\": \"feat/c1-7\", \"allowedPaths\": [\"src/g/**\"], \"dependsOn\": [], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  },
+  {
+    "number": 48,
+    "title": "C1.8 No PR",
+    "state": "OPEN",
+    "labels": ["agent-ready", "cell:queued", "worker:b"],
+    "body": "**Part of** #1 · **Phase 1 · Checks** · **Repo:** `acme/web`\n\n### SCOPE.json\n```json\n{\"feature\": \"c1-8\", \"branch\": \"feat/c1-8\", \"allowedPaths\": [\"src/h/**\"], \"dependsOn\": [], \"execution\": {\"model\": \"default\", \"pattern\": \"solo\"}}\n```\n"
+  }
+]
