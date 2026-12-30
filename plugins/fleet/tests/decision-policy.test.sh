@@ -22,6 +22,8 @@
 #      step, and the next item is still applied.
 #   F. dry run: the would-be decisions are listed; no comment, no commit, and
 #      state.json unchanged. `fleet unblock apply` by hand behaves as before.
+#   G. a queued alarm that is no decision alarm (J0.6) has no class: the cycle
+#      applies neither its hold nor its ack, whatever it recommends.
 set -uo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh
@@ -178,5 +180,26 @@ set_state "s => { s.latched = { at: '2026-12-21T08:00:00.000Z', streak: 3, reaso
 OUT=$(fleet unblock apply --item latched --option resume --note "by hand" --apply 2>/dev/null); EXIT=$?
 assert_eq 0 "$EXIT" "F: resuming the latch by hand exits 0"
 assert_eq 'null by hand' "$(state 'JSON.stringify(s.latched) + " " + s.resumes[s.resumes.length - 1].reason')" "F: by hand, the latch is cleared and the resume saved"
+
+# --- G. a queued alarm that is no decision alarm is never applied (J0.6) ----------------------------------
+fixture g || exit 1
+set_config '{ "decisionPolicy": "recommended" }'
+cat > "$FX/state/cycles/20260105T080000Z-0001.json" <<'JSON'
+{
+  "cycleId": "20260105T080000Z-0001", "at": "2026-01-05T08:00:00.000Z", "dryRun": false, "outcome": "alarm",
+  "alarms": [
+    { "code": "launch-ci-disabled", "detail": "acme/api has no enabled CI workflow", "issue": 4 },
+    { "code": "sync-failed", "detail": "sync-cells.sh exited 1: gh: HTTP 502" }
+  ]
+}
+JSON
+OUT=$(fleet unblock list --json 2>/dev/null)
+assert_eq '[["alarm:launch-ci-disabled#4","hold","stay (no class)"],["alarm:sync-failed","ack","stay (no class)"]]' "$(printf '%s' "$OUT" | js 'b.items.filter(i => i.source === "alarm").map(i => [i.id, i.recommended, i.policy]).sort()')" "G: the two alarms are items with a recommended option, and the policy stays"
+OUT=$(fleet cycle --apply --json 2>/dev/null); EXIT=$?
+assert_eq 0 "$EXIT" "G: the cycle exits 0"
+assert_eq '["ask:P1.1-a","ask:P1.2-a"]' "$(printf '%s' "$OUT" | js 'b.decided.map(d => d.id)')" "G: the cycle decides the asks and neither alarm item"
+assert_eq '0 0' "$(records 'launch-ci-disabled decided') $(records 'sync-failed decided')" "G: no record comment for either alarm"
+assert_not_contains "$(cat "$FX/gh/writes.log")" "-agent-ready" "G: no package was held: agent-ready is removed from none"
+assert_eq '["P1.1","P1.2"]' "$(printf '%s' "$OUT" | js 'b.launched.map(l => l.id).sort()')" "G: P1.1, whose alarm recommends hold, is still dispatched"
 
 finish

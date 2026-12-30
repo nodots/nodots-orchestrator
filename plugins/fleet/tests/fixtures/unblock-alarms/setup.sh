@@ -14,7 +14,7 @@
 #   hold          launch-trust #4 and #5        unlaunchable
 #   ack           worker-vanished #9            sync-failed, pulls-failed (twice)
 #   null          escalation-cap #5             latched
-#   no entry      future-code #4
+#   no entry      future-code #5
 #   not queued    wip-cap #4                    locked, no-movement, notice-failed
 #
 # #9 is no package of the epic: only its issue number is known.
@@ -90,7 +90,7 @@ record() {
     { "code": "pulls-failed", "detail": "acme/web: HTTP 503" },
     { "code": "escalation-cap", "detail": "Q1.2 has been re-dispatched 2 time(s); last: timeout. Holding.", "issue": 5 },
     { "code": "latched", "detail": "stop condition fired after 3 cycles without movement" },
-    { "code": "future-code", "detail": "a code this fleet has no catalog entry for", "issue": 4 },
+    { "code": "future-code", "detail": "a code this fleet has no catalog entry for", "issue": 5 },
     { "code": "wip-cap", "detail": "Q1.1 waits: 4 live session(s) already fill the cap", "issue": 4 },
     { "code": "locked", "detail": "cycle 1@host still holds the lock" },
     { "code": "no-movement", "detail": "2 package(s) were dispatchable and none launched" },

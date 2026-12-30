@@ -319,7 +319,9 @@ assert_eq 400 "$(printf '%s' "$R" | tail -n 1)" "POST apply without an option: 4
 : > "$FX/gh/writes.log"
 R=$(get /api/fleets/drop-lab/unblock)
 assert_eq 200 "$(printf '%s' "$R" | tail -n 1)" "GET unblock on a peer: 200"
-assert_eq 'true|["alarm:escalation-cap#12"]|["raise","recut","hold"]' "$(printf '%s' "$R" | sed '$d' | js 'b.readOnly + "|" + JSON.stringify(b.items.map(i => i.id)) + "|" + JSON.stringify(b.items[0].options.map(o => o.key))')" "GET unblock on a peer: read-only, its decision alarms as a guide"
+assert_eq 'true|["raise","recut","hold"]' "$(printf '%s' "$R" | sed '$d' | js 'b.readOnly + "|" + JSON.stringify(b.items.find(i => i.id === "alarm:escalation-cap#12").options.map(o => o.key))')" "GET unblock on a peer: read-only, its decision alarms as a guide"
+# J0.6: the snapshot's other open alarm (stale-pr, a code with no catalog entry) is an item too.
+assert_eq '["alarm:stale-pr#12","alarm:escalation-cap#12"]' "$(printf '%s' "$R" | sed '$d' | js 'b.items.map(i => i.id)')" "GET unblock on a peer: every queued alarm of the snapshot is an item"
 assert_contains "$(printf '%s' "$R" | sed '$d' | js 'b.reason')" "peer" "GET unblock on a peer: the reason names the peer"
 assert_eq 'null' "$(printf '%s' "$R" | sed '$d' | js 'b.lock')" "GET unblock on a peer: no lock (it is on the peer's machine)"
 for p in preview apply; do

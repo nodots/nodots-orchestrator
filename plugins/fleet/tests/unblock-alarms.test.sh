@@ -55,7 +55,7 @@ const [id, min, alarms] = process.argv.slice(1);
 require('fs').writeFileSync('$FX/state/cycles/' + id + '.json', JSON.stringify({ cycleId: id, at: new Date(Date.now() + Number(min) * 60000).toISOString(), dryRun: false, outcome: 'alarm', alarms: JSON.parse(alarms) }));" "$1" "$2" "$3"
 }
 TODAY=$(date -u +%Y-%m-%d)
-ALL='["alarm:escalation-cap#5","alarm:future-code#4","alarm:launch-trust#4","alarm:launch-trust#5","alarm:pulls-failed","alarm:sync-failed","alarm:unlaunchable","alarm:worker-vanished#9"]'
+ALL='["alarm:escalation-cap#5","alarm:future-code#5","alarm:launch-trust#4","alarm:launch-trust#5","alarm:pulls-failed","alarm:sync-failed","alarm:unlaunchable","alarm:worker-vanished#9"]'
 ITEM() { printf 'b.items.find(i => i.id === "%s")' "$1"; }
 
 # --- A. list ------------------------------------------------------------------------------
@@ -74,7 +74,10 @@ assert_eq '["hold","ack","keep"]|hold' "$(printf '%s' "$OUT" | js "JSON.stringif
 assert_eq 'Hold the package: remove agent-ready and cell:queued|Acknowledge: the cause is being fixed; hide this until it clears or recurs|Keep it listed' "$(printf '%s' "$OUT" | js "$T4.options.map(o => o.label).join('|')")" "A: the option labels"
 assert_eq '[{"kind":"record"},{"kind":"label","remove":"agent-ready"},{"kind":"label","remove":"cell:queued"}]' "$(printf '%s' "$OUT" | js "$T4.options[0].steps")" "A: hold records, then removes agent-ready and cell:queued"
 assert_eq '[["record"],["record"]]|[false,true]' "$(printf '%s' "$OUT" | js "JSON.stringify($T4.options.slice(1).map(o => o.steps.map(s => s.kind))) + '|' + JSON.stringify($T4.options.slice(1).map(o => Boolean(o.hold)))")" "A: ack and keep record only; keep is a hold"
-assert_eq 'null|stay (no class)|Q1.1|4|https://github.com/acme/host/issues/4' "$(printf '%s' "$OUT" | js "(i => [i.class, i.policy, i.package, i.issue, i.url].join('|'))($T4)")" "A: a new item has class null, policy stay (no class), its package and its issue"
+assert_eq 'null|Q1.1|4|https://github.com/acme/host/issues/4' "$(printf '%s' "$OUT" | js "(i => [String(i.class), i.package, i.issue, i.url].join('|'))($T4)")" "A: a new item has class null, its package and its issue"
+assert_eq '["alarm:escalation-cap#5"]' "$(printf '%s' "$OUT" | js 'b.items.filter(i => i.class !== null).map(i => i.id)')" "A: only the decision alarm has a class"
+node -e "const f='$FX/fleet.config.json'; const fs=require('fs'); fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f,'utf8')), decisionPolicy: 'recommended' }, null, 2))"
+assert_eq '["stay (no class)"]' "$(fleet unblock list --json 2>/dev/null | js '[...new Set(b.items.filter(i => i.class === null).map(i => i.policy))]')" "A: under decisionPolicy recommended, every new item's policy is stay (no class)"
 assert_eq '2026-01-05T08:00:00.000Z|20260105T080000Z-0001' "$(printf '%s' "$OUT" | js "$T4.since + '|' + $T4.alarm.firstSeen")" "A: since is the first record of the run"
 UL=$(ITEM 'alarm:unlaunchable')
 assert_eq '["ack","keep"]|ack|unlaunchable' "$(printf '%s' "$OUT" | js "JSON.stringify($UL.options.map(o => o.key)) + '|' + $UL.recommended + '|' + $UL.decisionId")" "A: a hold code with no issue: ack and keep; ack recommended; the bare code its decision id"
@@ -84,8 +87,8 @@ assert_eq '["ack","keep"]|ack' "$(printf '%s' "$OUT" | js "(i => JSON.stringify(
 PF=$(ITEM 'alarm:pulls-failed')
 assert_eq '1' "$(printf '%s' "$OUT" | js 'b.items.filter(i => /pulls-failed/.test(i.id)).length')" "A: pulls-failed raised twice is one item"
 assert_eq 'acme/api: HTTP 502\nacme/web: HTTP 503' "$(printf '%s' "$OUT" | js "JSON.stringify($PF.question).slice(1, -1)")" "A: its question joins the details"
-FC=$(ITEM 'alarm:future-code#4')
-assert_eq 'ack|Q1.1 future-code|fix' "$(printf '%s' "$OUT" | js "[$FC.recommended, $FC.decisionId, $FC.kind].join('|')")" "A: a code with no catalog entry is an item, ack recommended"
+FC=$(ITEM 'alarm:future-code#5')
+assert_eq '["hold","ack","keep"]|ack|Q1.2 future-code|fix' "$(printf '%s' "$OUT" | js "JSON.stringify($FC.options.map(o => o.key)) + '|' + [$FC.recommended, $FC.decisionId, $FC.kind].join('|')")" "A: a code with no catalog entry is an item, ack recommended"
 ESC=$(ITEM 'alarm:escalation-cap#5')
 assert_eq '["raise","recut","hold"]|recut|budget|Q1.2 escalation-cap' "$(printf '%s' "$OUT" | js "JSON.stringify($ESC.options.map(o => o.key)) + '|' + [$ESC.recommended, $ESC.class, $ESC.decisionId].join('|')")" "A: escalation-cap keeps its options, recommendation, class and decision id"
 assert_empty "$(cat "$FX/gh/writes.log")" "A: list writes nothing"
