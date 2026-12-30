@@ -49,7 +49,7 @@
 //   running      each live worker: J0.10 runs, attempt 3, 12 min. A peer's
 //                is `J0.10 runs`: its attempt and start are not known here.
 //   waiting      each package with an unmerged dependency: JV0 waits for J0.10
-//   next         what happens with no action: #583 is in CI; J0.9 launches at
+//   next         what happens with no action: #<pr> is in CI; J0.9 launches at
 //                the next cycle (not on a latched fleet: no cycle runs)
 //   more         the lines over the limit, counted: and 3 more waiting
 //   you          last, always: Nothing for you to do, or <n> for you (with
