@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { localTime } from '../time.js';
-import Board from './Board.jsx';
+import Board, { blockedDecision } from './Board.jsx';
 
 const TOKEN = 'b'.repeat(64);
 
@@ -412,6 +412,54 @@ test('a card says what it waits on', () => {
   expect(within(card('Blocked', 'P1.9')).getByText('waits on SCOPE.json: SCOPE.json block is not JSON')).toBeTruthy();
   expect(within(card('Awaiting review', 'P1.3')).getByText('waits on review')).toBeTruthy();
   expect(within(card('Active', 'P1.2')).queryByText(/^waits on/)).toBeNull();
+});
+
+// J0.11: J0.6 made every queued alarm an unblock item, a launch-trust alarm
+// among them. The item is in the shape `fleet unblock list --json` gives it
+// (src/unblock.js alarmItems): the P1.5 card of e2e/gate-gv0.spec.js.
+const TRUST_DETAIL = './api is not a trusted workspace, so the worker\'s permissions.allow rules would be ignored';
+const trustAlarm = { code: 'launch-trust', detail: TRUST_DETAIL };
+const trustItem = {
+  id: 'alarm:launch-trust#15', source: 'alarm', decisionId: 'P1.5 launch-trust', issue: 15, package: 'P1.5', title: 'P1.5 Reports',
+  url: null, gate: false, since: null, alarm: { code: 'launch-trust', detail: TRUST_DETAIL, firstSeen: null }, class: null, question: TRUST_DETAIL,
+};
+const askItem = {
+  id: 'ask:P1.5-a', source: 'blocker', decisionId: 'P1.5-a', issue: 15, package: 'P1.5', title: 'P1.5 Reports', question: 'How does P1.5 proceed?',
+};
+const listOf = (...items) => ({ status: 'ok', data: { items } });
+const untrusted = pkg({ id: 'P1.5', issue: 15, title: 'P1.5 Reports', status: 'cell:queued', worker: 'a', alarms: [trustAlarm] });
+
+test('J0.11: a package with a launch-trust alarm and its unblock item waits on trust, not on the item', () => {
+  expect(blockedDecision(untrusted, listOf(trustItem))).toEqual({ kind: 'trust', text: TRUST_DETAIL, alarm: trustAlarm });
+  // Another alarm's item for the same package does not hide the trust alarm either.
+  const cap = { ...trustItem, id: 'alarm:escalation-cap#15', decisionId: 'P1.5 escalation-cap', alarm: { code: 'escalation-cap', detail: 'x', firstSeen: null }, question: 'x' };
+  expect(blockedDecision(untrusted, listOf(cap, trustItem)).kind).toBe('trust');
+});
+
+test('J0.11: a BLOCKER.md ask comes before a launch-trust alarm', () => {
+  expect(blockedDecision(untrusted, listOf(trustItem, askItem))).toEqual({ kind: 'ask', text: 'How does P1.5 proceed?', item: askItem });
+});
+
+test('J0.11: with no launch-trust alarm, an alarm item is still the ask; another launch alarm comes after it', () => {
+  const cap = { ...trustItem, id: 'alarm:escalation-cap#15', decisionId: 'P1.5 escalation-cap', alarm: { code: 'escalation-cap', detail: 'cap reached', firstSeen: null }, question: 'cap reached' };
+  const failed = pkg({ id: 'P1.5', issue: 15, status: 'cell:queued', worker: 'a', alarms: [{ code: 'launch-failed', detail: 'spawn failed' }] });
+  expect(blockedDecision(failed, listOf(cap))).toEqual({ kind: 'ask', text: 'cap reached', item: cap });
+  expect(blockedDecision(pkg({ id: 'P1.5', issue: 15, status: 'cell:blocked' }), listOf(cap))).toMatchObject({ kind: 'ask', item: cap });
+});
+
+test('J0.11: the Blocked card of a package with a launch-trust alarm and its item links to the Trust page, with no Decide', async () => {
+  fetchMock.mockImplementation(async (path) => {
+    if (path === '/api/fleets/fleet/sessions') return new Response(JSON.stringify(sessions), { status: 200 });
+    if (path === '/api/fleets/fleet/unblock') return new Response(JSON.stringify({ fleet: 'fleet', readOnly: false, items: [trustItem], lock: { held: false } }), { status: 200 });
+    return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+  });
+  render(<Board fleet={{ id: 'fleet' }} packages={{ ...packages, packages: [untrusted] }} />);
+  const el = card('Blocked', 'P1.5');
+  await vi.waitFor(() => expect(fetchMock.mock.calls.map(c => c[0])).toContain('/api/fleets/fleet/unblock'));
+  await act(async () => { await new Promise(r => setTimeout(r, 0)); });
+  expect(line(el, 'decision').getAttribute('data-kind')).toBe('trust');
+  expect(within(el).getByRole('link', { name: 'Fix P1.5: accept workspace trust' })).toBeTruthy();
+  expect(within(el).queryByRole('button', { name: /^Decide/ })).toBeNull();
 });
 
 test('a sessions read that fails is shown, and the cards still render', async () => {
