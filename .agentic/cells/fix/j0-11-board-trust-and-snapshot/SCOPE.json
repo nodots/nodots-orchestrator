@@ -1,0 +1,42 @@
+{
+  "feature": "j0-11-board-trust-and-snapshot",
+  "project": "nodots-orchestrator",
+  "branch": "fix/j0-11-board-trust-and-snapshot",
+  "baseBranch": "development",
+  "allowedPaths": [
+    "plugins/fleet/ui/src/views/Board.jsx",
+    "plugins/fleet/ui/src/views/Board.test.jsx",
+    "plugins/fleet/ui/src/App.jsx",
+    "plugins/fleet/ui/src/App.test.jsx",
+    "plugins/fleet/ui/src/components/unblock/UnblockButton.jsx",
+    "plugins/fleet/ui/test/board-columns.test.jsx",
+    "plugins/fleet/ui/test/unblock-wizard.test.jsx"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/tests/**",
+    "plugins/fleet/ui/e2e/**",
+    "plugins/fleet/ui/dist/**",
+    "plugins/fleet/ui/package.json",
+    "plugins/fleet/ui/package-lock.json",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**"
+  ],
+  "dependsOn": [
+    "feat/j0-6-every-alarm-an-item"
+  ],
+  "estimatedScope": "two conditions in the UI and their unit tests",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test",
+    "window": "default; autocompact on",
+    "agents": []
+  }
+}
