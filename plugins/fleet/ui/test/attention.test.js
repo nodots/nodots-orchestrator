@@ -240,7 +240,9 @@ test('no item: a draft, a [WIP] PR and a closed PR', () => {
   expect(kinds(one({ rows: [row({ pr: pr(PASS, { ready: false }) })] }))).toEqual([]);
   expect(kinds(one({ rows: [row({ pr: pr(RED, { state: 'CLOSED' }) })] }))).toEqual([]);
   // A row from before A0.1 has neither ci nor ready, and stays valid.
-  const { ci: _ci, ready: _ready, ...old } = pr(PASS);
+  const old = pr(PASS);
+  delete old.ci;
+  delete old.ready;
   expect(kinds(one({ rows: [row({ pr: old })] }))).toEqual([]);
 });
 
@@ -340,6 +342,11 @@ test('a read that is missing is unread, never "nothing needs you"', () => {
 test('one fleet\'s failed read leaves the other fleets\' items', () => {
   const input = one({ fleets: [fleet(), fleet({ id: 'g' })], rows: [row({ pr: pr(RED) })] });
   input.inbox.fleets.push({ id: 'g', count: 0, lock: null, error: 'boom' });
+  // g's other reads are answered, and it has a red PR of its own: not listed.
+  input.packages.g = { fleet: 'g', edges: [], packages: [row({ pr: pr(RED) })] };
+  input.sessions.g = { sessions: [] };
+  input.configs.g = config();
+  input.blockers.g = { blockers: [] };
   expect(attention(input)).toMatchObject({ items: [{ fleet: 'f', kind: 'ci-red' }], unread: [{ fleet: 'g', error: 'inbox: boom' }] });
 });
 
