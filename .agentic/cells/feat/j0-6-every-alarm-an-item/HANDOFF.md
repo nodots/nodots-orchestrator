@@ -27,7 +27,9 @@
 - `bash plugins/fleet/tests/decision-policy.test.sh`: 66 checks, 0 failed
 - `bash plugins/fleet/tests/ui-drop.test.sh`: 98 checks, 0 failed
 - `bash plugins/fleet/tests/gate-lv0-drop.test.sh`: 93 checks, 0 failed
-- `bash scripts/test.sh --changed` (once, before any push): `FAILED`. 383 test files pass; `plugins/fleet/tests/journal.test.sh` fails one check (`50 concurrent appends leave 50 lines`, got 53), and again when run alone (got 52). It is J0.1's test of `src/journal.js`, neither touched here nor in this lane. See `BLOCKER.md` beside this file. Nothing is pushed and no PR is open.
+- `bash scripts/test.sh --changed`, attempt 1: `FAILED` on `plugins/fleet/tests/journal.test.sh` (`50 concurrent appends leave 50 lines`), J0.1's test. Decided on #545 and fixed by #572; `development` with the fix is merged into this branch (630e0c3).
+- `bash scripts/test.sh --changed`, attempt 2 at 630e0c3: `FAILED` on `plugins/fleet/tests/gate-fv0.test.sh` only (6 of 99 checks), all following from `tmux -L fleet-fv0-test-<pid> new-window for window F1.3 failed: server exited unexpectedly`. Classified an infrastructure red (worker contract §5), one re-run.
+- The re-run, same tree: `ALL PASS`, 104 test files, exit 0.
 
 ## Next
 
