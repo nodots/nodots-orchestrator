@@ -108,6 +108,12 @@ assert_eq "400" "$(code '/api/fleets/drop-lab/cycles?limit=0')" "cycles: a bad l
 R=$(get /api/fleets/drop-lab/alarms)
 assert_eq "20261215T120000Z-bbb stale-pr budget" "$(printf '%s' "$R" | js '[b.newest, b.open.map(a => a.code), b.resolved.map(a => a.code)].join(" ")')" "alarms: the snapshot's"
 
+# --- unblock: the snapshot's queued alarms as a read-only guide (J0.6) -----------------------------
+R=$(get /api/fleets/drop-lab/unblock)
+assert_eq 'true|["alarm:stale-pr#12"]' "$(printf '%s' "$R" | js 'b.readOnly + "|" + JSON.stringify(b.items.map(i => i.id))')" "unblock: read-only; the open alarm is an item, the resolved one is not"
+assert_eq '["hold","ack","keep"]|ack|#12 stale-pr|null|null' "$(printf '%s' "$R" | js '((i) => JSON.stringify(i.options.map(o => o.key)) + "|" + [i.recommended, i.decisionId, String(i.class), String(i.url)].join("|"))(b.items[0])')" "unblock: its options, the recommended one, a decision id by issue, no class and no URL"
+assert_eq 'fix|true|true|PR acme/svc#7 has had no push for 3 days' "$(printf '%s' "$R" | js '((i) => [i.kind, Boolean(i.meaning), Boolean(i.action), i.question].join("|"))(b.items[0])')" "unblock: the catalog's kind, meaning and action, and the alarm's detail"
+
 # --- stale: FLEET_DROP_STALE_MINUTES, default 30 --------------------------------------------------
 assert_eq "false" "$(get /api/fleets/drop-fresh/packages | js 'b.snapshot.stale')" "default 30 min: a snapshot from now is not stale"
 assert_eq "false" "$(get /api/fleets/drop-ten/packages | js 'b.snapshot.stale')" "default 30 min: a snapshot 10 min old is not stale"

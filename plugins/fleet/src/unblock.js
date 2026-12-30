@@ -20,8 +20,14 @@
  *      blocked or held) is a hold: it records the decision and unparks nothing.
  *      A parked session with no BLOCKER.md left is not an item: the next
  *      cycle's reap unparks it.
- *   2. a decision alarm in the newest cycle record: escalation-cap, no-progress,
- *      label-foreign-actor and blocker-overdue, each with fixed options.
+ *   2. a queued alarm in the newest cycle record: every code whose catalog
+ *      entry (src/alarm-catalog.js) has queue: true, one item per code and
+ *      issue, with the catalog's kind, meaning and action. The decision alarms
+ *      (escalation-cap, no-progress, label-foreign-actor, blocker-overdue) have
+ *      fixed options of their own. Every other code offers: hold (with an
+ *      issue only: remove agent-ready and cell:queued), ack (record only: the
+ *      item is hidden until the alarm clears and comes back) and keep (a hold:
+ *      it stays listed); the catalog names the recommended one.
  *   0. the latch: while state.json is latched (what `fleet cycle` refuses on),
  *      one item `latched`, listed first: Resume (note required) or Stay latched.
  *   3. a held package: an open package of the epic without agent-ready, not
@@ -32,7 +38,7 @@
  *      for this package (recommended), allow for this target, or keep parked.
  * An item is decided, and left out, when the epic carries a record of it (the
  * record step's comment) with an option other than a hold (Keep parked, Stay
- * latched, Keep held, an alarm's Hold, or an ask's own hold option), posted
+ * latched, Keep held, an alarm's Hold or Keep it listed, or an ask's own hold option), posted
  * after the item arose. Gates (execution.pattern gate-verify) come first, then the
  * oldest; an item with no known start comes last, by issue number.
  *
@@ -65,7 +71,8 @@
  *   class    an ask (or unpark) item: the **Class:** field of its BLOCKER.md,
  *            backticks and a trailing period dropped, or null; the latch:
  *            resume; escalation-cap: budget; no-progress, label-foreign-actor
- *            and blocker-overdue: epic; a held package: scope.
+ *            and blocker-overdue: epic; a held package: scope; any other
+ *            alarm: null, so the policy never applies it.
  *   policy   policyVerdict(cfg, item, counts): "apply" or "stay (<why>)", what
  *            the decision policy would do with the item. The cycle's decide
  *            stage (src/cycle.js decideStage) applies it, through applyPlan.
@@ -82,9 +89,11 @@ const { blockerCandidates, ruleMatches } = require('./reap');
 const { parseBlocker } = require('./blocker-parse');
 const { saveConfigFile, DECISION_CLASSES } = require('./config');
 const { resumeLatch } = require('./store');
+const { entryOf } = require('./alarm-catalog');
 
 const EXIT = { ok: 0, failed: 1, usage: 64, internal: 70, locked: 79 };
 const READY = 'agent-ready';
+const QUEUED = 'cell:queued';
 const DECISION_CODES = ['escalation-cap', 'no-progress', 'label-foreign-actor', 'blocker-overdue', 'latched'];
 // The class of each decision alarm (F0.6).
 const ALARM_CLASS = { 'escalation-cap': 'budget', 'no-progress': 'epic', 'label-foreign-actor': 'epic', 'blocker-overdue': 'epic' };
@@ -110,8 +119,9 @@ function issueUrl(cfg, number) {
 const record = () => ({ kind: 'record' });
 const option = (key, label, steps, extra = {}) => ({ key, label, steps, ...extra });
 
-// The fixed options of a decision alarm, or null for a code the wizard does not
-// take. ctx: { cfg (null for a peer), packageId, issue, detail, url, askItem }.
+// The fixed options of an alarm, or null for a code the wizard does not take
+// (latched, and a code whose catalog entry has queue: false).
+// ctx: { cfg (null for a peer), issue, detail, url, askItem }.
 function alarmOptions(code, ctx) {
   const max = ctx.cfg ? ctx.cfg.maxEscalations : null;
   if (code === 'escalation-cap') {
@@ -145,7 +155,27 @@ function alarmOptions(code, ctx) {
     };
   }
   if (code === 'blocker-overdue') return { recommended: null, options: [], goto: ctx.askItem || null };
-  return null;
+  // The latch is the latch item's (latchItem).
+  if (code === 'latched') return null;
+  // Every other queued code (J0.6): hold the package, acknowledge, or keep it
+  // listed. Hold removes both labels, because a fresh launch reads cell:queued
+  // and a re-dispatch reads agent-ready (cycle.js); with both gone, promotion
+  // does not queue the package again until agent-ready is back, which its
+  // held:<n> item offers. Without an issue there is no package to hold.
+  const entry = entryOf(code);
+  if (!entry.queue) return null;
+  const hasIssue = ctx.issue !== null && ctx.issue !== undefined;
+  return {
+    // The catalog's; ack where it says hold and there is no package to hold.
+    // The catalog recommends null for the decision codes above only
+    // (tests/alarm-catalog.test.sh).
+    recommended: entry.recommended === 'hold' && hasIssue ? 'hold' : 'ack',
+    options: [
+      ...(hasIssue ? [option('hold', `Hold the package: remove ${READY} and ${QUEUED}`, [record(), { kind: 'label', remove: READY }, { kind: 'label', remove: QUEUED }])] : []),
+      option('ack', 'Acknowledge: the cause is being fixed; hide this until it clears or recurs', [record()]),
+      option('keep', 'Keep it listed', [record()], { hold: true }),
+    ],
+  };
 }
 
 // The latch item: the fleet's state is latched (state.latched, which `fleet
@@ -184,30 +214,51 @@ function withManualSteps(item) {
 // counts: an option that acts now and waits later is not a hold.
 const HOLD_OPTION = /^(?:(?:hold|wait|defer)\b|(?:keep|leave)\b.*\b(?:parked|blocked|held|on hold)\b)/i;
 
-// The decision alarms among the open alarms ({ code, issue, detail, firstSeen, at }),
-// as items. Pure, so a peer's alarms (a drop snapshot's) use it too.
+// The queued alarms among the open alarms ({ code, issue, detail, firstSeen, at }),
+// as items: every code whose catalog entry has queue: true (a code with no
+// entry is queued), but latched. Pure, so a peer's alarms (a drop snapshot's)
+// use it too. A code outside DECISION_CODES is one item per code and issue: an
+// alarm raised more than once with both the same (pulls-failed, once per
+// target) is one item, its question the details joined, one per line. Its
+// decision id names the package when it is known, "#<issue> <code>" when only
+// the issue is, so two packages never share one. A decision code keeps the id,
+// decision id, options and class it had.
 function alarmItems(open, { cfg, packages = new Map(), askItemFor = () => null }) {
   const items = [];
+  const byId = new Map();
   for (const a of open) {
-    if (!DECISION_CODES.includes(a.code)) continue;
     // The latch is the latch item's (latchItem), read from the state, not the record.
     if (a.code === 'latched') continue;
-    const pkg = a.issue === null || a.issue === undefined ? null : packages.get(a.issue) || null;
-    const id = a.issue === null || a.issue === undefined ? `alarm:${a.code}` : `alarm:${a.code}#${a.issue}`;
+    const entry = entryOf(a.code);
+    if (!entry.queue) continue;
+    const decision = DECISION_CODES.includes(a.code);
+    const issue = a.issue === null || a.issue === undefined ? null : a.issue;
+    const pkg = issue === null ? null : packages.get(issue) || null;
+    const id = issue === null ? `alarm:${a.code}` : `alarm:${a.code}#${issue}`;
+    const seen = decision ? null : byId.get(id);
+    if (seen) {
+      if (!seen.details.includes(a.detail)) seen.details.push(a.detail);
+      seen.item.question = seen.details.join('\n');
+      seen.item.alarm.detail = seen.item.question;
+      continue;
+    }
     const url = cfg && a.issue ? issueUrl(cfg, a.issue) : null;
-    const o = alarmOptions(a.code, { cfg, detail: a.detail, url, askItem: a.issue ? askItemFor(a.issue) : null });
-    items.push({
+    const o = alarmOptions(a.code, { cfg, issue, detail: a.detail, url, askItem: a.issue ? askItemFor(a.issue) : null });
+    const item = {
       id,
       source: 'alarm',
-      decisionId: pkg ? `${pkg.id} ${a.code}` : a.code,
-      issue: a.issue === undefined ? null : a.issue,
+      decisionId: pkg ? `${pkg.id} ${a.code}` : (decision || issue === null ? a.code : `#${issue} ${a.code}`),
+      issue,
       package: pkg ? pkg.id : null,
       title: pkg ? pkg.title : null,
       url,
       gate: Boolean(pkg && pkg.gate),
       since: a.at || null,
       alarm: { code: a.code, detail: a.detail, firstSeen: a.firstSeen || null },
-      class: ALARM_CLASS[a.code],
+      kind: entry.kind,
+      meaning: entry.meaning,
+      action: entry.action,
+      class: decision ? ALARM_CLASS[a.code] : null,
       question: a.detail,
       decideBy: null,
       costOfWaiting: null,
@@ -216,7 +267,9 @@ function alarmItems(open, { cfg, packages = new Map(), askItemFor = () => null }
       options: o.options,
       ...(o.goto !== undefined ? { goto: o.goto } : {}),
       ...(o.note ? { note: o.note } : {}),
-    });
+    };
+    if (!decision) byId.set(id, { item, details: [a.detail] });
+    items.push(item);
   }
   return items;
 }
