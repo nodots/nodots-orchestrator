@@ -26,6 +26,11 @@ const EMPTY = () => ({
   closed: null,     // { at, by, reason, forced, overridden } once fleet close ran (close.js)
   lastCycleId: null,
   unposted: [],     // cycle ids whose report has not reached the epic yet
+  // The exceptions open now, each with when the cycle first saw it:
+  // { <key>: <ISO time> }. The keys are alarm:<code>#<issue> or alarm:<code>,
+  // parked:<issue> and latched (cycle.js exceptionsOf, J0.7). The cycle adds a
+  // key when it journals `raised` and removes it when it journals `cleared`.
+  openExceptions: {},
   // policyDecisions: { <package id, or the item id for the latch>: n }, the
   // decide stage's attempts per package (cycle.js decideStage, F0.7), read by
   // unblock.policyVerdict against decisionPolicyMaxPerPackage. Absent until the
