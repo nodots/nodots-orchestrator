@@ -1,0 +1,163 @@
+{
+  "about": "Program J (epic #545) of this repository at 2026-12-30T18:58:00Z, as the reads of ui/src/attention.js and ui/src/status.js take it: 10 of 12 packages merged, J0.10 parked with PR #583 red, JV0 waiting for J0.10, no live worker. Package ids, issue numbers, branches, JV0's dependsOn and PR #583 are the tracker's. The ask is written from the worker's comment on PR #583 at 18:54Z (the red is plugins/fleet/ui/e2e/gate-gv0.spec.js:195, a spec outside J0.10's lane); the other PR numbers and the times of the merged rows are made up.",
+  "now": "2026-12-30T18:58:00.000Z",
+  "fleets": [
+    {
+      "id": "exception-record-j",
+      "peer": false,
+      "file": "/fixture/exception-record-j.json",
+      "repo": "nodots/nodots-orchestrator",
+      "epic": 545,
+      "color": "teal",
+      "targets": ["nodots/nodots-orchestrator"],
+      "workers": { "f": "local", "g": "local" },
+      "stateDir": "/fixture/state/exception-record-j"
+    }
+  ],
+  "inbox": {
+    "items": [
+      {
+        "id": "ask:J0.10-a",
+        "source": "blocker",
+        "decisionId": "J0.10-a",
+        "issue": 555,
+        "package": "J0.10",
+        "title": "J0.10 One read for every open exception across fleets, and one for the journal",
+        "url": "https://github.com/nodots/nodots-orchestrator/issues/555",
+        "gate": false,
+        "since": "2026-12-30T18:55:10.000Z",
+        "pr": { "repo": "nodots/nodots-orchestrator", "number": 583, "url": "https://github.com/nodots/nodots-orchestrator/pull/583" },
+        "class": "forbidden-path",
+        "blocker": {
+          "path": "/fixture/worktrees/j0-10/.agentic/cells/feat/j0-10-inbox-read/BLOCKER.md",
+          "package": "J0.10",
+          "headline": "PR #583 is red on a spec outside the lane",
+          "fields": { "bucket": "on a decision", "kind": "human-decision", "class": "forbidden-path" },
+          "notes": []
+        },
+        "ask": { "id": "J0.10-a", "parsed": true },
+        "question": "PR #583 is red on gate-gv0.spec.js:195, a spec outside this lane, which expects P1.8's Blocked card to be an alarm; it is an ask. Which changes?",
+        "recommendation": "a: the card is right, the unblock list holds an item for P1.8",
+        "decideBy": "the next cycle",
+        "costOfWaiting": "JV0 cannot launch",
+        "optionsParsed": true,
+        "raw": null,
+        "recommended": "a",
+        "otherAsks": [],
+        "options": [
+          { "key": "a", "label": "a: widen the lane to gate-gv0.spec.js and expect ask", "steps": [{ "kind": "record" }, { "kind": "unpark" }, { "kind": "rework" }] },
+          { "key": "b", "label": "b: keep the spec and make the card an alarm", "steps": [{ "kind": "record" }, { "kind": "unpark" }, { "kind": "rework" }] },
+          { "key": "keep", "label": "Keep parked", "steps": [{ "kind": "record" }], "hold": true }
+        ],
+        "fleet": "exception-record-j",
+        "readOnly": false,
+        "raisedAt": "2026-12-30T18:55:10.000Z"
+      }
+    ],
+    "fleets": [{ "id": "exception-record-j", "count": 1, "lock": null, "error": null }]
+  },
+  "packages": {
+    "exception-record-j": {
+      "fleet": "exception-record-j",
+      "fetchedAt": "2026-12-30T18:57:40.000Z",
+      "edges": [],
+      "lock": null,
+      "packages": [
+        { "id": "J0.1", "issue": 546, "title": "J0.1 Journal", "url": "https://github.com/nodots/nodots-orchestrator/issues/546", "state": "CLOSED", "status": "cell:merged", "worker": "f", "phase": "Phase 0", "branch": "feat/j0-1-journal", "dependsOn": [], "problems": [], "pr": null, "stamp": null, "merged": true, "session": true, "lastActivity": null, "alarms": [], "package": true, "deps": [], "depsMerged": true, "launchable": false },
+        { "id": "J0.2", "issue": 547, "title": "J0.2 Alarm catalog on the server", "url": "https://github.com/nodots/nodots-orchestrator/issues/547", "state": "CLOSED", "status": "cell:merged", "worker": "g", "phase": "Phase 0", "branch": "feat/j0-2-alarm-catalog", "dependsOn": [], "problems": [], "pr": null, "stamp": null, "merged": true, "session": true, "lastActivity": null, "alarms": [], "package": true, "deps": [], "depsMerged": true, "launchable": false },
+        { "id": "J0.3", "issue": 548, "title": "J0.3 unpark works when BLOCKER.md is untracked", "url": "https://github.com/nodots/nodots-orchestrator/issues/548", "state": "CLOSED", "status": "cell:merged", "worker": "f", "phase": "Phase 0", "branch": "fix/j0-3-unpark-untracked", "dependsOn": [], "problems": [], "pr": null, "stamp": null, "merged": true, "session": true, "lastActivity": null, "alarms": [], "package": true, "deps": [], "depsMerged": true, "launchable": false },
+        { "id": "J0.4", "issue": 549, "title": "J0.4 A failed dispatch names its reason", "url": "https://github.com/nodots/nodots-orchestrator/issues/549", "state": "CLOSED", "status": "cell:merged", "worker": "g", "phase": "Phase 0", "branch": "fix/j0-4-launch-names-reason", "dependsOn": [], "problems": [], "pr": null, "stamp": null, "merged": true, "session": true, "lastActivity": null, "alarms": [], "package": true, "deps": [], "depsMerged": true, "launchable": false },
+        { "id": "J0.5", "issue": 550, "title": "J0.5 A second REWORK at an unchanged head is acted on once", "url": "https://github.com/nodots/nodots-orchestrator/issues/550", "state": "CLOSED", "status": "cell:merged", "worker": "f", "phase": "Phase 0", "branch": "fix/j0-5-rework-per-marker", "dependsOn": [], "problems": [], "pr": null, "stamp": null, "merged": true, "session": true, "lastActivity": null, "alarms": [], "package": true, "deps": [], "depsMerged": true, "launchable": false },
+        { "id": "J0.6", "issue": 551, "title": "J0.6 Every queued alarm is an item", "url": "https://github.com/nodots/nodots-orchestrator/issues/551", "state": "CLOSED", "status": "cell:merged", "worker": "g", "phase": "Phase 0", "branch": "feat/j0-6-every-alarm-an-item", "dependsOn": [], "problems": [], "pr": null, "stamp": null, "merged": true, "session": true, "lastActivity": null, "alarms": [], "package": true, "deps": [], "depsMerged": true, "launchable": false },
+        { "id": "J0.7", "issue": 552, "title": "J0.7 The cycle journals when each exception is raised", "url": "https://github.com/nodots/nodots-orchestrator/issues/552", "state": "CLOSED", "status": "cell:merged", "worker": "f", "phase": "Phase 0", "branch": "feat/j0-7-journal-raised-cleared", "dependsOn": [], "problems": [], "pr": null, "stamp": null, "merged": true, "session": true, "lastActivity": null, "alarms": [], "package": true, "deps": [], "depsMerged": true, "launchable": false },
+        { "id": "J0.8", "issue": 553, "title": "J0.8 Each answer is journaled", "url": "https://github.com/nodots/nodots-orchestrator/issues/553", "state": "CLOSED", "status": "cell:merged", "worker": "f", "phase": "Phase 0", "branch": "feat/j0-8-journal-answers", "dependsOn": [], "problems": [], "pr": null, "stamp": null, "merged": true, "session": true, "lastActivity": null, "alarms": [], "package": true, "deps": [], "depsMerged": true, "launchable": false },
+        { "id": "J0.9", "issue": 554, "title": "J0.9 The decision reaches the worker", "url": "https://github.com/nodots/nodots-orchestrator/issues/554", "state": "CLOSED", "status": "cell:merged", "worker": "g", "phase": "Phase 0", "branch": "feat/j0-9-decision-reaches-worker", "dependsOn": [], "problems": [], "pr": null, "stamp": null, "merged": true, "session": true, "lastActivity": null, "alarms": [], "package": true, "deps": [], "depsMerged": true, "launchable": false },
+        {
+          "id": "J0.10", "issue": 555, "title": "J0.10 One read for every open exception across fleets, and one for the journal",
+          "url": "https://github.com/nodots/nodots-orchestrator/issues/555", "state": "OPEN", "status": "cell:blocked", "worker": "f", "phase": "Phase 0",
+          "branch": "feat/j0-10-inbox-read", "dependsOn": ["fix/j0-4-launch-names-reason", "feat/j0-8-journal-answers"], "problems": [],
+          "pr": {
+            "repo": "nodots/nodots-orchestrator", "number": 583, "head": "82b299a000000000000000000000000000000000", "state": "OPEN", "isDraft": false,
+            "url": "https://github.com/nodots/nodots-orchestrator/pull/583", "base": "development",
+            "ci": { "state": "FAILURE", "pass": 3, "fail": 1, "pending": 0 }, "ready": true
+          },
+          "stamp": null, "merged": false, "session": true,
+          "lastActivity": { "kind": "comment", "text": "commented on PR #583", "at": "2026-12-30T18:54:47.000Z" },
+          "alarms": [], "package": true,
+          "deps": [
+            { "branch": "fix/j0-4-launch-names-reason", "id": "J0.4", "issue": 549, "merged": true },
+            { "branch": "feat/j0-8-journal-answers", "id": "J0.8", "issue": 553, "merged": true }
+          ],
+          "depsMerged": true, "launchable": false
+        },
+        { "id": "J0.11", "issue": 579, "title": "J0.11 The board keeps the trust fix", "url": "https://github.com/nodots/nodots-orchestrator/issues/579", "state": "CLOSED", "status": "cell:merged", "worker": "g", "phase": "Phase 0", "branch": "fix/j0-11-board-trust-and-snapshot", "dependsOn": [], "problems": [], "pr": null, "stamp": null, "merged": true, "session": true, "lastActivity": null, "alarms": [], "package": true, "deps": [], "depsMerged": true, "launchable": false },
+        {
+          "id": "JV0", "issue": 556, "title": "JV0 gate", "url": "https://github.com/nodots/nodots-orchestrator/issues/556", "state": "OPEN", "status": "cell:queued", "worker": "g", "phase": "Phase 0",
+          "branch": "test/jv0-gate",
+          "dependsOn": ["feat/j0-1-journal", "feat/j0-2-alarm-catalog", "fix/j0-3-unpark-untracked", "fix/j0-4-launch-names-reason", "fix/j0-5-rework-per-marker", "feat/j0-6-every-alarm-an-item", "feat/j0-7-journal-raised-cleared", "feat/j0-8-journal-answers", "feat/j0-9-decision-reaches-worker", "feat/j0-10-inbox-read", "fix/j0-11-board-trust-and-snapshot"],
+          "problems": [], "pr": null, "stamp": null, "merged": false, "session": false,
+          "lastActivity": { "kind": "label", "text": "labeled cell:queued", "at": "2026-12-30T12:00:00.000Z" },
+          "alarms": [], "package": true,
+          "deps": [
+            { "branch": "feat/j0-1-journal", "id": "J0.1", "issue": 546, "merged": true },
+            { "branch": "feat/j0-2-alarm-catalog", "id": "J0.2", "issue": 547, "merged": true },
+            { "branch": "fix/j0-3-unpark-untracked", "id": "J0.3", "issue": 548, "merged": true },
+            { "branch": "fix/j0-4-launch-names-reason", "id": "J0.4", "issue": 549, "merged": true },
+            { "branch": "fix/j0-5-rework-per-marker", "id": "J0.5", "issue": 550, "merged": true },
+            { "branch": "feat/j0-6-every-alarm-an-item", "id": "J0.6", "issue": 551, "merged": true },
+            { "branch": "feat/j0-7-journal-raised-cleared", "id": "J0.7", "issue": 552, "merged": true },
+            { "branch": "feat/j0-8-journal-answers", "id": "J0.8", "issue": 553, "merged": true },
+            { "branch": "feat/j0-9-decision-reaches-worker", "id": "J0.9", "issue": 554, "merged": true },
+            { "branch": "feat/j0-10-inbox-read", "id": "J0.10", "issue": 555, "merged": false },
+            { "branch": "fix/j0-11-board-trust-and-snapshot", "id": "J0.11", "issue": 579, "merged": true }
+          ],
+          "depsMerged": false, "launchable": false
+        }
+      ]
+    }
+  },
+  "sessions": {
+    "exception-record-j": {
+      "stateDir": "/fixture/state/exception-record-j",
+      "streak": 1,
+      "latched": null,
+      "lastCycleId": "20261230T185510Z-0a1b",
+      "unposted": [],
+      "dispatches": {},
+      "sessions": [
+        { "id": "J0.10", "issue": 555, "branch": "feat/j0-10-inbox-read", "worker": "f", "attempt": 1, "status": "parked", "outcome": "blocker", "pid": 5110, "startedAt": "2026-12-30T17:40:00.000Z", "endedAt": "2026-12-30T18:55:10.000Z", "alive": false }
+      ]
+    }
+  },
+  "configs": {
+    "exception-record-j": {
+      "file": "/fixture/exception-record-j.json",
+      "raw": {},
+      "loaded": {
+        "repo": "nodots/nodots-orchestrator",
+        "epic": 545,
+        "workers": { "f": { "mode": "local" }, "g": { "mode": "local" } },
+        "targets": [{ "repo": "nodots/nodots-orchestrator", "localPath": "/fixture/clones/nodots-orchestrator", "defaultBranch": "main", "integrationBranch": "development", "autoMerge": true }]
+      }
+    }
+  },
+  "blockers": {
+    "exception-record-j": {
+      "blockers": [
+        { "issue": 555, "package": "J0.10", "path": "/fixture/worktrees/j0-10/.agentic/cells/feat/j0-10-inbox-read/BLOCKER.md", "recognized": true, "text": "# BLOCKER: J0.10 — PR #583 is red on a spec outside the lane\n" }
+      ]
+    }
+  },
+  "lastCycle": {
+    "cycleId": "20261230T185510Z-0a1b",
+    "at": "2026-12-30T18:55:10.000Z",
+    "dryRun": false,
+    "outcome": "movement",
+    "alarms": [],
+    "launched": [],
+    "parked": [{ "issue": 555, "id": "J0.10" }],
+    "held": [{ "issue": 556, "id": "JV0", "waiting": ["feat/j0-10-inbox-read"] }],
+    "streak": 1,
+    "latched": null
+  }
+}
