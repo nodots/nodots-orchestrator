@@ -326,8 +326,10 @@ export default function App() {
             />
           ))}
           {/* UW: the unblock wizard, on a fleet with blocked items. A peer's
-              is a guide only; All fleets is no one fleet. */}
-          {!all && fleet && (
+              is a guide only; All fleets is no one fleet. A drop fleet is
+              read-only and has no entry here (J0.11): its Blocked cards keep
+              Decide, which opens the wizard as a guide. */}
+          {!all && fleet && !fleet.drop && (
             <UnblockButton
               key={fleet.id}
               fleet={fleet}

@@ -131,6 +131,42 @@ test('an unknown view and a fleet not in the list fall back to the Board of the 
   errors.mockRestore();
 });
 
+// J0.11: a drop fleet is read-only, and since J0.6 its snapshot's alarms are
+// unblock items. The header has no Unblock entry for it; a local fleet with
+// the same list has one.
+test('J0.11: a drop fleet whose unblock list has an item shows no Unblock entry in the header; a local fleet with the same list shows it', async () => {
+  const drop = { id: 'drop-lab', peer: true, drop: true, repo: 'acme/far', epic: 9, host: 'lab.example', at: '2026-12-16T11:55:00Z' };
+  const item = {
+    id: 'alarm:no-movement', source: 'alarm', decisionId: 'no-movement', issue: null, package: null, title: null, url: null,
+    alarm: { code: 'no-movement', detail: 'no movement in 3 cycles', firstSeen: 'C8' }, class: null, question: 'no movement in 3 cycles', options: [],
+  };
+  const reads = [];
+  fetchMock.mockImplementation(async (path) => {
+    if (path === '/api/fleets') return json(200, { fleets: [fleets.fleets[0], drop] });
+    const m = /^\/api\/fleets\/([^/]+)\/unblock$/.exec(path);
+    if (m) {
+      reads.push(m[1]);
+      return json(200, { fleet: m[1], readOnly: m[1] === drop.id, items: [item] });
+    }
+    if (path === `/api/fleets/${drop.id}/packages`) {
+      return json(200, { fleet: drop.id, fetchedAt: 'x', peer: true, drop: true, edges: [], packages: [row('R1', 'cell:queued')], snapshot: { host: 'lab.example', at: drop.at, ageSeconds: 300, stale: false } });
+    }
+    return routes(path);
+  });
+  const banner = () => screen.getByRole('banner');
+
+  render(<App />);
+  expect(await within(banner()).findByRole('button', { name: 'Unblock (1 blocked)' })).toBeTruthy();
+
+  pickFleet(drop.id);
+  await screen.findByRole('article', { name: 'R1' });
+  // The Board's own read of the drop fleet's list has answered: an entry would be there by now.
+  await vi.waitFor(() => expect(reads).toContain(drop.id));
+  await new Promise(r => setTimeout(r, 0));
+  expect(pickedFleet()).toBe(drop.id);
+  expect(within(banner()).queryByRole('button', { name: /^Unblock/ })).toBeNull();
+});
+
 test('a 401 shows the expired-session message', async () => {
   fetchMock.mockImplementation(async () => json(401, { error: 'unauthorized' }));
   render(<App />);

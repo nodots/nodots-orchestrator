@@ -72,10 +72,13 @@ export function blockedWhy(p) {
 export const NO_REASON = 'blocked: no recorded reason';
 
 // The decision a package in Blocked waits on (G0.8), first match:
-//   ask    an item of the fleet's unblock list for its issue: a parked
-//          BLOCKER.md ask, else a decision alarm (all a drop fleet's holds).
-//          text is its question; item is where the wizard opens.
-//   trust  an open launch-trust alarm; text is its detail.
+//   ask    a parked BLOCKER.md ask among the fleet's unblock items for its
+//          issue. text is its question; item is where the wizard opens.
+//   trust  an open launch-trust alarm; text is its detail. It comes before
+//          the alarm's own unblock item (J0.11): trust is fixed on the Trust
+//          page, not decided in the wizard.
+//   ask    an alarm item of the unblock list for its issue (all a drop
+//          fleet's holds); text is its question.
 //   alarm  another open launch alarm (launch-*, unlaunchable); its detail.
 //   issue  a fault (faultOf): its SCOPE.json, its label, or its PR's.
 //   none   nothing recorded: NO_REASON.
@@ -84,16 +87,16 @@ export const NO_REASON = 'blocked: no recorded reason';
 export function blockedDecision(p, unblock) {
   const items = unblock && unblock.status === 'ok' && Array.isArray(unblock.data.items) ? unblock.data.items : [];
   const mine = items.filter(i => i.issue === p.issue);
-  const item = mine.find(i => i.source === 'blocker') || mine.find(i => i.source === 'alarm');
-  if (item) {
-    const text = item.question || (item.source === 'blocker' ? `ask ${item.decisionId}: question not parsed` : `alarm ${item.alarm.code}`);
-    return { kind: 'ask', text, item };
-  }
-  const alarm = (Array.isArray(p.alarms) ? p.alarms : []).find(isLaunchAlarm);
-  if (alarm) {
-    const detail = alarm.detail === undefined || alarm.detail === null || alarm.detail === '' ? `alarm ${alarm.code}` : String(alarm.detail);
-    return { kind: alarm.code === 'launch-trust' ? 'trust' : 'alarm', text: detail, alarm };
-  }
+  const asked = mine.find(i => i.source === 'blocker');
+  if (asked) return { kind: 'ask', text: asked.question || `ask ${asked.decisionId}: question not parsed`, item: asked };
+  const alarms = Array.isArray(p.alarms) ? p.alarms : [];
+  const detailOf = a => (a.detail === undefined || a.detail === null || a.detail === '' ? `alarm ${a.code}` : String(a.detail));
+  const trust = alarms.find(a => isLaunchAlarm(a) && a.code === 'launch-trust');
+  if (trust) return { kind: 'trust', text: detailOf(trust), alarm: trust };
+  const item = mine.find(i => i.source === 'alarm');
+  if (item) return { kind: 'ask', text: item.question || `alarm ${item.alarm.code}`, item };
+  const alarm = alarms.find(isLaunchAlarm);
+  if (alarm) return { kind: 'alarm', text: detailOf(alarm), alarm };
   const fault = faultOf(p);
   if (fault) return { kind: 'issue', text: fault };
   return { kind: 'none', text: NO_REASON };
