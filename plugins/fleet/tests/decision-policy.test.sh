@@ -89,7 +89,7 @@ assert_eq '1' "$(records 'P1.2-a decided (policy recommended')" "B: one record c
 assert_eq 'no' "$(on_branch $B1)" "B: the removal is pushed"
 assert_contains "$(git --git-dir "$FX/remote.git" log --format=%s $B1)" "P1.1: P1.1-a decided; BLOCKER.md removed" "B: the unpark commit names the decision"
 assert_eq '["P1.1","P1.2"]' "$(printf '%s' "$OUT" | js 'b.launched.map(l => l.id).sort()')" "B: the same cycle dispatches both packages"
-assert_eq '"unparked"' "$(state 'JSON.stringify(s.dispatches["P1.1"][1].reason)')" "B: the dispatch is an unpark"
+assert_eq "unparked. Decided since your last attempt: ask:P1.1-a: run the browser runner (policy recommended, $TODAY)" "$(state 's.dispatches["P1.1"][1].reason')" "B: the dispatch is an unpark, and names the policy's decision (J0.9)"
 assert_eq '{"P1.1":1,"P1.2":1}' "$(state 's.policyDecisions')" "B: one policy decision counted per package"
 CYC=$(ls "$FX/state/cycles/"*.json | head -1)
 assert_eq '2' "$(js 'b.decided.length' < "$CYC")" "B: the cycle file carries r.decided"

@@ -79,7 +79,7 @@ OUT=$(fleet cycle --apply --json 2>/dev/null); EXIT=$?
 assert_eq 0 "$EXIT" "A: the reaping cycle exits 0"
 assert_eq '["P1.1 2"]' "$(printf '%s' "$OUT" | js 'b.launched.map(l => l.id + " " + l.attempt)')" "A: P1.1 is re-dispatched in the same cycle, as attempt 2; P1.2 is not"
 assert_eq '1' "$(records 'refused commands approved: Bash(gh pr list *)')" "A: the epic carries the record"
-assert_eq '"refused commands approved: Bash(gh pr list *)"' "$(state 'JSON.stringify(s.dispatches["P1.1"][1].reason)')" "A: the dispatch reason names the approved rule"
+assert_eq "refused commands approved: Bash(gh pr list *). Decided since your last attempt: refused:P1.1: refused commands approved: Bash(gh pr list *) (fleet, $(date -u +%Y-%m-%d))" "$(state 's.dispatches["P1.1"][1].reason')" "A: the dispatch reason names the approved rule, and the journaled decision (J0.9)"
 assert_eq '{"P1.1":["Bash(gh pr list *)"]}' "$(state 's.refusalRedispatch')" "A: the re-dispatch is counted per rule"
 wait_exit 4-2
 assert_contains "$(allowed P1.1 2)" 'Bash(gh pr list *)' "A: the re-dispatch carries the rule after --allowedTools"

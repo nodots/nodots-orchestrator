@@ -402,6 +402,51 @@ function journalExceptions({ cfg, state, r, full, packageOf = () => null }) {
   return changed;
 }
 
+// The decisions a re-dispatched worker is told (J0.9): an answer to an ask, to
+// an unpark and to a refusal. An `acknowledged` event (a hold) and an answer
+// to an alarm: or held: item are the operator's, not the worker's.
+const DECISION_KEY = /^(?:ask|unpark|refused):/;
+// The clips, in characters, each with its ellipsis counted: one decision's
+// note, and the decisions' text as a whole.
+const DECISION_NOTE_MAX = 600;
+const DECISION_TEXT_MAX = 2400;
+const clipTo = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const oneLine = v => String(v).replace(/\s+/g, ' ').trim();
+
+// launchReason(cfg, q, r) -> the reason a launch request is launched with, and
+// its dispatch recorded with. A request with no `from` (a first dispatch) has
+// q.reason. A re-dispatch has q.reason, then what was decided since the
+// previous session started: the journal's `answered` events (src/journal.js)
+// for the package's issue, at or after q.from.startedAt, whose key matches
+// DECISION_KEY, oldest first:
+//
+//   <reason>. Decided since your last attempt: <key>: <label>[ — <note>] (<by>, <date>); ...
+//
+// With none, q.reason as it is. The launch replaces the session record, so the
+// next re-dispatch reads from the new session's start: a decision is told
+// once. q.reason and session.retry.reason are not changed: the cycle compares
+// the first, and a held request's is replayed each cycle (src/reap.js). A
+// journal that cannot be read never stops a launch: the message goes to
+// r.journalError (the first of the cycle is kept) and the reason is q.reason.
+function launchReason(cfg, q, r) {
+  const s = q.from;
+  if (!s || !s.startedAt) return q.reason;
+  let events;
+  try { ({ events } = journal.read(cfg.stateDir, { issue: s.issue, since: s.startedAt })); }
+  catch (e) {
+    if (!r.journalError) r.journalError = e.message;
+    return q.reason;
+  }
+  const told = events.filter(e => e.type === 'answered' && typeof e.key === 'string' && DECISION_KEY.test(e.key));
+  if (!told.length) return q.reason;
+  const text = told.map(e => {
+    const note = typeof e.note === 'string' && e.note.trim() ? ` — ${clipTo(oneLine(e.note), DECISION_NOTE_MAX)}` : '';
+    const who = [e.by, typeof e.at === 'string' ? e.at.slice(0, 10) : null].filter(Boolean).join(', ');
+    return `${e.key}: ${oneLine(e.label || e.option || '')}${note}${who ? ` (${who})` : ''}`;
+  }).join('; ');
+  return `${q.reason ? `${q.reason}. ` : ''}${clipTo(`Decided since your last attempt: ${text}`, DECISION_TEXT_MAX)}`;
+}
+
 function runCycle(cfg, { apply = false, log = () => {} } = {}) {
   const store = new Store(cfg.stateDir);
   const tracker = new Tracker(cfg.bins, cfg.forges);
@@ -822,7 +867,11 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
         if (q.from) { q.from.status = 'retry'; q.from.retry = { next: q.next, reason: q.reason, why: 'wip-cap' }; }
         continue;
       }
-      const out = launchMod.launch(cfg, tracker, store, { ...q, dryRun: !apply, packageAllow: ((state.packageAllow || {})[q.id]) || [] }, persist);
+      // What the worker is told and the dispatch records: the reason, and for
+      // a re-dispatch what was decided since its last attempt (launchReason).
+      // Built here only, so a held request's reason does not grow each cycle.
+      const reason = launchReason(cfg, q, r);
+      const out = launchMod.launch(cfg, tracker, store, { ...q, reason, dryRun: !apply, packageAllow: ((state.packageAllow || {})[q.id]) || [] }, persist);
       if (!out.ok) {
         alarm(`launch-${out.stage}`, out.error, q.issue.number);
         if (q.from) { q.from.status = 'retry'; q.from.retry = { next: q.next, reason: q.reason, why: `launch-${out.stage}: ${out.error}` }; }
@@ -839,7 +888,7 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
       // original's record was lost to a crash before it was written.
       if (!state.dispatches[q.id]) state.dispatches[q.id] = [];
       if (!q.relaunch || state.dispatches[q.id].length < q.attempt) {
-        state.dispatches[q.id].push({ n: q.attempt, tier: q.tier, reason: q.reason, runId: out.session.sessionId || null, ts: at, recovered: Boolean(q.relaunch) || undefined });
+        state.dispatches[q.id].push({ n: q.attempt, tier: q.tier, reason, runId: out.session.sessionId || null, ts: at, recovered: Boolean(q.relaunch) || undefined });
       }
       if (vanishedRelaunch) r.launched[r.launched.length - 1].vanished = true;
       if (!out.dryRun && !vanishedRelaunch) r.movement.push({ package: q.id, issue: q.issue.number, artifact: { type: 'dispatch', ref: q.sc.branch, detail: `attempt ${q.attempt}` } });
