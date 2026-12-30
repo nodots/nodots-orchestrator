@@ -118,7 +118,10 @@ done
 failed=0
 for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
 assert_eq "0" "$failed" "five concurrent writers all exit 0"
-assert_eq "50" "$(lines c)" "50 concurrent appends leave 50 lines"
+# Blank lines are not counted: a writer that sees another's line half written
+# starts its own with a newline, which leaves a blank line that read ignores.
+OUT=$(node -e "console.log(require('fs').readFileSync('$TMP/c/events.jsonl','utf8').split('\n').filter(Boolean).length)")
+assert_eq "50" "$OUT" "50 concurrent appends leave 50 lines, blank ones aside"
 OUT=$(node -e "const l=require('fs').readFileSync('$TMP/c/events.jsonl','utf8').split('\n').filter(Boolean); const k=new Set(l.map(x=>JSON.parse(x).key)); console.log(l.length, k.size)")
 assert_eq "50 50" "$OUT" "every one of the 50 lines parses, and no event is lost or doubled"
 OUT=$(js c "const r=j.read(d); console.log(r.events.length, r.skipped, [1,2,3,4,5].map(p=>r.events.filter(e=>e.issue===p).map(e=>e.key.split('-')[1]).join('')).join(' '))")
