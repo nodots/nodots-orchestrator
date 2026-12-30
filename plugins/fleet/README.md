@@ -335,6 +335,7 @@ node "$PLUGIN/bin/fleet.js" unblock apply --item ask:N3.4-a --option b --note "w
 | The fleet's state is latched (`state.json` `latched`, what `fleet cycle` refuses on), whether or not the newest cycle record holds a `latched` alarm | `latched` | **Resume** (`fleet resume`, the note its reason, required; recommended), **Stay latched**. |
 | A parked session's `BLOCKER.md` (the worktree root, or `.agentic/cells/<branch>/`), one item per ask under `## The ask` | `ask:<ask id>` | the ask's own `(a) … (b) …` or `(options: x \| y)`, then **Keep parked**. An option whose text starts with hold, wait or defer, or with keep or leave and names the package parked, blocked or held ("hold VN3 until the five merges land", "wait for #878 and #871 to merge, then …"), is a hold. The recommendation names its option (`(b)`, or the option it starts with); it is preselected. An ask whose options cannot be parsed shows its raw text, says "options not parsed", and takes a free-text decision in the note; no option is invented. |
 | A decision alarm in the newest cycle record | `alarm:<code>#<issue>` | `escalation-cap`: raise `maxEscalations` by one, re-cut as a new package (by hand; the issue is linked), hold; re-cut recommended. `no-progress`: re-add `agent-ready` (the cause in the note), hold. `label-foreign-actor`: re-apply the label from this account, or remove it; remove recommended. `blocker-overdue`: go to the package's ask. A `latched` alarm is the `latched` item's. |
+| Any other open alarm in the newest cycle record that `src/alarm-catalog.js` queues (all but `locked`, `wip-cap`, `no-movement`, `notice-failed`) | `alarm:<code>#<issue>`, or `alarm:<code>` with no issue | hold (with an issue only: removes `agent-ready` and `cell:queued`), acknowledge, keep. The catalog names the recommended one, and gives the item its `kind`, `meaning` and `action`. |
 | A held package: open, in the epic, without `agent-ready`, not merged, and no other item's | `held:<issue>` | add `agent-ready` now, keep held. Its dependency line and `dependsOn` branches are shown; add is recommended once every dependency has merged. |
 
 An item is left out once the epic carries its record with an option that is
@@ -352,7 +353,8 @@ by another method.
 - **unpark**, on deciding a blocker's last open ask with an option that is not
   a hold: `git rm` the `BLOCKER.md`
   in the package worktree, a commit of that path alone, and a plain push of the
-  branch (no `--force`, no `--no-verify`).
+  branch (no `--force`, no `--no-verify`). An untracked `BLOCKER.md` is
+  deleted, with no commit and no push.
 - **rework**, after the push, when the package has an open PR:
   `REWORK: <login> @ <pushed head sha>` on it. Without it, the next cycle closes
   an unparked package that has a PR as `pr` and never re-dispatches it.
@@ -397,6 +399,25 @@ server (`GET /api/fleets/:id/unblock`); preview and apply are
 `.../unblock/apply`), logged in `ui-actions.jsonl`. For a peer the wizard is a
 guide only: a drop fleet's decision alarms are shown, and Preview, Apply and
 Run cycle are disabled with the reason; the POST routes answer 403.
+
+### The journal and the inbox
+
+`<stateDir>/events.jsonl` is an append-only record of each exception: a cycle
+writes `raised` and `cleared`; a decision writes `answered` (`acknowledged` for
+a hold), then `applied` or `failed`. A dry run writes nothing. A failed write
+stops nothing and is in the cycle's JSON report as `journalError`. Fleet does
+not prune the file.
+
+```bash
+node "$PLUGIN/bin/fleet.js" journal [--json] [--limit <n>] [--issue <n>] [--since <iso>]
+```
+
+When a package is dispatched again, the worker's prompt names each decision
+answered since its last attempt: the option, the note, who decided and when.
+
+The UI server has two reads, with no view yet: `GET /api/inbox[?fleet=<id>]`,
+every fleet's items in one list (the latch, gates, then the oldest), and
+`GET /api/fleets/:id/journal?limit&since&issue`.
 
 ## Configuration
 
@@ -1119,14 +1140,16 @@ epic whatever its cell label, and needs no `reviewers` config.
   `review-failed: REWORK by <who> at <head>; address the review comments on PR
   #<n>`. It is a dispatch, counted toward `maxEscalations`, and the worker
   prompt carries the reason. The Review section notes `rework`.
-- **Once per head.** The head acted on is recorded in `rework.<repo>.<pr>`. A
-  push voids the marker; a new head takes a new one.
-- **A marker at another sha** is ignored.
+- **Once per marker.** `rework.<repo>.<pr>` records the head acted on and how
+  many markers named it (`{ sha, n }`). A second marker at the same head is a
+  new request. A push voids the markers; a new head takes a new one.
+- **A marker already acted on, or at another sha,** is noted `rework-skipped`,
+  with the reason.
 - **A session that is not closed** (running, parked, waiting on a retry, or
   re-dispatched already this cycle): noted `rework-held`, and read again next
   cycle.
 - **No session record on this machine**: `review-redispatch-failed`, raised
-  once per head.
+  once per marker.
 - **No author check.** As with the stamps, anyone who can comment on the PR can
   post a marker.
 
@@ -1178,7 +1201,7 @@ Where a mechanism is unavailable:
 ## Layout
 
 ```
-bin/fleet.js        CLI: cycle, launch, reap, status, resume, doctor, daemon, standards init, install, claim, unblock
+bin/fleet.js        CLI: cycle, launch, reap, status, resume, doctor, daemon, standards init, install, claim, unblock, journal
 src/config.js       fleet.config.json, defaults, GH_BIN/GIT_BIN/CLAUDE_BIN seams
 src/exec.js         argv-array process execution, detached spawn, liveness
 src/scripts.js      runs sync-cells.sh and assign-cells.sh, parses their rows
@@ -1203,6 +1226,8 @@ src/progress.js     the progress hold: whether a review-failed package's reworks
 src/ready.js        pure classify(): which open PRs wait on a person (ready-for-review)
 src/claim.js        fleet claim and fleet claim --resume for an external worker
 src/unblock.js      fleet unblock: the blocked items, their options, and the plan that applies one
+src/alarm-catalog.js  each alarm code: kind, meaning, action, whether it is queued, the recommended option
+src/journal.js      <stateDir>/events.jsonl: append and read
 src/blocker-parse.js  BLOCKER.md header fields and asks, for fleet unblock
 src/cycle.js        the pass
 tests/*.test.sh     fixture tests (bash + node builtins; gh and claude stubbed, git real)

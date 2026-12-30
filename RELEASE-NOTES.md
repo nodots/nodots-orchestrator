@@ -1,5 +1,35 @@
 # Release notes
 
+## agentic-work-packages 1.13.1, fleet 0.15.0 (2026-12-30)
+
+Program J (#545): every exception is a decision with options, and a journal records what happened to it. The repository is now under the MIT license. agentic-work-packages bumps for its `license` field alone.
+
+### What is in this release
+
+- **The journal** (#546, #569; #552, #573; #553, #578). `<stateDir>/events.jsonl`, append-only: `raised` and `cleared` from each cycle, `answered` or `acknowledged`, then `applied` or `failed`, from each decision, with who, which option and the note.
+- **Alarm catalog on the server** (#547, #568). `src/alarm-catalog.js` gives each alarm code its kind, meaning, action, and recommended option.
+- **Every queued alarm is an item** (#551, #575). `fleet unblock list` holds each open alarm the catalog queues, with hold, acknowledge and keep, one of them recommended.
+- **The decision reaches the worker** (#554, #582). A re-dispatch names what was decided since the last attempt.
+- **One inbox read and one journal read** (#555, #583). `GET /api/inbox`, `GET /api/fleets/:id/journal`, and `fleet journal`. No UI view uses them yet.
+- **Unpark works on an untracked `BLOCKER.md`** (#548, #567; closes #526).
+- **`fleet launch` names its reason** (#549, #570; fixes #540). Fleet-wide alarms such as `latched` and `locked` are kept, and the UI's launch route answers `reason`.
+- **A second `REWORK` at an unchanged head is acted on** (#550, #571; closes #501). A skipped marker is a `rework-skipped` row with its reason.
+- **Fleet UI** (#579, #581): a package with a `launch-trust` alarm keeps its link to the trust page, and a snapshot fleet has no Unblock button in the header.
+- **Gate JV0** (#556, #598): 114 checks on one fixture fleet.
+- **MIT license** (#577).
+
+### Upgrade notes
+
+- **`fleet unblock list` is longer.** Alarms that were in the report alone are now items. `decisionPolicy: "recommended"` applies none of the new ones.
+- **`fleet launch` on a latched or locked fleet** exits with the cycle's own code (78, 79).
+- **`state.json`**: `rework.<repo>.<pr>` becomes `{ sha, n }`; the old form is read. `openExceptions` is new.
+
+### Known issues
+
+- **The Board does not mark items that wait on the operator** (#559). Program A (#584) answers this.
+- **A launch fails with `cannot lock ref`** when another worker of the same clone pushes during its fetch (#574). The next cycle tries again.
+- **CI skips the browser tests** when a server module the UI loads changes (#580).
+
 ## agentic-work-packages 1.13.0, fleet 0.14.0 (2026-12-27)
 
 Program Q (#527): tests that cost what they prove. Workers run a repo's checks in the worktree once and push once; CI confirms that run; a green CI run at the head counts as verified without a stamp comment; checks can be split into pre-merge and post-merge; the working agreements and gate rules ask for the cheapest test that can fail. Also in this release: program G (#509, board glance), G0.1–G0.11; its gate GV0 (#565) merged after the release and adds tests only. agentic-work-packages bumps because the worker contract, the working agreements, `references/gate.md`, `references/scope-design.md`, `references/coordinator-checklists.md` and the standards schema change.
