@@ -57,15 +57,16 @@ const CYCLE = { cycleId: '20261227T115500Z-aaaa', at: ago(5), outcome: 'movement
 
 // The status of one local fleet `f`: its rows, inbox items, session records
 // (sessions) and the latch of its state. The attention input is what A0.2
-// gives for the same reads. over replaces an input of statusOf.
+// gives for the same reads. sessions that is not a list is the whole answer
+// of the read (a failed one); over replaces an input of statusOf.
 function input({ rows = [], items = [], sessions = [], latched = null, target = {}, lastCycle = CYCLE, ...over } = {}) {
-  const packages = { fleet: 'f', packages: rows, edges: [] };
-  const sess = { sessions, latched, streak: 0 };
+  const packages = over.packages === undefined ? { fleet: 'f', packages: rows, edges: [] } : over.packages;
+  const sess = Array.isArray(sessions) ? { sessions, latched, streak: 0 } : sessions;
   const att = attention({
     fleets: [FLEET],
     inbox: { items, fleets: [{ id: 'f', count: items.length, lock: null, error: null }] },
-    packages: { f: over.packages === undefined ? packages : over.packages },
-    sessions: { f: over.sessions === undefined ? sess : over.sessions },
+    packages: { f: packages },
+    sessions: { f: sess },
     configs: { f: config(target) },
     blockers: { f: { blockers: [] } },
     now: NOW,
@@ -221,6 +222,13 @@ test('line: each live worker, with its attempt and how long it has run', () => {
   expect(ofKind(noStart, 'running')).toEqual(['P1 runs, attempt 2']);
 });
 
+test('a peer, whose sessions are not known here: its cell:active packages are its workers', () => {
+  const s = status({ rows: [row({ status: 'cell:active' }), row({ id: 'P2', issue: 2 })], sessions: null });
+  expect(s.headline).toBe('Running: 1 worker');
+  expect(ofKind(s, 'running')).toEqual(['P1 runs']);
+  expect(last(s).text).toBe('Nothing for you to do');
+});
+
 test('line: each waiting package, with what it waits for, from dependsOn', () => {
   const s = status({ rows: [
     merged(1),
@@ -314,9 +322,9 @@ test('at most eight lines per fleet; the rest are counted by kind', () => {
   const eight = status({ rows: rows.slice(0, 7) });
   expect(eight.lines).toHaveLength(8);
   expect(ofKind(eight, 'more')).toEqual([]);
+  const other = status({ rows: [...rows.slice(0, 6), row({ id: 'L1', issue: 61, launchable: true }), row({ id: 'L2', issue: 62, launchable: true })] });
+  expect(ofKind(other, 'more')).toEqual(['and 2 more coming next']);
   // The rest of more than one kind: each is counted.
-  const mixed = status({ rows: [...rows.slice(0, 6), row({ id: 'L1', issue: 61, launchable: true }), row({ id: 'L2', issue: 62, launchable: true })] });
-  expect(ofKind(mixed, 'more')).toEqual(['and 2 more: 2 coming next']);
   expect(status({ rows: [...rows.slice(0, 7), row({ id: 'L1', issue: 61, launchable: true })] }).lines[6].text).toBe('and 2 more: 1 waiting, 1 coming next');
 });
 
