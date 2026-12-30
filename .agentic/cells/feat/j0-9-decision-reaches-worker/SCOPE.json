@@ -6,7 +6,9 @@
   "allowedPaths": [
     "plugins/fleet/src/cycle.js",
     "plugins/fleet/tests/decision-prompt.test.sh",
-    "plugins/fleet/tests/fixtures/decision-prompt/**"
+    "plugins/fleet/tests/fixtures/decision-prompt/**",
+    "plugins/fleet/tests/decision-policy.test.sh",
+    "plugins/fleet/tests/refused-commands.test.sh"
   ],
   "forbiddenPaths": [
     "plugins/fleet/src/journal.js",
