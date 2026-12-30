@@ -22,6 +22,20 @@
   `plugins/fleet/tests/fixtures/ui-inbox/setup.sh` (two local fleets, each with
   a gh stub of its own through `bins.gh`, so one can fail alone).
 
+- J0.10-b (decided 2026-12-30; scope re-cut at a81fc72): the two browser
+  specs expect P1.8's Blocked card as it settles. The fixture's newest cycle
+  record has `unlaunchable` on #18, so the fleet's unblock list holds an alarm
+  item for P1.8 and `ui/src/views/Board.jsx:96-97` answers `ask` once
+  `GET /api/fleets/:id/unblock` has answered; `alarm` stood only while that
+  read was loading, which is why CI was red on #583 at 82b299a and the
+  worktree run was not.
+  - `ui/e2e/gate-gv0.spec.js:178`: P1.8's kind is `ask` (was `alarm`); the
+    retrying `toHaveAttribute` at `:197` waits for the read.
+  - `ui/e2e/board.spec.js:213-217` (G0.8): waits for `data-kind="ask"`, then
+    the same text (`unlaunchable.detail`, the item's question) and the
+    `Decide P1.8 unlaunchable` button, in place of the Alarms link that is
+    there only until the read answers.
+
 ## Choices the issue left open
 
 - `limit` over 1000 on the route is a 400 naming the limit, not a clamp to

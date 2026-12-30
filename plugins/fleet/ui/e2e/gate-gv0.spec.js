@@ -173,7 +173,9 @@ const cardBackground = card => card.evaluate(el => {
 // kind each waits on (Board.jsx blockedDecision).
 const BLOCKED = [
   { fleet: FLEET, id: 'P1.5', kind: 'trust', decision: /^\.\/api is not a trusted workspace/ },
-  { fleet: FLEET, id: 'P1.8', kind: 'alarm', decision: /^SCOPE\.json block is not valid JSON$/ },
+  // P1.8's unlaunchable alarm is an item of the fleet's unblock list, so the
+  // card settles on `ask` once that read has answered (`alarm` only until then).
+  { fleet: FLEET, id: 'P1.8', kind: 'ask', decision: /^SCOPE\.json block is not valid JSON$/ },
   { fleet: FLEET, id: 'P1.9', kind: 'issue', decision: /^SCOPE\.json: / },
   { fleet: FLEET, id: 'P1.12', kind: 'none', decision: /^blocked: no recorded reason$/ },
   { fleet: OPS, id: 'O1.1', kind: 'trust', decision: /\/ops\/tools is not a trusted workspace/ },
