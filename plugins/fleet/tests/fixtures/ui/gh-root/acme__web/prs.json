@@ -7,7 +7,10 @@
     "headRefName": "feat/p1-3",
     "headRefOid": "2222222222222222222222222222222222222222",
     "isDraft": false,
-    "url": "https://example.invalid/acme/web/pull/201"
+    "url": "https://example.invalid/acme/web/pull/201",
+    "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS", "contexts": {
+      "checkRunCountsByState": [{ "state": "SUCCESS", "count": 3 }, { "state": "SKIPPED", "count": 1 }],
+      "statusContextCountsByState": [] } } } }] }
   },
   {
     "number": 202,
@@ -17,6 +20,9 @@
     "headRefName": "feat/p1-8",
     "headRefOid": "8888888888888888888888888888888888888888",
     "isDraft": true,
-    "url": "https://example.invalid/acme/web/pull/202"
+    "url": "https://example.invalid/acme/web/pull/202",
+    "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "FAILURE", "contexts": {
+      "checkRunCountsByState": [{ "state": "SUCCESS", "count": 2 }, { "state": "FAILURE", "count": 1 }, { "state": "IN_PROGRESS", "count": 1 }],
+      "statusContextCountsByState": [] } } } }] }
   }
 ]

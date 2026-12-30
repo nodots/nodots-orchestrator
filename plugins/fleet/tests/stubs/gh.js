@@ -4,7 +4,9 @@
 //   issues.json   base issues [{number,title,body,labels[],state}]
 //   labels.json   label overrides written by `issue edit`  {number: [labels]}
 //   prs.json      pull requests [{number,title,body,state,headRefName,headRefOid,isDraft,url,repo,baseRefName}];
-//                 a PR's baseRefName, absent, reads as main
+//                 a PR's baseRefName, absent, reads as main. A PR may carry `commits`
+//                 ({nodes:[{commit:{statusCheckRollup}}]}), which the PRs-by-head
+//                 query answers when it asks for statusCheckRollup
 //   comments.json {"<repo>#<number>": [{id, body, created_at}]}, keyed by the repo the
 //                 comment was written to (`issue comment` and `pr comment` alike)
 //   ci.json       {workflows:[{name,state}], runs:[{created_at}], fail:bool} for the
@@ -276,7 +278,14 @@ if (a === 'api' && b === 'graphql') {
     }
     out({ data: { repository } }); process.exit(0);
   }
-  const prs = rd('prs.json', []).filter(p => !p.repo || p.repo === repo).map(p => ({ baseRefName: 'main', ...p }));
+  // A PR's `commits` (its head commit's statusCheckRollup, in the GraphQL
+  // shape) is answered only when the query asks for statusCheckRollup, as
+  // GraphQL answers only the fields asked for.
+  const rollup = /statusCheckRollup/.test(vars.query || '');
+  const prs = rd('prs.json', []).filter(p => !p.repo || p.repo === repo).map(p => {
+    const { commits, ...rest } = { baseRefName: 'main', ...p };
+    return rollup && commits !== undefined ? { ...rest, commits } : rest;
+  });
   const repository = {};
   for (const k of Object.keys(vars).filter(k => /^h\d+$/.test(k))) {
     repository[`p${k.slice(1)}`] = { pageInfo: { hasNextPage: false }, nodes: prs.filter(p => p.headRefName === vars[k]) };
