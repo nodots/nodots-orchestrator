@@ -90,6 +90,7 @@ const { parseBlocker } = require('./blocker-parse');
 const { saveConfigFile, DECISION_CLASSES } = require('./config');
 const { resumeLatch } = require('./store');
 const { entryOf } = require('./alarm-catalog');
+const journal = require('./journal');
 
 const EXIT = { ok: 0, failed: 1, usage: 64, internal: 70, locked: 79 };
 const READY = 'agent-ready';
@@ -106,6 +107,12 @@ const POLICY_STEPS = ['record', 'unpark', 'rework', 'label', 'resume'];
 const POLICY_DECIDER = 'policy recommended';
 // Who decided a re-dispatch on approved refused commands (cycle.js, F0.9).
 const REFUSAL_DECIDER = 'fleet';
+// The journal's clips (J0.8), in characters: an answer's note, its option's
+// label, and the detail of a failed step. A journal line holds at most
+// journal.MAX_LINE_BYTES bytes.
+const JOURNAL_NOTE_MAX = 2000;
+const JOURNAL_LABEL_MAX = 500;
+const JOURNAL_DETAIL_MAX = 1000;
 const RECORD_LINE = /^(.+?) decided \((?:coordinator [^,]+|policy recommended|fleet), [0-9-]+\): (.*)$/;
 
 function usageError(msg) { const e = new Error(msg); e.code = 'EUSAGE'; return e; }
@@ -572,6 +579,7 @@ function unparkDetail(gitBin, file) {
 // The plan of one option: its steps, each with what it will do. by, when set,
 // is who decided in place of "coordinator <login>" (POLICY_DECIDER), and the
 // record line ends at the option label: the note is then the resume reason only.
+// The plan's by is who decided, as the record line and the journal name them.
 function plan(cfg, item, key, note, { tracker, now = () => Date.now(), by = null }) {
   const o = item.options.find(x => x.key === key);
   if (!o) throw usageError(`${item.id} has no option ${JSON.stringify(key)}; its options are ${item.options.map(x => x.key).join(', ') || 'none'}${item.goto ? `; decide ${item.goto} instead` : ''}`);
@@ -581,7 +589,8 @@ function plan(cfg, item, key, note, { tracker, now = () => Date.now(), by = null
   if (!me.ok) throw readError(`the login gh runs as cannot be read: ${me.error}`);
   const date = new Date(now()).toISOString().slice(0, 10);
   const label = o.freeText ? 'free-text decision' : o.label;
-  const body = `${item.decisionId} decided (${by || `coordinator ${me.login}`}, ${date}): ${label.replace(/[.\s]+$/, '')}.${text && !by ? ` ${text}` : ''}`;
+  const decider = by || `coordinator ${me.login}`;
+  const body = `${item.decisionId} decided (${decider}, ${date}): ${label.replace(/[.\s]+$/, '')}.${text && !by ? ` ${text}` : ''}`;
   const steps = o.steps.map(s => {
     if (s.kind === 'record') return { kind: 'record', repo: cfg.repo, issue: cfg.epic, body, detail: `comment on ${cfg.repo}#${cfg.epic}: ${body}` };
     if (s.kind === 'unpark') return { kind: 'unpark', path: item.blocker.path, detail: unparkDetail(cfg.bins.git, item.blocker.path) };
@@ -598,7 +607,7 @@ function plan(cfg, item, key, note, { tracker, now = () => Date.now(), by = null
     if (s.kind === 'config-allow') return { kind: 'config-allow', repo: s.repo, rules: s.rules, detail: `append ${s.rules.join(', ')} to targets[${s.repo}].permissions.allow in the fleet config (backup kept)` };
     throw new Error(`unknown step kind ${s.kind}`);
   });
-  return { option: o, steps, manual: o.manual || null };
+  return { option: o, steps, manual: o.manual || null, by: decider };
 }
 
 const why = r => r.error || r.stderr.trim() || `exit ${r.status}`;
@@ -717,7 +726,40 @@ function applyPlan(cfg, item, p, { state, tracker, configFile }) {
   return { ok: true, ran, summary: `${item.id}: applied ${p.option.key} (${ran.map(x => x.step).join(', ')})` };
 }
 
+// applyJournaled(cfg, item, plan, { state, tracker, configFile, note, cycleId })
+//   -> applyPlan's result, with journalError when a journal write threw.
+// applyPlan with the answer journaled around it (J0.8), in
+// <cfg.stateDir>/events.jsonl (src/journal.js). Before the plan runs:
+// `answered`, or `acknowledged` when the option is a hold, with key (the item
+// id), issue, package, by (the plan's: "coordinator <login>", or the stage
+// that decided), option, label, and note clipped to JOURNAL_NOTE_MAX. After:
+// `applied`, or `failed` with detail naming the step and its error. cycleId is
+// the cycle's, when a cycle decided. A journal write that throws never stops
+// the plan: its message is returned as journalError, and nothing more is
+// written for this answer. Only a caller that applies calls this: a dry run
+// and a preview write nothing. The caller holds the cycle lock.
+function applyJournaled(cfg, item, p, { state, tracker, configFile, note, cycleId }) {
+  const text = typeof note === 'string' ? note.trim() : '';
+  const base = {
+    key: item.id, issue: item.issue, package: item.package, by: p.by, option: p.option.key,
+    label: String(p.option.label).slice(0, JOURNAL_LABEL_MAX), cycleId,
+  };
+  let journalError = null;
+  const write = event => {
+    if (journalError !== null) return;
+    try { journal.append(cfg.stateDir, event); } catch (e) { journalError = e.message; }
+  };
+  write({ ...base, type: p.option.hold ? 'acknowledged' : 'answered', note: text ? text.slice(0, JOURNAL_NOTE_MAX) : undefined });
+  const out = applyPlan(cfg, item, p, { state, tracker, configFile });
+  write(out.ok
+    ? { ...base, type: 'applied' }
+    : { ...base, type: 'failed', detail: `step ${out.failed.n} (${out.failed.step}): ${out.failed.error}`.slice(0, JOURNAL_DETAIL_MAX) });
+  return journalError === null ? out : { ...out, journalError };
+}
+
 // apply(cfg, { item, option, note, apply, configFile }, { store, tracker }) -> { exit, summary, report }
+// Under --apply the answer is journaled (applyJournaled); report.journalError
+// is set when a journal write threw, and the exit is what it would have been.
 function apply(cfg, { item: id, option: key, note, apply: doApply = false, configFile }, { store, tracker, now }) {
   const report = { item: id, option: key, dryRun: !doApply };
   const done = (exit, summary) => ({ exit, summary, report });
@@ -744,11 +786,12 @@ function apply(cfg, { item: id, option: key, note, apply: doApply = false, confi
   try {
     const state = store.load();
     const before = JSON.stringify(state);
-    const out = applyPlan(cfg, item, p, { state, tracker, configFile });
+    const out = applyJournaled(cfg, item, p, { state, tracker, configFile, note });
     // Saved only when a step changed it (resume), so a plan with no state step
     // leaves state.json as it was.
     if (JSON.stringify(state) !== before) store.save(state);
     report.ran = out.ran;
+    if (out.journalError) report.journalError = out.journalError;
     if (!out.ok) {
       report.failed = { step: out.failed.step, error: out.failed.error };
       report.notRun = out.notRun;
@@ -760,4 +803,4 @@ function apply(cfg, { item: id, option: key, note, apply: doApply = false, confi
   }
 }
 
-module.exports = { list, plan, apply, applyPlan, POLICY_DECIDER, REFUSAL_DECIDER, refusalApproval, refusalsOf, readBlocker, RECORD_LINE, policyVerdict, blockerClass, POLICY_STEPS, ALARM_CLASS, alarmItems, latchItem, withManualSteps, LANE_CHANGE, HOLD_OPTION, alarmOptions, openAlarms, decisions, dependencyLine, EXIT, DECISION_CODES };
+module.exports = { list, plan, apply, applyPlan, applyJournaled, POLICY_DECIDER, REFUSAL_DECIDER, refusalApproval, refusalsOf, readBlocker, RECORD_LINE, policyVerdict, blockerClass, POLICY_STEPS, ALARM_CLASS, alarmItems, latchItem, withManualSteps, LANE_CHANGE, HOLD_OPTION, alarmOptions, openAlarms, decisions, dependencyLine, EXIT, DECISION_CODES };
