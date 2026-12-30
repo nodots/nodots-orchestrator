@@ -27,7 +27,7 @@
 - `bash plugins/fleet/tests/decision-policy.test.sh`: 66 checks, 0 failed
 - `bash plugins/fleet/tests/ui-drop.test.sh`: 98 checks, 0 failed
 - `bash plugins/fleet/tests/gate-lv0-drop.test.sh`: 93 checks, 0 failed
-- `bash scripts/test.sh --changed`: see the PR's CI run at the head.
+- `bash scripts/test.sh --changed` (once, before any push): `FAILED`. 383 test files pass; `plugins/fleet/tests/journal.test.sh` fails one check (`50 concurrent appends leave 50 lines`, got 53), and again when run alone (got 52). It is J0.1's test of `src/journal.js`, neither touched here nor in this lane. See `BLOCKER.md` beside this file. Nothing is pushed and no PR is open.
 
 ## Next
 
