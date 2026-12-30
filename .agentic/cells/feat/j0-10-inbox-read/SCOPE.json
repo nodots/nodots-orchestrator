@@ -11,7 +11,9 @@
     "plugins/fleet/bin/fleet.js",
     "plugins/fleet/tests/ui-inbox.test.sh",
     "plugins/fleet/tests/journal-cli.test.sh",
-    "plugins/fleet/tests/fixtures/ui-inbox/**"
+    "plugins/fleet/tests/fixtures/ui-inbox/**",
+    "plugins/fleet/ui/e2e/gate-gv0.spec.js",
+    "plugins/fleet/ui/e2e/board.spec.js"
   ],
   "forbiddenPaths": [
     "plugins/fleet/src/journal.js",
