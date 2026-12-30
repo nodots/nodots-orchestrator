@@ -1,0 +1,13 @@
+{
+  "cycleId": "20261220T110000Z-a002",
+  "at": "2026-12-20T11:00:00.000Z",
+  "dryRun": false,
+  "outcome": "movement",
+  "movement": [
+    { "package": "A1.1", "issue": 4, "artifact": { "type": "pr", "ref": 40, "detail": "PR #40 OPEN" } },
+    { "package": "A1.1", "issue": 4, "artifact": { "type": "verified", "ref": 40, "detail": "ci @ abc1234" } }
+  ],
+  "alarms": [],
+  "escalations": [],
+  "latched": null
+}

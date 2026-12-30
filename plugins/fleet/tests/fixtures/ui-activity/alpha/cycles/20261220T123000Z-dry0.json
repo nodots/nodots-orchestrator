@@ -1,0 +1,14 @@
+{
+  "cycleId": "20261220T123000Z-dry0",
+  "at": "2026-12-20T12:30:00.000Z",
+  "dryRun": true,
+  "outcome": "movement",
+  "movement": [
+    { "package": "A1.9", "issue": 9, "artifact": { "type": "dispatch", "ref": "feat/a1-9", "detail": "attempt 1" } }
+  ],
+  "alarms": [],
+  "escalations": [
+    { "package": "A1.9", "issue": 9, "n": 1, "from": "default", "to": "high", "reason": "dry" }
+  ],
+  "latched": { "at": "2026-12-20T12:30:00.000Z", "streak": 3, "reason": "dry" }
+}

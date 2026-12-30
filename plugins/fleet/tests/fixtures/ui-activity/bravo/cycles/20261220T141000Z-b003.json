@@ -1,0 +1,10 @@
+{
+  "cycleId": "20261220T141000Z-b003",
+  "at": "2026-12-20T14:10:00.000Z",
+  "dryRun": false,
+  "outcome": "alarm",
+  "movement": [],
+  "alarms": [{ "code": "latched", "detail": "stop condition fired at 2026-12-20T14:00:00.000Z after 3 cycles without movement" }],
+  "escalations": [],
+  "latched": { "at": "2026-12-20T14:00:00.000Z", "streak": 3, "reason": "3 consecutive cycles without movement" }
+}

@@ -1,0 +1,13 @@
+{
+  "cycleId": "20261220T121000Z-a004",
+  "at": "2026-12-20T12:10:00.000Z",
+  "dryRun": false,
+  "outcome": "movement",
+  "movement": [
+    { "package": "A1.1", "issue": 4, "artifact": { "type": "merged", "ref": "PR #40 merged" } },
+    { "package": "A1.1", "issue": 4, "artifact": { "type": "dispatch", "ref": "feat/a1-1", "detail": "attempt 1" } }
+  ],
+  "alarms": [],
+  "escalations": [],
+  "latched": null
+}

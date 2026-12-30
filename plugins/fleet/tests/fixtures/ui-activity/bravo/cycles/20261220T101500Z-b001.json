@@ -1,0 +1,12 @@
+{
+  "cycleId": "20261220T101500Z-b001",
+  "at": "2026-12-20T10:15:00.000Z",
+  "dryRun": false,
+  "outcome": "movement",
+  "movement": [],
+  "alarms": [],
+  "escalations": [
+    { "package": "B2.1", "issue": 7, "n": 1, "from": "default", "to": "high", "reason": "timeout" }
+  ],
+  "latched": null
+}

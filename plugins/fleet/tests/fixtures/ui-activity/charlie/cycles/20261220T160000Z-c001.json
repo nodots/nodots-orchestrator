@@ -1,0 +1,12 @@
+{
+  "cycleId": "20261220T160000Z-c001",
+  "at": "2026-12-20T16:00:00.000Z",
+  "dryRun": false,
+  "outcome": "movement",
+  "movement": [
+    { "package": "C3.1", "issue": 3, "artifact": { "type": "dispatch", "ref": "feat/c3-1", "detail": "attempt 1" } }
+  ],
+  "alarms": [],
+  "escalations": [],
+  "latched": null
+}

@@ -1,0 +1,3 @@
+{"at":"2026-12-20T12:50:00.000Z","type":"raised","key":"ask:A1.2-a","issue":5,"package":"A1.2","detail":"A1.2 is parked"}
+{"at":"2026-12-20T13:00:00.000Z","type":"answered","key":"ask:A1.2-a","issue":5,"package":"A1.2","by":"ken","option":"a","label":"Use the queue"}
+{"at":"2026-12-20T13:00:01.000Z","type":"applied","key":"ask:A1.2-a","issue":5,"package":"A1.2","by":"ken","option":"a","label":"Use the queue"}
