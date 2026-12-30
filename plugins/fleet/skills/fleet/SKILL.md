@@ -343,9 +343,10 @@ Every cycle ends in exactly one outcome (the cycle contract):
   - A person's review is acted on only through a marker: after reading it,
     comment `REWORK: <who> @ <full head sha>` on the PR. The next cycle sends
     the worker back the same way, with reason `review-failed: REWORK by <who>
-    ...`, once per head (Review section: `rework`; `rework-held` while the
-    session is not closed). With no session record on this machine it raises
-    `review-redispatch-failed`, once per head.
+    ...`, once per marker (Review section: `rework`; `rework-held` while the
+    session is not closed; `rework-skipped` for a marker already acted on or
+    at an older head). With no session record on this machine it raises
+    `review-redispatch-failed`, once per marker.
   - `merge-protected-refused`: an `autoMerge` target has a package PR whose
     base is a protected branch. It was not merged, and no condition was
     checked. This is an alarm even beside movement. Retarget the PR to the
@@ -451,7 +452,8 @@ the runtime will not relaunch them while the file exists. To resume one:
    cannot be worked, and the runtime now refuses such a lane as `unlaunchable`
    instead of launching a worker that the hook will deny.
 3. Remove the `BLOCKER.md` from the branch (it may be at the repo root or in
-   `.agentic/cells/<branch>/`) with a commit and a plain push.
+   `.agentic/cells/<branch>/`) with a commit and a plain push. An untracked
+   one is deleted, with no commit.
 4. The next `cycle --apply` reaps the session as `unparked` and relaunches it
    at the same tier, as a new dispatch with reason `unparked`. In the JSON
    report the launch carries `"adopted": true` (existing worktree) and
