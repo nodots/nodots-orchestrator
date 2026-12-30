@@ -126,7 +126,7 @@ test('the latch, the parked ask, the red PR and the green PR are four items in t
   await expect(needs(page).getByRole('heading', { name: 'Needs you (4)' })).toBeVisible();
   expect(await kinds(page)).toEqual(['latched', 'decide', 'ci-red', 'merge']);
 
-  const status = page.getByRole('region', { name: 'Status' });
+  const status = page.getByRole('region', { name: 'Status', exact: true });
   await expect(status.getByText('Stopped: 3 consecutive cycles without movement')).toBeVisible();
   await expect(status.getByRole('button', { name: '4 for you' })).toBeVisible();
 
@@ -158,8 +158,7 @@ test('no horizontal scroll at 1280, 720 and 390 px, in light and dark', async ({
     for (const width of [1280, 720, 390]) {
       await page.setViewportSize({ width, height: 800 });
       await expect(needs(page).getByRole('heading', { name: 'Needs you (4)' })).toBeVisible();
-      await expect.poll(overflow, { message: `${width} px, ${mode}` }).toBeLessThanOrEqual(0);
-    }
+      await expect.poll(overflow, { message: `${width} px, ${mode}` }).toBeLessThanOrEqual(0);    }
   }
   expect(errors).toEqual([]);
 });

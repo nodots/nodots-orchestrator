@@ -1,6 +1,7 @@
-import { act } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+// act is the library's, not React's: it marks the environment as one that
+// supports act for the call, so a timed read logs no warning.
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import App, { REFRESH_MS } from '../src/App.jsx';
 import latchedList from './fixtures/unblock-items-latched.json';
 
@@ -98,13 +99,15 @@ beforeEach(() => {
   errors = vi.spyOn(console, 'error');
 });
 afterEach(() => {
-  expect(errors).not.toHaveBeenCalled();
+  // The page is taken down whatever the test logged, so no test meets another's.
+  const logged = errors.mock.calls.map(c => c.map(String).join(' '));
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   sessionStorage.clear();
   localStorage.clear();
+  expect(logged).toEqual([]);
 });
 
 const tick = () => act(() => vi.advanceTimersByTimeAsync(REFRESH_MS));
