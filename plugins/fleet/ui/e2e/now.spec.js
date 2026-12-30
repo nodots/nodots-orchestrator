@@ -158,7 +158,8 @@ test('no horizontal scroll at 1280, 720 and 390 px, in light and dark', async ({
     for (const width of [1280, 720, 390]) {
       await page.setViewportSize({ width, height: 800 });
       await expect(needs(page).getByRole('heading', { name: 'Needs you (4)' })).toBeVisible();
-      await expect.poll(overflow, { message: `${width} px, ${mode}` }).toBeLessThanOrEqual(0);    }
+      await expect.poll(overflow, { message: `${width} px, ${mode}` }).toBeLessThanOrEqual(0);
+    }
   }
   expect(errors).toEqual([]);
 });
