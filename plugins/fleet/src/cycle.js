@@ -1,7 +1,8 @@
 'use strict';
 
 /*
- * One pass: lock → decide → sync → promote → assign → reap → refused → verify → review → rework → merge → ready → launch → epic → report → unlock.
+ * One pass: lock → decide → sync → promote → assign → reap → refused → verify → review → rework → merge → ready → launch → epic → journal → report → unlock.
+ * journal appends raised and cleared to <stateDir>/events.jsonl for the exceptions that are open (journalExceptions, J0.7).
  * refused re-dispatches a parked package whose refused commands are all approved (refusalStage, F0.9).
  * epic edits the epic body in fleet-owned places only (epicStage, epic #460 T-D1).
  * decide runs only under decisionPolicy "recommended" (decideStage, F0.7).
@@ -45,6 +46,8 @@ const { requireReviewers, requireFleetCoordinator } = require('./config');
 const epicBody = require('./epic-body');
 const unblockMod = require('./unblock');
 const { parseBlocker } = require('./blocker-parse');
+const journal = require('./journal');
+const { entryOf } = require('./alarm-catalog');
 
 // GitHub's limit on an issue body; a longer one is not sent (T-D5).
 const EPIC_BODY_MAX = 65536;
@@ -318,6 +321,79 @@ function refusalStage({ cfg, apply, state, tracker, pulls, reaped, alarm, r }) {
   return requests;
 }
 
+// A journal line holds at most journal.MAX_LINE_BYTES bytes; a detail is clipped
+// to this many characters, which is under that limit however it encodes.
+const JOURNAL_DETAIL_MAX = 1000;
+
+// exceptionsOf(report, state, packageOf) -> Map(key -> { issue, package, detail }):
+// the exceptions that are open now (J0.7), read from the report and the state
+// alone, with no tracker read:
+//   alarm:<code>#<issue>, or alarm:<code> for an alarm with no issue: each
+//     alarm whose catalog entry has queue: true, except latched; one key per
+//     code and issue, with the first such alarm's detail;
+//   parked:<issue>: each session with status parked;
+//   latched: state.latched is set.
+// package is the session's id, else packageOf(issue) when given.
+function exceptionsOf(report, state, packageOf = () => null) {
+  const out = new Map();
+  const sessions = (state && state.sessions) || {};
+  const pkg = issue => (sessions[issue] && sessions[issue].id) || packageOf(issue) || undefined;
+  for (const a of (report && report.alarms) || []) {
+    if (a.code === 'latched' || !entryOf(a.code).queue) continue;
+    const has = a.issue !== undefined && a.issue !== null;
+    const key = has ? `alarm:${a.code}#${a.issue}` : `alarm:${a.code}`;
+    if (!out.has(key)) out.set(key, { issue: has ? a.issue : undefined, package: has ? pkg(a.issue) : undefined, detail: a.detail });
+  }
+  for (const s of Object.values(sessions)) {
+    if (s.status !== 'parked') continue;
+    out.set(`parked:${s.issue}`, { issue: s.issue, package: s.id || undefined, detail: `${s.id || `#${s.issue}`} is parked` });
+  }
+  if (state && state.latched) out.set('latched', { issue: undefined, package: undefined, detail: state.latched.reason });
+  return out;
+}
+
+// journalExceptions({ cfg, state, r, full, packageOf }) -> true when
+// state.openExceptions changed (the caller saves the state).
+// A key that is open and not in state.openExceptions: `raised` is appended to
+// the journal (src/journal.js) and the key added with the event's time. In a
+// full cycle, a key in the map that is not open now: `cleared` is appended and
+// the key removed. A cycle that is not full (an early return, a `fleet launch`
+// cycle) did not evaluate every exception, so it only adds. The map changes
+// only after the line is written. A write that throws stops here: the message
+// goes to r.journalError, the cycle goes on, and the keys not written are
+// tried again by the next cycle.
+function journalExceptions({ cfg, state, r, full, packageOf = () => null }) {
+  const open = exceptionsOf(r, state, packageOf);
+  const map = { ...(state.openExceptions || {}) };
+  let changed = false;
+  const event = (type, key, x) => journal.append(cfg.stateDir, {
+    type, key, issue: x.issue, package: x.package, cycleId: r.cycleId,
+    detail: x.detail === undefined || x.detail === null ? undefined : String(x.detail).slice(0, JOURNAL_DETAIL_MAX),
+  });
+  // The issue of a key that is no longer open, read back from the key.
+  const issueOf = key => { const m = /^(?:alarm:[^#]+#|parked:)(\d+)$/.exec(key); return m ? Number(m[1]) : undefined; };
+  try {
+    for (const [key, x] of open) {
+      if (Object.hasOwn(map, key)) continue;
+      map[key] = event('raised', key, x).at;
+      state.openExceptions = { ...map }; changed = true;
+    }
+    if (full) {
+      for (const key of Object.keys(map)) {
+        if (open.has(key)) continue;
+        const issue = issueOf(key);
+        const session = issue === undefined ? null : (state.sessions || {})[issue];
+        event('cleared', key, { issue, package: issue === undefined ? undefined : (session && session.id) || packageOf(issue) || undefined });
+        delete map[key];
+        state.openExceptions = { ...map }; changed = true;
+      }
+    }
+  } catch (e) {
+    r.journalError = e.message;
+  }
+  return changed;
+}
+
 function runCycle(cfg, { apply = false, log = () => {} } = {}) {
   const store = new Store(cfg.stateDir);
   const tracker = new Tracker(cfg.bins, cfg.forges);
@@ -339,7 +415,11 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
     try { notifyMod.afterCycle(cfg, store, r, state, { full }); }
     catch (e) { alarm('notice-failed', `notices: ${e.message}`); }
   };
-  const early = out => { notices(false); return out; };
+  // The journal (journalExceptions, J0.7): under --apply, at every return after
+  // the lock, after the notices so the alarms are all in r.alarms. An early
+  // return only adds, and saves the state only when the map changed.
+  const journalOpen = (full, packageOf) => (apply ? journalExceptions({ cfg, state, r, full, packageOf }) : false);
+  const early = out => { notices(false); if (journalOpen(false)) store.save(state); return out; };
   try {
     // A closed fleet (close.js) runs no cycle, dry or applied: a close is
     // recorded here, or its epic issue is closed. An epic that cannot be read
@@ -815,6 +895,13 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
     // After store.save and before writeCycle, so r.notices and notice-failed
     // reach the cycle file and the epic comment.
     notices(true);
+    // 6c. the journal: raised and cleared, before the record so journalError
+    // is in it. Only a cycle that ran every stage clears: a `fleet launch`
+    // cycle skips refused, verify, review, rework and merge, and a cycle the
+    // verify stage latched skips review, rework and merge, so neither
+    // evaluated the alarms of those stages.
+    const packageOf = n => { const i = epicIssues.find(x => x.number === n); return (i && scope.packageId(i.title)) || null; };
+    if (journalOpen(only === null && !vr.latched, packageOf)) store.save(state);
 
     // 7. report
     if (apply) {
@@ -830,4 +917,4 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
   }
 }
 
-module.exports = { runCycle, counts, EXIT };
+module.exports = { runCycle, counts, exceptionsOf, EXIT };

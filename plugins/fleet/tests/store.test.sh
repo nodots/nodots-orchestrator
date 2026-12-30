@@ -16,7 +16,13 @@ js() { node -e "const {Store,bootId}=require('$SRC'); const s=new Store('$TMP/st
 
 # --- empty state, save, reload -----------------------------------------------
 OUT=$(js "const st=s.load(); st.streak=2; st.sessions[7]={issue:7,status:'running'}; s.save(st); const back=s.load(); console.log(back.streak, back.sessions[7].status, Object.keys(back).sort().join(','))")
-assert_eq "2 running closed,dispatches,lastCycleId,latched,sessions,streak,unposted,version" "$OUT" "state round-trips and the shape is complete"
+assert_eq "2 running closed,dispatches,lastCycleId,latched,openExceptions,sessions,streak,unposted,version" "$OUT" "state round-trips and the shape is complete"
+OUT=$(js "console.log(JSON.stringify(s.load().openExceptions))")
+assert_eq "{}" "$OUT" "openExceptions is an empty map until the cycle journals a raised (J0.7)"
+mkdir -p "$TMP/old"
+printf '{"version":1,"sessions":{},"streak":4}' > "$TMP/old/state.json"
+OUT=$(node -e "const {Store}=require('$SRC'); const st=new Store('$TMP/old').load(); console.log(JSON.stringify(st.openExceptions), st.streak)")
+assert_eq "{} 4" "$OUT" "a state file written before openExceptions loads with an empty map"
 [ -e "$TMP/state/state.json.tmp" ] && _fail "no .tmp residue after save" "state.json.tmp exists" || _pass "no .tmp residue after save"
 # node, not stat: `stat -f` means "filesystem" on GNU and "format" on BSD.
 perm=$(node -e "console.log((require('fs').statSync('$TMP/state/state.json').mode & 0o777).toString(8))")
