@@ -44,8 +44,12 @@ Package issue: #552. Branch: `feat/j0-7-journal-raised-cleared`.
 - `bash plugins/fleet/tests/journal-raised.test.sh`: 67 checks, 0 failed.
 - `store` 15, `cycle` 126, `notify` 106, `decision-policy` 60,
   `launch-latched` 21 checks, 0 failed.
-- `bash scripts/test.sh --changed` in the worktree before the push; its result
-  is in the PR body. CI runs the same command on the PR.
+- `bash scripts/test.sh --changed` in the worktree, attempt 1, twice: `FAILED`
+  on one check, `journal.test.sh` "50 concurrent appends leave 50 lines", a
+  test of the base branch outside the lane. #572 fixed it on `development`,
+  and `development` is merged into this branch (`5cc01b1`).
+- `bash scripts/test.sh --changed` in the worktree, attempt 2, after the
+  merge: its result is in the PR body. CI runs the same command on the PR.
 
 ## What is next
 
