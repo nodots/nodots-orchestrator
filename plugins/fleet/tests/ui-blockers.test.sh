@@ -116,7 +116,8 @@ assert_eq "$(cat "$MD/no-header.md")" "$(entry 12 'e.text.replace(/\n$/, "")')" 
 
 # --- a Kind fleet does not know: not recognized, the first 4000 characters --------------------
 assert_eq "false 4000" "$(entry 32 '[e.recognized, e.text.length].join(" ")')" "#32: an unknown Kind is not recognized; a long file gives 4000 characters"
-assert_eq "$(head -c 4000 "$WTS/p2-3/BLOCKER.md")" "$(entry 32 'e.text')" "#32: they are the file's first 4000"
+assert_eq "$(node -e "console.log(JSON.stringify(require('fs').readFileSync(process.argv[1], 'utf8').slice(0, 4000)))" "$WTS/p2-3/BLOCKER.md")" "$(entry 32 'JSON.stringify(e.text)')" \
+  "#32: they are the file's first 4000 characters, not bytes"
 
 # --- both places: the one reap reads ----------------------------------------------------------
 assert_eq "$WTS/p2-5/BLOCKER.md true" "$(entry 34 '[e.path, e.recognized].join(" ")')" "#34: a file in both places gives one entry, the root file's"
@@ -170,7 +171,7 @@ assert_eq "404" "$(code "/api/fleets/drop-lab/blockers")" "a drop fleet: 404"
 
 # --- the route needs the token, and is a read -----------------------------------------------------
 assert_eq "401" "$(curl -s -o /dev/null -w '%{http_code}' "$BASE$B")" "without the token: 401"
-assert_eq "405" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{}' "$BASE$B")" "POST: 405"
+assert_eq "405" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -H "Origin: $BASE" -d '{}' "$BASE$B")" "POST: 405"
 BEFORE=$(cat "$STATE")
 FILES=$(cd "$ROOT" && find . -not -path './api/.git/*' | sort)
 : > "$GH_STUB_ROOT/calls.log"
