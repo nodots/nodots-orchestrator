@@ -1,0 +1,67 @@
+{
+  "about": "Made up for the Running block (A0.4): three fleets of this machine and a GitHub peer at 2026-12-30T12:00:00Z, in the shapes of GET /api/fleets, /packages, /sessions, /config and /cycles?limit=1. web runs two workers of a cap of three with one package launchable; A2 started 100 minutes ago against a timeout of 120. api runs one worker of a cap of one. idle runs none. The peer's sessions are not known here.",
+  "now": "2026-12-30T12:00:00.000Z",
+  "fleets": [
+    { "id": "web", "peer": false, "repo": "acme/host", "epic": 1, "color": "teal", "targets": ["acme/web"], "workers": { "a": "local", "b": "local", "c": "local" } },
+    { "id": "api", "peer": false, "repo": "acme/host", "epic": 2, "color": "purple", "targets": ["acme/api"], "workers": { "d": "local" } },
+    { "id": "idle", "peer": false, "repo": "acme/host", "epic": 3, "color": "gold", "targets": ["acme/web"], "workers": { "e": "local" } },
+    { "id": "peer-acme-host-7", "peer": true, "repo": "acme/host", "epic": 7, "color": "slate", "targets": ["acme/host"], "workers": {} }
+  ],
+  "packages": {
+    "web": {
+      "fleet": "web",
+      "packages": [
+        { "id": "A1", "issue": 81, "title": "A1 The list of orders", "url": "https://tracker.example/acme/host/issues/81", "state": "OPEN", "status": "cell:active", "worker": "a", "merged": false, "pr": null, "lastActivity": { "kind": "label", "text": "labeled cell:active", "at": "2026-12-30T11:30:00.000Z" }, "alarms": [], "package": true, "launchable": false },
+        { "id": "A2", "issue": 82, "title": "A2 One order on a page", "url": "https://tracker.example/acme/host/issues/82", "state": "OPEN", "status": "cell:active", "worker": "b", "merged": false, "pr": null, "lastActivity": { "kind": "comment", "text": "comment by dana", "at": "2026-12-30T11:58:00.000Z" }, "alarms": [], "package": true, "launchable": false },
+        { "id": "A3", "issue": 83, "title": "A3 The search box", "url": "https://tracker.example/acme/host/issues/83", "state": "OPEN", "status": "cell:queued", "worker": "c", "merged": false, "pr": null, "lastActivity": null, "alarms": [], "package": true, "launchable": true },
+        { "id": "A4", "issue": 84, "title": "A4 The gate", "url": "https://tracker.example/acme/host/issues/84", "state": "OPEN", "status": "cell:queued", "worker": "a", "merged": false, "pr": null, "lastActivity": null, "alarms": [], "package": true, "launchable": false }
+      ]
+    },
+    "api": {
+      "fleet": "api",
+      "packages": [
+        { "id": "B1", "issue": 91, "title": "B1 The orders route", "url": "https://tracker.example/acme/host/issues/91", "state": "OPEN", "status": "cell:active", "worker": "d", "merged": false, "pr": null, "lastActivity": null, "alarms": [], "package": true, "launchable": false },
+        { "id": "B2", "issue": 92, "title": "B2 The search route", "url": "https://tracker.example/acme/host/issues/92", "state": "OPEN", "status": "cell:queued", "worker": "d", "merged": false, "pr": null, "lastActivity": null, "alarms": [], "package": true, "launchable": true }
+      ]
+    },
+    "idle": { "fleet": "idle", "packages": [] },
+    "peer-acme-host-7": {
+      "fleet": "peer-acme-host-7",
+      "packages": [
+        { "id": "P1", "issue": 71, "title": "P1 The peer's package", "url": "https://tracker.example/acme/host/issues/71", "state": "OPEN", "status": "cell:active", "worker": "z", "merged": false, "pr": null, "lastActivity": null, "alarms": [], "package": true, "launchable": false }
+      ]
+    }
+  },
+  "sessions": {
+    "web": {
+      "latched": null,
+      "dispatches": {},
+      "sessions": [
+        { "id": "A1", "issue": 81, "branch": "feat/a1-orders", "worker": "a", "attempt": 1, "status": "running", "pid": 4101, "startedAt": "2026-12-30T11:30:00.000Z", "alive": true },
+        { "id": "A2", "issue": 82, "branch": "feat/a2-order", "worker": "b", "attempt": 2, "status": "running", "pid": 4102, "startedAt": "2026-12-30T10:20:00.000Z", "alive": true },
+        { "id": "A0", "issue": 80, "branch": "feat/a0-setup", "worker": "c", "attempt": 1, "status": "closed", "outcome": "pr", "pid": 4000, "startedAt": "2026-12-30T08:00:00.000Z", "endedAt": "2026-12-30T09:00:00.000Z", "alive": false }
+      ]
+    },
+    "api": {
+      "latched": null,
+      "dispatches": {},
+      "sessions": [
+        { "id": "B1", "issue": 91, "branch": "feat/b1-orders-route", "worker": "d", "attempt": 1, "status": "running", "pid": 4201, "startedAt": "2026-12-30T11:45:00.000Z", "alive": true }
+      ]
+    },
+    "idle": { "latched": null, "dispatches": {}, "sessions": [] },
+    "peer-acme-host-7": null
+  },
+  "configs": {
+    "web": { "file": "/fixture/web.json", "raw": {}, "loaded": { "wipCap": 3, "sessionTimeoutMinutes": 120, "targets": [] } },
+    "api": { "file": "/fixture/api.json", "raw": {}, "loaded": { "wipCap": 1, "sessionTimeoutMinutes": 120, "targets": [] } },
+    "idle": { "file": "/fixture/idle.json", "raw": {}, "loaded": { "wipCap": 2, "sessionTimeoutMinutes": 120, "targets": [] } },
+    "peer-acme-host-7": null
+  },
+  "lastCycles": {
+    "web": { "cycleId": "20261230T115600Z-ab12", "at": "2026-12-30T11:56:00.000Z", "dryRun": false, "outcome": "movement", "latched": null },
+    "api": { "cycleId": "20261230T105000Z-cd34", "at": "2026-12-30T10:50:00.000Z", "dryRun": false, "outcome": "alarm", "latched": null },
+    "idle": { "cycleId": "20261230T090000Z-ef56", "at": "2026-12-30T09:00:00.000Z", "dryRun": false, "outcome": "exhaustion", "latched": null },
+    "peer-acme-host-7": null
+  }
+}
