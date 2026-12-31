@@ -28,6 +28,7 @@ function routes(path) {
 }
 let fetchMock;
 beforeEach(() => {
+  window.history.replaceState(null, '', '#view=board');
   list = [
     { id: 'done', peer: false, repo: 'acme/host', epic: 1, closed: true },
     { id: 'live', peer: false, repo: 'acme/host', epic: 2, closed: false },

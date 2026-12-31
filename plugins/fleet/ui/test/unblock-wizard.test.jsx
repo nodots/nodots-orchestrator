@@ -218,6 +218,7 @@ test('the app bar carries the Unblock entry for the fleet shown', async () => {
     if (path === '/api/fleets/fleet/packages') return json(200, { fleet: 'fleet', fetchedAt: 'x', edges: [], packages: [] });
     return base(path, init);
   });
+  window.history.replaceState(null, '', '#view=board');
   render(<App />);
   const bar = screen.getByRole('banner');
   expect(await within(bar).findByRole('button', { name: 'Unblock (3 blocked)' })).toBeTruthy();
@@ -550,6 +551,7 @@ test('the app passes the lock it polls with the packages to the wizard', async (
     if (path === '/api/fleets/fleet/packages') return json(200, { fleet: 'fleet', fetchedAt: 'x', edges: [], packages: [], lock: HELD });
     return base(path, init);
   });
+  window.history.replaceState(null, '', '#view=board');
   render(<App />);
   fireEvent.click(await within(screen.getByRole('banner')).findByRole('button', { name: 'Unblock (3 blocked)' }));
   await screen.findByRole('dialog', { name: 'Unblock fleet' });

@@ -126,7 +126,7 @@ async function pickFleet(page, value) {
   await expect(page.getByRole('listbox', { name: 'Fleet' })).toBeHidden();
 }
 async function openBoard(page, fleet) {
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   await pickFleet(page, fleet);
   await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Board' }).click();
   await expect(page.getByRole('heading', { name: 'Board', level: 2 })).toBeVisible();
@@ -217,7 +217,7 @@ test('Seam, color: each card\'s stripe matches its fleet\'s dot; one fleet picke
   expect(color[OPS]).toBe('purple');
   expect(color[FLEET]).not.toBe(color[OPS]);
 
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   await expect(page.getByRole('checkbox', { name: 'Dark mode' })).not.toBeChecked();
   await fleetPicker(page).click();
   const dot = {

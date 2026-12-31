@@ -28,6 +28,8 @@ function routes(path) {
   return json(404, { error: 'not found' });
 }
 beforeEach(() => {
+  // These tests work on the Board; Now is the default (A0.8).
+  window.history.replaceState(null, '', '#view=board');
   sessionStorage.setItem('fleet-ui.token', TOKEN);
   fetchMock = vi.fn(async (path) => routes(path));
   vi.stubGlobal('fetch', fetchMock);
@@ -49,9 +51,30 @@ function pickFleet(value) {
   fireEvent.click(within(screen.getByRole('listbox', { name: 'Fleet' })).getAllByRole('option').find(o => o.getAttribute('data-value') === value));
 }
 
-test('the registry holds seven views, Board first', () => {
-  expect(views.map(v => v.label)).toEqual(['Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config', 'Now']);
+test('the registry holds seven views, Now first', () => {
+  expect(views.map(v => v.label)).toEqual(['Now', 'Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config']);
   expect(new Set(views.map(v => v.id)).size).toBe(7);
+});
+
+// A0.8: Now is the first view and the default.
+test('A0.8: opening with no view shows Now on All fleets', async () => {
+  window.history.replaceState(null, '', '#');
+  render(<App />);
+  expect(await screen.findByRole('heading', { name: 'Now', level: 2 })).toBeTruthy();
+  await screen.findByRole('combobox', { name: 'Fleet' });
+  expect(pickedFleet()).toBe('*');
+  expect(screen.queryByRole('heading', { name: 'Board', level: 2 })).toBeNull();
+});
+
+test('A0.8: #view=board opens the Board, and a notice link opens the view it names', async () => {
+  window.history.replaceState(null, '', '#view=board');
+  render(<App />);
+  expect(await screen.findByRole('heading', { name: 'Board', level: 2 })).toBeTruthy();
+  cleanup();
+  window.history.replaceState(null, '', '#view=alarms&fleet=two');
+  render(<App />);
+  expect(await screen.findByRole('heading', { name: 'Alarms', level: 2 })).toBeTruthy();
+  expect(pickedFleet()).toBe('two');
 });
 
 test('the app bar has the title, a fleet picker, and Dry run and Run cycle enabled once a fleet is loaded', async () => {
@@ -110,7 +133,7 @@ test('switching fleets never shows the old fleet\'s packages under the new fleet
 
 // B0.8: the fleet and the view come from the URL fragment.
 test('a fleet parameter naming the second fleet opens it', async () => {
-  window.history.replaceState(null, '', '#fleet=two');
+  window.history.replaceState(null, '', '#fleet=two&view=board');
   render(<App />);
   await screen.findByRole('region', { name: 'Merged' });
   expect(pickedFleet()).toBe('two');
@@ -118,15 +141,16 @@ test('a fleet parameter naming the second fleet opens it', async () => {
   expect(fetchMock.mock.calls.map(([p]) => p)).not.toContain('/api/fleets/one/packages');
 });
 
-test('an unknown view and a fleet not in the list fall back to the Board of the first fleet, with no error shown', async () => {
+test('an unknown view and a fleet not in the list fall back to Now on All fleets, with no error shown', async () => {
   window.history.replaceState(null, '', '#view=nope&fleet=gone');
   const errors = vi.spyOn(console, 'error');
   render(<App />);
-  await screen.findByRole('region', { name: 'Queued' });
-  expect(screen.getByRole('heading', { name: 'Board', level: 2 })).toBeTruthy();
-  expect(pickedFleet()).toBe('one');
-  expect(within(tile('Packages')).getByTestId('tile-value').textContent).toBe('6');
-  expect(screen.queryByRole('alert')).toBeNull();
+  expect(await screen.findByRole('heading', { name: 'Now', level: 2 })).toBeTruthy();
+  await screen.findByRole('combobox', { name: 'Fleet' });
+  expect(pickedFleet()).toBe('*');
+  // Now reads routes this file's fixture does not serve (inbox, activity, config);
+  // its alerts are those reads'. Nothing names the unknown view or fleet.
+  expect(screen.queryByText(/nope|gone/)).toBeNull();
   expect(errors).not.toHaveBeenCalled();
   errors.mockRestore();
 });

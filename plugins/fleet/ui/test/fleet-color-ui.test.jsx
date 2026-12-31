@@ -40,6 +40,7 @@ function routes(path) {
   return json(404, { error: 'not found' });
 }
 beforeEach(() => {
+  window.history.replaceState(null, '', '#view=board');
   fleets = [one, two];
   sessionStorage.setItem('fleet-ui.token', 'd'.repeat(64));
   vi.stubGlobal('fetch', vi.fn(async path => routes(path)));
@@ -106,12 +107,12 @@ test('picking a fleet in the picker writes it to the URL, as a history entry', a
   await screen.findByRole('article', { name: 'P1' });
   const start = window.history.length;
   pick('two (acme/fleet2 #5)');
-  expect(params()).toEqual({ fleet: 'two' });
+  expect(params()).toEqual({ view: 'board', fleet: 'two' });
   expect(window.history.length).toBe(start + 1);
   expect(picker().textContent).toBe('two (acme/fleet2 #5)');
   expect(await screen.findByRole('article', { name: 'Q2' })).toBeTruthy();
   pick('All fleets');
-  expect(params()).toEqual({ fleet: '*' });
+  expect(params()).toEqual({ view: 'board', fleet: '*' });
   expect(window.history.length).toBe(start + 2);
   expect(picker().textContent).toBe('All fleets');
 });
@@ -128,7 +129,7 @@ test('the picker works from the keyboard: a key opens it, the arrows move, Enter
   fireEvent.keyDown(document.activeElement, { key: 'ArrowDown' });
   expect(document.activeElement).toBe(options()[1]);
   fireEvent.keyDown(document.activeElement, { key: 'Enter' });
-  expect(params()).toEqual({ fleet: 'two' });
+  expect(params()).toEqual({ view: 'board', fleet: 'two' });
   expect(picker().textContent).toBe('two (acme/fleet2 #5)');
   expect(picker().getAttribute('aria-expanded')).toBe('false');
 });

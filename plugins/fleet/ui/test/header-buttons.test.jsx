@@ -12,7 +12,8 @@ let packages;
 
 const json = (status, body) => new Response(JSON.stringify(body), { status });
 beforeEach(() => {
-  packages = { fleet: 'one', fetchedAt: 'x', edges: [], packages: [] };
+  window.history.replaceState(null, '', '#view=board');
+  packages ={ fleet: 'one', fetchedAt: 'x', edges: [], packages: [] };
   sessionStorage.setItem('fleet-ui.token', 'e'.repeat(64));
   vi.stubGlobal('fetch', vi.fn(async path => {
     if (path === '/api/fleets') return json(200, fleets);
