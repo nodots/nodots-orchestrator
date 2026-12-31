@@ -35,7 +35,18 @@
  *   4. a refused command (F0.9): a parked session whose session.refused (F0.8,
  *      reap.js) holds a refusal no rule approves (refusalApproval) is one item
  *      refused:<package id>, class allow-rule, naming the derived rules: allow
- *      for this package (recommended), allow for this target, or keep parked.
+ *      for this package, allow for this target, do not allow (deny), or keep
+ *      parked. It is listed after the package's asks. Its question counts the
+ *      commands and names the rules; the commands are in item.refused.
+ *      A refusal is about the block when the BLOCKER.md has Class: allow-rule
+ *      or no ask (the test of cycle.js refusalStage). Then `package` is
+ *      recommended and unparks. When it is not, and an ask is open, `package`
+ *      records and writes its rule and does not unpark (the last open ask
+ *      does), and `deny` is recommended. `deny` records the decision and is
+ *      not a hold, so the item leaves the list; the decision policy never
+ *      applies it (option.person). A rule whose program writes files
+ *      (writesFiles) is never recommended: `deny` is, and the question ends
+ *      "<rule> lets the worker write outside its lane."
  * An item is decided, and left out, when the epic carries a record of it (the
  * record step's comment) with an option other than a hold (Keep parked, Stay
  * latched, Keep held, an alarm's Hold or Keep it listed, or an ask's own hold option), posted
@@ -327,6 +338,22 @@ function refusalsOf(cfg, state, session) {
   return (Array.isArray(session.refused) ? session.refused : []).map(x => ({ ...x, ...refusalApproval(target, pkg, x) }));
 }
 
+// The programs whose allow rule lets a worker write a file the lane hook does
+// not see (the hook judges Edit and Write only): a rule for one of them is
+// never recommended (A0.5b). sed is one with -i or --in-place.
+const WRITERS = ['tee', 'cp', 'mv', 'rm', 'dd', 'truncate', 'install', 'ln', 'patch'];
+
+// writesFiles(rule) -> boolean: whether a derived rule (reap.js refusalRule:
+// `Bash(<first two words> *)` or `Bash(<word>)`) names one of WRITERS, by the
+// program's base name, or `sed` with an in-place flag as its second word.
+function writesFiles(rule) {
+  const m = /^Bash\(\s*(\S+)(?:\s+(\S+))?/.exec(String(rule).trim());
+  if (!m) return false;
+  const program = m[1].replace(/[:)].*$/, '').replace(/^.*\//, '');
+  if (WRITERS.includes(program)) return true;
+  return program === 'sed' && /^(?:-[A-Za-z]*i|--in-place)/.test(m[2] || '');
+}
+
 function readBlocker(session) {
   for (const p of blockerCandidates(session)) {
     if (fs.existsSync(p)) return { path: p, text: fs.readFileSync(p, 'utf8') };
@@ -417,28 +444,38 @@ function list(cfg, { store, tracker, state: given = null }) {
     const b = parseBlocker(file.text);
     const blocker = { path: file.path, package: b.package, headline: b.headline, fields: b.fields, notes: b.notes };
     base.class = blockerClass(b.fields.class);
-    // A refusal no rule approves: one item asking for the exact rules (F0.9).
-    const asked = refusalsOf(cfg, state, s).filter(x => !x.approved);
-    if (asked.length) {
-      const rules = [...new Set(asked.map(x => x.rule))];
-      const it = {
-        ...base, id: `refused:${base.package}`, decisionId: `${base.package} refused`, blocker, class: 'allow-rule',
-        refused: asked.map(x => ({ tool: x.tool, command: x.command, rule: x.rule, ...(x.denied ? { denied: x.denied } : {}) })), rules,
-        question: `${base.package} was refused ${asked.map(x => `\`${x.command}\``).join(', ')}; no allow rule approves ${asked.length === 1 ? 'it' : 'them'}. Allow ${rules.join(', ')}?`,
-        decideBy: null, costOfWaiting: 'the package stays parked', optionsParsed: true, recommended: 'package',
-        options: [
-          option('package', `Allow for this package: ${rules.join(', ')}`, [record(), { kind: 'package-allow', rules }, ...unparkSteps.slice(1)]),
-          option('target', `Allow for this target: ${rules.join(', ')}`, [record(), { kind: 'config-allow', repo: s.target || null, rules }]),
-          option('keep', 'Keep parked', [record()], { hold: true }),
-        ],
-      };
-      if (!decidedAfter(decided, it)) items.push(it);
-    }
     const asks = b.asks.map((a, n) => ({ a, decisionId: a.id || `${base.package} ask ${n + 1}` }));
     const keep = option('keep', 'Keep parked', [record()], { hold: true });
     // An ask's holds: Keep parked, and each parsed option that holds it.
     const askHolds = a => [keep, ...(a.parsed && a.options ? a.options.filter(o => HOLD_OPTION.test(o.text)).map(o => option(o.key, o.text, [record()], { hold: true })) : [])];
     const open = asks.filter(x => !decidedAfter(decided, { decisionId: x.decisionId, since: base.since, options: askHolds(x.a) }));
+    // A refusal no rule approves: one item asking for the exact rules (F0.9),
+    // listed after the package's asks (A0.5b).
+    const asked = refusalsOf(cfg, state, s).filter(x => !x.approved);
+    let refusedItem = null;
+    if (asked.length) {
+      const rules = [...new Set(asked.map(x => x.rule))];
+      const writers = rules.filter(writesFiles);
+      // About the block, by the test the cycle's refusalStage uses (cycle.js):
+      // Class: allow-rule, or no ask. When it is not, and an ask is open, the
+      // package waits for that ask: allowing the rule does not unpark it.
+      const aboutBlock = base.class === 'allow-rule' || b.asks.length === 0;
+      const waits = !aboutBlock && open.length > 0;
+      const it = {
+        ...base, id: `refused:${base.package}`, decisionId: `${base.package} refused`, blocker, class: 'allow-rule',
+        refused: asked.map(x => ({ tool: x.tool, command: x.command, rule: x.rule, ...(x.denied ? { denied: x.denied } : {}) })), rules,
+        question: `${base.package} was refused ${asked.length} command${asked.length === 1 ? '' : 's'} that no rule allows. Allow ${rules.join(', ')}?`
+          + (writers.length ? ` ${writers.join(', ')} ${writers.length === 1 ? 'lets' : 'let'} the worker write outside its lane.` : ''),
+        decideBy: null, costOfWaiting: 'the package stays parked', optionsParsed: true, recommended: waits || writers.length ? 'deny' : 'package',
+        options: [
+          option('package', `Allow for this package: ${rules.join(', ')}`, [record(), { kind: 'package-allow', rules }, ...(waits ? [] : unparkSteps.slice(1))]),
+          option('target', `Allow for this target: ${rules.join(', ')}`, [record(), { kind: 'config-allow', repo: s.target || null, rules }]),
+          option('deny', 'Do not allow: the worker does without', [record()], { person: true }),
+          option('keep', 'Keep parked', [record()], { hold: true }),
+        ],
+      };
+      if (!decidedAfter(decided, it)) refusedItem = it;
+    }
     if (!open.length) {
       items.push({
         ...base, id: `unpark:${s.issue}`, decisionId: `${base.package} unpark`, blocker,
@@ -449,7 +486,6 @@ function list(cfg, { store, tracker, state: given = null }) {
           option('keep', 'Keep parked', [record()], { hold: true }),
         ],
       });
-      continue;
     }
     for (const { a, decisionId } of open) {
       const last = open.length === 1;
@@ -476,6 +512,7 @@ function list(cfg, { store, tracker, state: given = null }) {
         ],
       });
     }
+    if (refusedItem) items.push(refusedItem);
   }
 
   const alarms = openAlarms(cfg.stateDir);
@@ -537,8 +574,9 @@ function blockerClass(value) {
 // decision policy would apply the item's recommended option. counts maps a
 // package id (the item's id when it has none) to the policy decisions taken on
 // it. apply needs every one of: decisionPolicy recommended, a known class in
-// decisionPolicyAllow, a parsed recommended option that is not a hold, the
-// package under decisionPolicyMaxPerPackage, and only POLICY_STEPS in its plan.
+// decisionPolicyAllow, a parsed recommended option that is not a hold and not
+// a person's (option.person: a refusal's deny), the package under
+// decisionPolicyMaxPerPackage, and only POLICY_STEPS in its plan.
 function policyVerdict(cfg, item, counts = {}) {
   const stay = why => `stay (${why})`;
   if (cfg.decisionPolicy !== 'recommended') return stay(`policy ${cfg.decisionPolicy || 'manual'}`);
@@ -549,6 +587,7 @@ function policyVerdict(cfg, item, counts = {}) {
   const o = item.recommended ? (item.options || []).find(x => x.key === item.recommended) : null;
   if (!o) return stay('no recommended option');
   if (o.hold) return stay('recommended option is a hold');
+  if (o.person) return stay(`option ${o.key} is for a person`);
   const key = item.package || item.id;
   const max = cfg.decisionPolicyMaxPerPackage;
   if ((counts[key] || 0) >= max) return stay(`cap ${max} reached for ${key}`);
@@ -803,4 +842,4 @@ function apply(cfg, { item: id, option: key, note, apply: doApply = false, confi
   }
 }
 
-module.exports = { list, plan, apply, applyPlan, applyJournaled, POLICY_DECIDER, REFUSAL_DECIDER, refusalApproval, refusalsOf, readBlocker, RECORD_LINE, policyVerdict, blockerClass, POLICY_STEPS, ALARM_CLASS, alarmItems, latchItem, withManualSteps, LANE_CHANGE, HOLD_OPTION, alarmOptions, openAlarms, decisions, dependencyLine, EXIT, DECISION_CODES };
+module.exports = { list, plan, apply, applyPlan, applyJournaled, POLICY_DECIDER, REFUSAL_DECIDER, refusalApproval, refusalsOf, writesFiles, WRITERS, readBlocker, RECORD_LINE, policyVerdict, blockerClass, POLICY_STEPS, ALARM_CLASS, alarmItems, latchItem, withManualSteps, LANE_CHANGE, HOLD_OPTION, alarmOptions, openAlarms, decisions, dependencyLine, EXIT, DECISION_CODES };

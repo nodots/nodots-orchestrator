@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import UnblockButton from '../src/components/unblock/UnblockButton.jsx';
-import UnblockWizard from '../src/components/unblock/UnblockWizard.jsx';
+import UnblockWizard, { WAIT_MAX_MS } from '../src/components/unblock/UnblockWizard.jsx';
 import listed from './fixtures/unblock-items.json';
+import listedRefused from './fixtures/unblock-items-refused.json';
 import listedVn3 from './fixtures/unblock-items-vn3.json';
 
 // The unblock wizard (UW): the header's Unblock entry with its count, and the
@@ -329,9 +330,8 @@ test('the latch: listed first, Resume recommended with a note required; Run cycl
   expect(within(final).getByRole('button', { name: 'Run cycle' }).disabled).toBe(false);
 });
 
-// UW.2 (#439): an apply refused by the cycle lock (exit 79) is explained and
-// can be retried; while a cycle holds the lock, Apply is disabled with the
-// holder named. The refusal is the real one of nodots-tms #738 on 2026-12-19
+// UW.2 (#439): an apply refused by the cycle lock (exit 79) wrote nothing. The
+// refusal is the real one of nodots-tms #738 on 2026-12-19
 // (<stateDir>/ui-actions.jsonl, unblock-apply of ask:VN3-1 option a).
 
 const HOLDER = 'cycle 2795559@kenr-tt-ubuntu started 2026-12-19T19:58:49.770Z still holds the lock';
@@ -345,52 +345,199 @@ const LOCKED_REPORT = {
   ],
   locked: HOLDER,
 };
-const LOCK_WAIT = `Apply waits: ${HOLDER}. It is enabled again when the lock is free.`;
+const LOCK_NOTE = `${HOLDER}. Apply waits for it to end.`;
 const previewed = async () => {
   fireEvent.click(within(footer()).getByRole('button', { name: 'Preview' }));
   await screen.findByRole('list', { name: 'Plan' });
 };
 
-test('while a cycle holds the lock, Apply is disabled with the holder named; it is enabled again when the lock is free', async () => {
-  const data = { readOnly: false, items: listed.items, lock: HELD };
-  const { rerender } = wizard(data);
-  await previewed();
-  const apply = within(footer()).getByRole('button', { name: 'Apply' });
-  expect(apply.disabled).toBe(true);
-  expect(within(screen.getByRole('tabpanel', { name: 'N3.4-a' })).getByText(LOCK_WAIT)).toBeTruthy();
-  // The polled lock is free: Apply is enabled and the reason goes.
-  rerender(<UnblockWizard open fleetId="fleet" data={data} lock={FREE} onClose={() => {}} />);
-  expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(false);
-  expect(screen.queryByText(LOCK_WAIT)).toBeNull();
-});
+// A0.5b (#606): Apply waits by itself. It is enabled once previewed, lock or no
+// lock. An apply refused by the lock (exit 79) or by a running action (409)
+// wrote nothing: the step says "Waiting for <holder> to end" with the time
+// waited and Cancel, and sends the same request again every 5 seconds, until
+// the first other answer, Cancel, the wizard closing, or 15 minutes.
 
-test('an apply refused with exit 79 names the holder, says nothing was written, and offers Retry once the lock is free (VN3-1, the real refusal)', async () => {
-  const replies = [
-    () => json(200, { args: [], exit: 79, report: LOCKED_REPORT, stdoutTail: JSON.stringify(LOCKED_REPORT, null, 2), stderrTail: `fleet unblock: ${HOLDER}; nothing written\n` }),
-    () => json(200, { exit: 0, report: { dryRun: false, ran: [{ step: 'record', ok: true, url: 'https://example.invalid/1#c' }] } }),
-  ];
-  answers.apply = () => replies.shift()();
-  // The VN3 BLOCKER.md fleet: its ask VN3-1 first, (a) the hold recommended.
-  const data = { readOnly: false, items: listedVn3.items, lock: FREE };
-  const { rerender } = wizard(data);
-  const step = screen.getByRole('tabpanel', { name: 'VN3-1' });
-  expect(radio('(a) hold VN3 until the five merges land (recommended)').checked).toBe(true);
+// The holder as the step names it: the lock's reason without "still holds the lock".
+const WAITING = 'Waiting for cycle 2795559@kenr-tt-ubuntu started 2026-12-19T19:58:49.770Z to end';
+const locked = () => json(200, { args: [], exit: 79, report: LOCKED_REPORT, stdoutTail: JSON.stringify(LOCKED_REPORT, null, 2), stderrTail: `fleet unblock: ${HOLDER}; nothing written\n` });
+const recorded = () => json(200, { exit: 0, report: { dryRun: false, ran: [{ step: 'record', ok: true, url: 'https://example.invalid/1#c' }] } });
+// The 409 of src/ui/actions.js runExclusive: another action of the fleet runs.
+const RUNNING_409 = 'fleet fleet: cycle is running (started 2026-12-31T10:00:00.000Z); one action at a time';
+// The replies to POST .../unblock/apply, in order, the last one repeated; sentAt
+// is the (fake) time of each request.
+const applyReplies = (...replies) => {
+  const sentAt = [];
+  answers.apply = () => { sentAt.push(Date.now()); return (replies.length > 1 ? replies.shift() : replies[0])(); };
+  return sentAt;
+};
+// Fake time moves in 1 s steps until cond holds, 60 steps at most.
+const advanceUntil = async cond => {
+  for (let i = 0; i < 60 && !cond(); i++) await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(cond()).toBe(true);
+};
+const advance = ms => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+// The VN3 BLOCKER.md fleet, its ask VN3-1 previewed, and Apply clicked once.
+const applyOnce = async (props = {}) => {
+  const view = render(<UnblockWizard open fleetId="fleet" data={{ readOnly: false, items: listedVn3.items, lock: FREE }} onClose={() => {}} {...props} />);
   await previewed();
   fireEvent.click(within(footer()).getByRole('button', { name: 'Apply' }));
-  expect(await within(step).findByText(`Not applied: ${HOLDER}; nothing written.`)).toBeTruthy();
-  // The refusal says the lock is held: Retry and Apply wait for a poll that says it is free.
-  const retry = within(step).getByRole('button', { name: 'Retry' });
-  expect(retry.disabled).toBe(true);
+  return view;
+};
+const fakeTime = () => vi.useFakeTimers({ shouldAdvanceTime: true });
+afterEach(() => { vi.useRealTimers(); });
+
+test('while a cycle holds the lock, Apply is enabled once previewed, and the step names the holder', async () => {
+  const data = { readOnly: false, items: listed.items, lock: HELD };
+  const { rerender } = wizard(data);
+  const step = screen.getByRole('tabpanel', { name: 'N3.4-a' });
   expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(true);
-  expect(within(step).getByText(LOCK_WAIT)).toBeTruthy();
-  // The choice and note are not spent: the step is not applied.
-  expect(radio(/^\(b\) land the ratchet test now/).disabled).toBe(false);
-  rerender(<UnblockWizard open fleetId="fleet" data={data} lock={{ ...FREE }} onClose={() => {}} />);
-  expect(within(step).getByRole('button', { name: 'Retry' }).disabled).toBe(false);
-  fireEvent.click(within(step).getByRole('button', { name: 'Retry' }));
+  await previewed();
+  expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(false);
+  expect(within(step).getByText(LOCK_NOTE)).toBeTruthy();
+  // The polled lock is free: the note goes.
+  rerender(<UnblockWizard open fleetId="fleet" data={data} lock={FREE} onClose={() => {}} />);
+  expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(false);
+  expect(screen.queryByText(LOCK_NOTE)).toBeNull();
+});
+
+test('an apply that exits 79 twice and then 0 is sent three times, 5 s apart, shows the holder while it waits, and ends applied (VN3-1, the real refusal)', async () => {
+  fakeTime();
+  const sentAt = applyReplies(locked, locked, recorded);
+  await applyOnce();
+  const step = screen.getByRole('tabpanel', { name: 'VN3-1' });
+  expect(await within(step).findByText(WAITING)).toBeTruthy();
+  expect(within(step).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+  expect(sentAt).toHaveLength(1);
+  // While it waits the choice is held, and nothing else is sent from this step.
+  expect(radio(/^\(b\) land the ratchet test now/).disabled).toBe(true);
+  expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(true);
+  expect(within(footer()).getByRole('button', { name: 'Preview' }).disabled).toBe(true);
+  await advanceUntil(() => sentAt.length === 2);
+  expect(within(step).getByText(WAITING)).toBeTruthy();
+  expect(within(step).getByText(/waited 0:0[5-9]/)).toBeTruthy();
+  await advanceUntil(() => sentAt.length === 3);
   expect(await within(step).findByText('Applied: record.')).toBeTruthy();
-  expect(within(step).queryByText(`Not applied: ${HOLDER}; nothing written.`)).toBeNull();
-  expect(posts('apply')).toEqual([{ item: 'ask:VN3-1', option: 'a' }, { item: 'ask:VN3-1', option: 'a' }]);
+  expect(within(step).queryByText(WAITING)).toBeNull();
+  expect(within(step).queryByRole('button', { name: 'Cancel' })).toBeNull();
+  expect(sentAt[1] - sentAt[0]).toBeGreaterThanOrEqual(5000);
+  expect(sentAt[2] - sentAt[1]).toBeGreaterThanOrEqual(5000);
+  expect(sentAt[2] - sentAt[0]).toBeLessThan(15000);
+  // Applied: nothing more is sent.
+  await advance(30000);
+  expect(posts('apply')).toEqual([{ item: 'ask:VN3-1', option: 'a' }, { item: 'ask:VN3-1', option: 'a' }, { item: 'ask:VN3-1', option: 'a' }]);
+});
+
+test('Cancel stops the wait: nothing more is sent, and the step is not applied', async () => {
+  fakeTime();
+  const sentAt = applyReplies(locked);
+  await applyOnce();
+  const step = screen.getByRole('tabpanel', { name: 'VN3-1' });
+  await within(step).findByText(WAITING);
+  fireEvent.click(within(step).getByRole('button', { name: 'Cancel' }));
+  expect(within(step).queryByText(WAITING)).toBeNull();
+  await advance(30000);
+  expect(sentAt).toHaveLength(1);
+  expect(within(step).queryByText(/^Applied/)).toBeNull();
+  // The choice and note are not spent, and Apply can be clicked again.
+  expect(radio(/^\(b\) land the ratchet test now/).disabled).toBe(false);
+  expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(false);
+});
+
+test('an apply that exits 1 is sent once', async () => {
+  fakeTime();
+  const sentAt = applyReplies(() => json(200, { exit: 1, report: { ran: [{ step: 'record', ok: false, error: 'HTTP 502' }], failed: { step: 'record', error: 'HTTP 502' }, notRun: [] } }));
+  await applyOnce();
+  const step = screen.getByRole('tabpanel', { name: 'VN3-1' });
+  expect(await within(step).findByText('Step record failed: HTTP 502. Not run: nothing.')).toBeTruthy();
+  await advance(30000);
+  expect(sentAt).toHaveLength(1);
+  expect(within(step).queryByText(/^Waiting for/)).toBeNull();
+});
+
+test('a 409 because an action runs waits and is sent again; any other HTTP error is sent once', async () => {
+  fakeTime();
+  const sentAt = applyReplies(() => json(409, { error: RUNNING_409 }), () => json(500, { error: 'spawn failed' }));
+  await applyOnce();
+  const step = screen.getByRole('tabpanel', { name: 'VN3-1' });
+  expect(await within(step).findByText('Waiting for cycle (started 2026-12-31T10:00:00.000Z) to end')).toBeTruthy();
+  await advanceUntil(() => sentAt.length === 2);
+  expect(await within(step).findByText('POST /api/fleets/fleet/unblock/apply: 500 spawn failed')).toBeTruthy();
+  expect(within(step).queryByText(/^Waiting for/)).toBeNull();
+  await advance(30000);
+  expect(sentAt).toHaveLength(2);
+});
+
+test('a 409 that names no running action is an error, sent once', async () => {
+  fakeTime();
+  const sentAt = applyReplies(() => json(409, { error: 'fleet fleet is closed' }));
+  await applyOnce();
+  expect(await screen.findByText('POST /api/fleets/fleet/unblock/apply: 409 fleet fleet is closed')).toBeTruthy();
+  await advance(30000);
+  expect(sentAt).toHaveLength(1);
+});
+
+test('after 15 minutes of waiting the step says Not applied with Retry, and sends nothing more until Retry', async () => {
+  fakeTime();
+  const sentAt = applyReplies(locked);
+  await applyOnce();
+  const step = screen.getByRole('tabpanel', { name: 'VN3-1' });
+  await within(step).findByText(WAITING);
+  await advanceUntil(() => sentAt.length === 2);
+  // The clock passes the limit; the answer to the next request ends the wait.
+  await advance(WAIT_MAX_MS);
+  expect(await within(step).findByText('Not applied: cycle 2795559@kenr-tt-ubuntu started 2026-12-19T19:58:49.770Z did not end in 15 minutes; nothing written.')).toBeTruthy();
+  expect(within(step).queryByText(WAITING)).toBeNull();
+  const sent = sentAt.length;
+  await advance(30000);
+  expect(sentAt).toHaveLength(sent);
+  fireEvent.click(within(step).getByRole('button', { name: 'Retry' }));
+  expect(await within(step).findByText(WAITING)).toBeTruthy();
+  expect(sentAt).toHaveLength(sent + 1);
+});
+
+test('closing the wizard stops the wait', async () => {
+  fakeTime();
+  const sentAt = applyReplies(locked);
+  const { unmount } = await applyOnce();
+  await screen.findByText(WAITING);
+  unmount();
+  await advance(30000);
+  expect(sentAt).toHaveLength(1);
+});
+
+test('a wizard closed by its open prop stops the wait too', async () => {
+  fakeTime();
+  const sentAt = applyReplies(locked);
+  const data = { readOnly: false, items: listedVn3.items, lock: FREE };
+  const { rerender } = await applyOnce();
+  await screen.findByText(WAITING);
+  rerender(<UnblockWizard open={false} fleetId="fleet" data={data} onClose={() => {}} />);
+  await advance(30000);
+  expect(sentAt).toHaveLength(1);
+});
+
+// A0.5b: the refused item. unblock-items-refused.json is `fleet unblock list
+// --json` on the refused-commands fixture fleet, P1.2 parked on an open ask and
+// refused ten commands, one of them `sed -i` (tests/refused-commands.test.sh G
+// checks the file against the list).
+test('a refused item: a question to read, deny recommended, and the commands under Show the commands, closed at first', () => {
+  wizard({ readOnly: false, items: listedRefused.items });
+  expect(screen.getAllByRole('tab').map(t => t.getAttribute('aria-label'))).toEqual(['P1.2-a', 'P1.2 refused', 'Run cycle']);
+  fireEvent.click(screen.getByRole('tab', { name: 'P1.2 refused' }));
+  const step = screen.getByRole('tabpanel', { name: 'P1.2 refused' });
+  const item = listedRefused.items[1];
+  expect(item.refused).toHaveLength(10);
+  expect(item.question.length).toBeLessThan(400);
+  expect(within(step).getByText(item.question)).toBeTruthy();
+  expect(item.question).toMatch(/^P1\.2 was refused 10 commands that no rule allows\. Allow .*\? Bash\(sed -i \*\) lets the worker write outside its lane\.$/);
+  expect(radio('Do not allow: the worker does without (recommended)').checked).toBe(true);
+  const toggle = within(step).getByRole('button', { name: 'Show the commands' });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(within(step).queryByRole('list', { name: 'Refused commands' })).toBeNull();
+  fireEvent.click(toggle);
+  expect(within(step).getByRole('button', { name: 'Hide the commands' }).getAttribute('aria-expanded')).toBe('true');
+  const rows = within(within(step).getByRole('list', { name: 'Refused commands' })).getAllByRole('listitem');
+  expect(rows.map(r => r.textContent)).toEqual(item.refused.map(x => `${x.command} (${x.rule})`));
 });
 
 test('the app passes the lock it polls with the packages to the wizard', async () => {
@@ -407,6 +554,6 @@ test('the app passes the lock it polls with the packages to the wizard', async (
   fireEvent.click(await within(screen.getByRole('banner')).findByRole('button', { name: 'Unblock (3 blocked)' }));
   await screen.findByRole('dialog', { name: 'Unblock fleet' });
   await previewed();
-  expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(true);
-  expect(screen.getByText(LOCK_WAIT)).toBeTruthy();
+  expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(false);
+  expect(screen.getByText(LOCK_NOTE)).toBeTruthy();
 });

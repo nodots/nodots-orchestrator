@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -43,16 +43,26 @@ import Loading from '../Loading.jsx';
 // the fleet is latched and the latch has not been resumed.
 // For a peer (data.readOnly) the wizard is a guide: Preview and Apply are
 // disabled with the reason, and there is no Run cycle.
-// The cycle lock (UW.2): an apply runs under it. lock is the newest one read,
-// the packages poll's (the lock prop, from App) or else the list's (data.lock):
-// { held: false } or { held: true, holder, reason }. While it is held, Apply
-// is disabled with the holder named. An apply refused with exit 79 (another
-// cycle held the lock) writes nothing: the step shows the holder, "nothing
-// written" and Retry, and counts the lock held until the next lock read.
+// The cycle lock (UW.2, A0.5b): an apply runs under it. lock is the newest one
+// read, the packages poll's (the lock prop, from App) or else the list's
+// (data.lock): { held: false } or { held: true, holder, reason }. While it is
+// held the step says so; Apply is enabled once previewed, lock or no lock.
+// Apply waits by itself. An apply that exits 79 (another cycle held the lock),
+// or that the server answers with a 409 because an action of the fleet runs,
+// wrote nothing: the step says "Waiting for <holder> to end" with the time
+// waited and Cancel, and the same request is sent again every WAIT_MS. It
+// stops at the first other answer, on Cancel, when the wizard closes, or after
+// WAIT_MAX_MS, when the step says "Not applied" with Retry. No other error is
+// sent again. While a step waits, its choice and note are held.
+// A refused item (item.refused, A0.5b) lists its commands under "Show the
+// commands", closed at first; its question names the rules only.
 
 export const NOTE_MAX = 2000;
 // `fleet unblock apply` exits 79 when another cycle holds the lock (src/unblock.js EXIT.locked).
 export const EXIT_LOCKED = 79;
+// An apply refused by the lock or by a running action is sent again this often, for this long.
+export const WAIT_MS = 5 * 1000;
+export const WAIT_MAX_MS = 15 * 60 * 1000;
 
 const FIELDS = [['bucket', 'Bucket'], ['kind', 'Kind'], ['reference', 'Reference'], ['owner', 'Owner'], ['unblocksWhen', 'Un-blocks when']];
 
@@ -125,15 +135,73 @@ function Result({ result }) {
   );
 }
 
-// What a step's state means: the choice, its request body, and whether it can
-// be previewed, applied, or has been.
-// The report of an apply refused by the cycle lock, or null.
-function lockRefusal(apply) {
-  if (!apply || apply.status !== 'done' || apply.result.exit !== EXIT_LOCKED) return null;
-  const report = apply.result.report;
-  return report && typeof report === 'object' && typeof report.locked === 'string' ? report : null;
+// Who holds an apply off, when its answer says it wrote nothing because
+// something else runs; null for any other answer.
+//   a result that exited 79 with report.locked (src/store.js lockReason:
+//     "cycle <pid>@<host> started <at> still holds the lock"): that text
+//     without "still holds the lock";
+//   a 409 of src/ui/actions.js runExclusive ("fleet <id>: <action> is running
+//     (started <at>); one action at a time"): "<action> (started <at>)".
+// A 409 that names no running action is an error like any other.
+export function holderOf({ result, error }) {
+  if (error) {
+    if (error.status !== 409) return null;
+    const m = /: (\S+) is running \(started ([^)]+)\)/.exec(String(error.message));
+    return m ? `${m[1]} (started ${m[2]})` : null;
+  }
+  if (!result || result.exit !== EXIT_LOCKED) return null;
+  const report = result.report;
+  if (!report || typeof report !== 'object' || typeof report.locked !== 'string') return null;
+  return report.locked.replace(/\s+still holds the lock$/, '');
 }
 
+// m:ss of a time waited, in milliseconds.
+function waitedText(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+// The time waited since `since`, read each second.
+function Waited({ since }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <Box component="span">{` · waited ${waitedText(now - since)}`}</Box>;
+}
+
+// The commands of a refused item, each with the rule that would allow it,
+// behind a disclosure that is closed at first.
+function Refused({ refused }) {
+  const listId = useId();
+  const [shown, setShown] = useState(false);
+  return (
+    <Box>
+      <Button size="small" aria-expanded={shown} aria-controls={shown ? listId : undefined} onClick={() => setShown(v => !v)}>
+        {shown ? 'Hide the commands' : 'Show the commands'}
+      </Button>
+      {shown && (
+        <List dense id={listId} aria-label="Refused commands">
+          {refused.map((x, i) => (
+            <ListItem key={i} sx={{ display: 'block' }}>
+              <Box component="code" sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 13 }}>{x.command}</Box>
+              <Typography component="span" variant="body2" color="text.secondary">{` (${x.rule})`}</Typography>
+            </ListItem>
+          ))}
+        </List>
+      )}
+    </Box>
+  );
+}
+
+// What a step's state means: the choice, its request body, and whether it can
+// be previewed, applied, or has been. state.apply is one of
+//   { status: 'running' }                  the first request is out
+//   { status: 'waiting', holder, since }   refused by the lock or a running action; sent again every WAIT_MS
+//   { status: 'expired', holder }          WAIT_MAX_MS passed; nothing written
+//   { status: 'done', result }             any other answer of the command
+//   { status: 'error', error }             any other error
 function derive(item, state) {
   const choice = state.choice === undefined ? item.recommended : state.choice;
   const note = state.note || '';
@@ -145,17 +213,20 @@ function derive(item, state) {
   return {
     choice, note, needsNote, ready, body, key,
     previewed: Boolean(state.preview && state.preview.status === 'done' && state.preview.key === key && state.preview.result.exit === 0),
-    // A refusal by the lock wrote nothing: the step is not applied, and can be retried.
-    refused: lockRefusal(state.apply),
-    applied: Boolean(state.apply && state.apply.status === 'done' && !lockRefusal(state.apply)),
+    // A wait wrote nothing: the step is not applied.
+    waiting: Boolean(state.apply && state.apply.status === 'waiting'),
+    expired: Boolean(state.apply && state.apply.status === 'expired'),
+    applied: Boolean(state.apply && state.apply.status === 'done'),
     succeeded: Boolean(state.apply && state.apply.status === 'done' && state.apply.result.exit === 0),
-    busy: Boolean((state.preview && state.preview.status === 'running') || (state.apply && state.apply.status === 'running')),
+    busy: Boolean((state.preview && state.preview.status === 'running') || (state.apply && (state.apply.status === 'running' || state.apply.status === 'waiting'))),
   };
 }
 
-function ItemStep({ item, items, readOnly, reason, state, setState, goTo, lock, retry }) {
+function ItemStep({ item, items, readOnly, reason, state, setState, goTo, lock, retry, cancel }) {
   const noteId = useId();
-  const { choice, note, needsNote, applied, refused, previewed, busy } = derive(item, state);
+  const { choice, note, needsNote, applied, waiting, expired, previewed, busy } = derive(item, state);
+  // The choice and the note are held once applied, and while an apply waits.
+  const held = applied || waiting;
   const change = patch => setState(s => ({ ...s, ...patch }));
   const target = item.goto ? items.findIndex(i => i.id === item.goto) : -1;
   const plan = state.preview && state.preview.status === 'done' && state.preview.result.report && Array.isArray(state.preview.result.report.plan)
@@ -185,6 +256,7 @@ function ItemStep({ item, items, readOnly, reason, state, setState, goTo, lock, 
         </Box>
       )}
       {item.question && <Typography variant="h6" component="p">{item.question}</Typography>}
+      {Array.isArray(item.refused) && item.refused.length > 0 && <Refused refused={item.refused} />}
       {!item.optionsParsed && item.raw && (
         <>
           <Alert severity="warning">options not parsed</Alert>
@@ -207,7 +279,7 @@ function ItemStep({ item, items, readOnly, reason, state, setState, goTo, lock, 
           <RadioGroup aria-labelledby={`${noteId}-options`} value={choice || ''} onChange={e => change({ choice: e.target.value })}>
             {item.options.map(o => (
               <Box key={o.key}>
-                <FormControlLabel value={o.key} control={<Radio disabled={applied} />} label={optionText(item, o)} />
+                <FormControlLabel value={o.key} control={<Radio disabled={held} />} label={optionText(item, o)} />
                 {o.manual && o.key === choice && (
                   <Box sx={{ ml: 4 }}><Link href={o.manual} target="_blank" rel="noreferrer">{`Open ${o.manual}`}</Link></Box>
                 )}
@@ -227,7 +299,7 @@ function ItemStep({ item, items, readOnly, reason, state, setState, goTo, lock, 
             minRows={2}
             fullWidth
             value={note}
-            disabled={applied}
+            disabled={held}
             onChange={e => change({ note: e.target.value })}
             inputProps={{ maxLength: NOTE_MAX }}
             helperText="Recorded on the epic with the decision."
@@ -254,13 +326,19 @@ function ItemStep({ item, items, readOnly, reason, state, setState, goTo, lock, 
           </List>
         </Box>
       )}
-      {!readOnly && !applied && lock.held && <Alert severity="warning">{`Apply waits: ${lock.reason}. It is enabled again when the lock is free.`}</Alert>}
-      {refused && (
+      {!readOnly && !applied && !waiting && lock.held && <Alert severity="info">{`${lock.reason}. Apply waits for it to end.`}</Alert>}
+      {waiting && (
+        <Alert severity="info" action={<Button color="inherit" size="small" onClick={cancel}>Cancel</Button>}>
+          {`Waiting for ${state.apply.holder} to end`}
+          <Waited since={state.apply.since} />
+        </Alert>
+      )}
+      {expired && (
         <Alert
           severity="warning"
-          action={<Button color="inherit" size="small" disabled={lock.held || busy || !previewed} onClick={retry}>Retry</Button>}
+          action={<Button color="inherit" size="small" disabled={busy || !previewed} onClick={retry}>Retry</Button>}
         >
-          {`Not applied: ${refused.locked}; nothing written.`}
+          {`Not applied: ${state.apply.holder} did not end in ${WAIT_MAX_MS / 60000} minutes; nothing written.`}
         </Alert>
       )}
       {state.apply && state.apply.status === 'running' && <Loading label="applying" rows={2} />}
@@ -284,10 +362,7 @@ export default function UnblockWizard({ open, fleetId, data, lock: polled, onClo
   const confirmId = useId();
   const items = data.items;
   // The newest lock read: the poll's, else the list's; a peer's is null (free here).
-  const read = polled || data.lock || FREE;
-  // A refusal (exit 79) counts the lock held until the next read replaces this one.
-  const [refusal, setRefusal] = useState(null);
-  const lock = refusal && refusal.against === read ? refusal.lock : read;
+  const lock = polled || data.lock || FREE;
   const [active, setActive] = useState(() => {
     if (initialItem === undefined) return 0;
     const at = items.findIndex(i => i.id === initialItem);
@@ -302,6 +377,25 @@ export default function UnblockWizard({ open, fleetId, data, lock: polled, onClo
     return { [item.id]: { choice: initialOption } };
   });
   const [confirming, setConfirming] = useState(false);
+  // The applies that wait, by item id: { timer, stopped }. A step's wait goes on
+  // while another step is shown.
+  const waits = useRef(new Map());
+  const stopWait = id => {
+    const loop = waits.current.get(id);
+    if (!loop) return;
+    loop.stopped = true;
+    if (loop.timer !== null) clearTimeout(loop.timer);
+    waits.current.delete(id);
+  };
+  // The wizard closes (open false, or unmounted): every wait stops, and a step
+  // that waited is as it was before Apply.
+  useEffect(() => {
+    if (open) return undefined;
+    for (const id of [...waits.current.keys()]) stopWait(id);
+    setStates(all => Object.fromEntries(Object.entries(all).map(([id, s]) => [id, s.apply && s.apply.status === 'waiting' ? { ...s, apply: undefined } : s])));
+    return undefined;
+  }, [open]);
+  useEffect(() => () => { for (const id of [...waits.current.keys()]) stopWait(id); }, []);
   const last = items.length;   // the Run cycle step
   const label = i => (i === last ? 'Run cycle' : stepLabel(items[i]));
   const setStateOf = id => next => setStates(all => ({ ...all, [id]: typeof next === 'function' ? next(all[id] || {}) : next }));
@@ -328,17 +422,45 @@ export default function UnblockWizard({ open, fleetId, data, lock: polled, onClo
       error => setCurrent(s => ({ ...s, preview: { status: 'error', key, error } })),
     );
   };
+  // One apply of the current step: the request, and the same request again
+  // every WAIT_MS while its answer says something else runs (holderOf). Any
+  // other answer ends it and is shown, whenever it comes: it is what the
+  // command did. A stopped loop (Cancel, or the wizard closed) sends nothing
+  // more, and drops an answer that says nothing was written.
   const apply = () => {
     const { body } = current;
-    setCurrent(s => ({ ...s, apply: { status: 'running' } }));
-    runUnblock(fleetId, 'apply', body).then(
-      result => {
-        const refused = lockRefusal({ status: 'done', result });
-        if (refused) setRefusal({ against: read, lock: { held: true, reason: refused.locked } });
-        setCurrent(s => ({ ...s, apply: { status: 'done', result } }));
-      },
-      error => setCurrent(s => ({ ...s, apply: { status: 'error', error } })),
-    );
+    const id = item.id;
+    const set = setStateOf(id);
+    stopWait(id);
+    const loop = { timer: null, stopped: false };
+    waits.current.set(id, loop);
+    const since = Date.now();
+    set(s => ({ ...s, apply: { status: 'running' } }));
+    const send = () => {
+      loop.timer = null;
+      runUnblock(fleetId, 'apply', body).then(result => ({ result }), error => ({ error })).then(answer => {
+        const holder = holderOf(answer);
+        if (holder === null) {
+          if (waits.current.get(id) === loop) waits.current.delete(id);
+          set(s => ({ ...s, apply: answer.error ? { status: 'error', error: answer.error } : { status: 'done', result: answer.result } }));
+          return;
+        }
+        if (loop.stopped) return;
+        if (Date.now() - since >= WAIT_MAX_MS) {
+          waits.current.delete(id);
+          set(s => ({ ...s, apply: { status: 'expired', holder } }));
+          return;
+        }
+        set(s => ({ ...s, apply: { status: 'waiting', holder, since } }));
+        loop.timer = setTimeout(send, WAIT_MS);
+      });
+    };
+    send();
+  };
+  // Cancel: the wait of the current step stops, and the step is as it was before Apply.
+  const cancel = () => {
+    stopWait(item.id);
+    setCurrent(s => ({ ...s, apply: undefined }));
   };
   // Next on an item step not applied asks first; continuing marks it skipped.
   const next = () => {
@@ -388,6 +510,7 @@ export default function UnblockWizard({ open, fleetId, data, lock: polled, onClo
                 goTo={setActive}
                 lock={lock}
                 retry={apply}
+                cancel={cancel}
               />
             )
             : (
@@ -411,7 +534,7 @@ export default function UnblockWizard({ open, fleetId, data, lock: polled, onClo
         {onItem && item.options.length > 0 && (
           <>
             <Button variant="outlined" disabled={data.readOnly || !current.ready || current.busy || current.applied} onClick={preview}>Preview</Button>
-            <Button variant="contained" disabled={data.readOnly || !current.previewed || current.busy || current.applied || lock.held} onClick={apply}>Apply</Button>
+            <Button variant="contained" disabled={data.readOnly || !current.previewed || current.busy || current.applied} onClick={apply}>Apply</Button>
           </>
         )}
         <Button disabled={active === last} onClick={next}>Next</Button>
