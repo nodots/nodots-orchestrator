@@ -17,6 +17,7 @@
     "plugins/fleet/ui/e2e/now.spec.js",
     "plugins/fleet/ui/e2e/trust.spec.js",
     "plugins/fleet/ui/e2e/nav-rail.spec.js",
+    "plugins/fleet/ui/e2e/board.spec.js",
     "plugins/fleet/tests/fixtures/ui-now/**"
   ],
   "forbiddenPaths": [
