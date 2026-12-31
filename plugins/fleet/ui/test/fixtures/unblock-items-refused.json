@@ -1,0 +1,248 @@
+{
+  "items": [
+    {
+      "source": "blocker",
+      "issue": 5,
+      "package": "P1.2",
+      "title": "P1.2 docker thing",
+      "url": "https://github.com/acme/host/issues/5",
+      "gate": false,
+      "since": "2026-12-31T09:00:00.000Z",
+      "pr": null,
+      "class": "lane-test",
+      "id": "ask:P1.2-a",
+      "decisionId": "P1.2-a",
+      "blocker": {
+        "path": "/fixture/worktrees/api-p1-2/BLOCKER.md",
+        "package": "P1.2",
+        "headline": "the lane test needs a runner the package does not name",
+        "fields": {
+          "bucket": "on a decision",
+          "kind": "human-decision",
+          "class": "lane-test",
+          "reference": "the package issue",
+          "owner": "coordinator",
+          "unblocksWhen": "the coordinator picks a runner"
+        },
+        "notes": []
+      },
+      "ask": {
+        "id": "P1.2-a",
+        "parsed": true
+      },
+      "question": "Which runner does the lane test use?",
+      "recommendation": "recommend (b), the browser runner covers the page",
+      "decideBy": "the next P1.2 dispatch",
+      "costOfWaiting": "the lane test stays red",
+      "optionsParsed": true,
+      "raw": null,
+      "recommended": "b",
+      "otherAsks": [],
+      "options": [
+        {
+          "key": "a",
+          "label": "run the unit runner",
+          "steps": [
+            {
+              "kind": "record"
+            },
+            {
+              "kind": "unpark"
+            }
+          ]
+        },
+        {
+          "key": "b",
+          "label": "run the browser runner",
+          "steps": [
+            {
+              "kind": "record"
+            },
+            {
+              "kind": "unpark"
+            }
+          ]
+        },
+        {
+          "key": "keep",
+          "label": "Keep parked",
+          "steps": [
+            {
+              "kind": "record"
+            }
+          ],
+          "hold": true
+        }
+      ],
+      "policy": "stay (policy manual)"
+    },
+    {
+      "source": "blocker",
+      "issue": 5,
+      "package": "P1.2",
+      "title": "P1.2 docker thing",
+      "url": "https://github.com/acme/host/issues/5",
+      "gate": false,
+      "since": "2026-12-31T09:00:00.000Z",
+      "pr": null,
+      "class": "allow-rule",
+      "id": "refused:P1.2",
+      "decisionId": "P1.2 refused",
+      "blocker": {
+        "path": "/fixture/worktrees/api-p1-2/BLOCKER.md",
+        "package": "P1.2",
+        "headline": "the lane test needs a runner the package does not name",
+        "fields": {
+          "bucket": "on a decision",
+          "kind": "human-decision",
+          "class": "lane-test",
+          "reference": "the package issue",
+          "owner": "coordinator",
+          "unblocksWhen": "the coordinator picks a runner"
+        },
+        "notes": []
+      },
+      "refused": [
+        {
+          "tool": "Bash",
+          "command": "sed -i 's/REFRESH_MS = 30/REFRESH_MS = 5/' ui/src/App.jsx",
+          "rule": "Bash(sed -i *)"
+        },
+        {
+          "tool": "Bash",
+          "command": "npx playwright test e2e/now.spec.js --reporter=line --workers=1 --retries=0 --grep 'Needs you lists the open decisions of every fleet, oldest first, and opens the wizard at the option chosen'",
+          "rule": "Bash(npx playwright *)"
+        },
+        {
+          "tool": "Bash",
+          "command": "npx vitest run test/now.test.jsx test/attention.test.js test/status.test.js --reporter=verbose",
+          "rule": "Bash(npx vitest *)"
+        },
+        {
+          "tool": "Bash",
+          "command": "node --test --test-reporter=spec --test-name-pattern='the Now view answers status' tests/now-view.test.js",
+          "rule": "Bash(node --test *)"
+        },
+        {
+          "tool": "Bash",
+          "command": "git -C ui status --short --untracked-files=all -- src/views/Now.jsx src/components/now",
+          "rule": "Bash(git -C *)"
+        },
+        {
+          "tool": "Bash",
+          "command": "find ui/src -name '*.jsx' -newer ui/package.json -not -path '*/node_modules/*' -print",
+          "rule": "Bash(find ui/src *)"
+        },
+        {
+          "tool": "Bash",
+          "command": "curl -s -H 'Authorization: Bearer 0000000000000000000000000000000000000000000000000000000000000000' http://127.0.0.1:42470/api/inbox",
+          "rule": "Bash(curl -s *)"
+        },
+        {
+          "tool": "Bash",
+          "command": "timeout 120 npm --prefix ui run e2e -- now.spec.js",
+          "rule": "Bash(timeout 120 *)"
+        },
+        {
+          "tool": "Bash",
+          "command": "lsof -i :42470 -sTCP:LISTEN -P -n",
+          "rule": "Bash(lsof -i *)"
+        },
+        {
+          "tool": "Bash",
+          "command": "kill -0 4242",
+          "rule": "Bash(kill -0 *)"
+        }
+      ],
+      "rules": [
+        "Bash(sed -i *)",
+        "Bash(npx playwright *)",
+        "Bash(npx vitest *)",
+        "Bash(node --test *)",
+        "Bash(git -C *)",
+        "Bash(find ui/src *)",
+        "Bash(curl -s *)",
+        "Bash(timeout 120 *)",
+        "Bash(lsof -i *)",
+        "Bash(kill -0 *)"
+      ],
+      "question": "P1.2 was refused 10 commands that no rule allows. Allow Bash(sed -i *), Bash(npx playwright *), Bash(npx vitest *), Bash(node --test *), Bash(git -C *), Bash(find ui/src *), Bash(curl -s *), Bash(timeout 120 *), Bash(lsof -i *), Bash(kill -0 *)? Bash(sed -i *) lets the worker write outside its lane.",
+      "decideBy": null,
+      "costOfWaiting": "the package stays parked",
+      "optionsParsed": true,
+      "recommended": "deny",
+      "options": [
+        {
+          "key": "package",
+          "label": "Allow for this package: Bash(sed -i *), Bash(npx playwright *), Bash(npx vitest *), Bash(node --test *), Bash(git -C *), Bash(find ui/src *), Bash(curl -s *), Bash(timeout 120 *), Bash(lsof -i *), Bash(kill -0 *)",
+          "steps": [
+            {
+              "kind": "record"
+            },
+            {
+              "kind": "package-allow",
+              "rules": [
+                "Bash(sed -i *)",
+                "Bash(npx playwright *)",
+                "Bash(npx vitest *)",
+                "Bash(node --test *)",
+                "Bash(git -C *)",
+                "Bash(find ui/src *)",
+                "Bash(curl -s *)",
+                "Bash(timeout 120 *)",
+                "Bash(lsof -i *)",
+                "Bash(kill -0 *)"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "target",
+          "label": "Allow for this target: Bash(sed -i *), Bash(npx playwright *), Bash(npx vitest *), Bash(node --test *), Bash(git -C *), Bash(find ui/src *), Bash(curl -s *), Bash(timeout 120 *), Bash(lsof -i *), Bash(kill -0 *)",
+          "steps": [
+            {
+              "kind": "record"
+            },
+            {
+              "kind": "config-allow",
+              "repo": "acme/api",
+              "rules": [
+                "Bash(sed -i *)",
+                "Bash(npx playwright *)",
+                "Bash(npx vitest *)",
+                "Bash(node --test *)",
+                "Bash(git -C *)",
+                "Bash(find ui/src *)",
+                "Bash(curl -s *)",
+                "Bash(timeout 120 *)",
+                "Bash(lsof -i *)",
+                "Bash(kill -0 *)"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "deny",
+          "label": "Do not allow: the worker does without",
+          "steps": [
+            {
+              "kind": "record"
+            }
+          ],
+          "person": true
+        },
+        {
+          "key": "keep",
+          "label": "Keep parked",
+          "steps": [
+            {
+              "kind": "record"
+            }
+          ],
+          "hold": true
+        }
+      ],
+      "policy": "stay (policy manual)"
+    }
+  ]
+}

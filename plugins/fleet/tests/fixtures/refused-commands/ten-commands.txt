@@ -1,0 +1,10 @@
+sed -i 's/REFRESH_MS = 30/REFRESH_MS = 5/' ui/src/App.jsx
+npx playwright test e2e/now.spec.js --reporter=line --workers=1 --retries=0 --grep 'Needs you lists the open decisions of every fleet, oldest first, and opens the wizard at the option chosen'
+npx vitest run test/now.test.jsx test/attention.test.js test/status.test.js --reporter=verbose
+node --test --test-reporter=spec --test-name-pattern='the Now view answers status' tests/now-view.test.js
+git -C ui status --short --untracked-files=all -- src/views/Now.jsx src/components/now
+find ui/src -name '*.jsx' -newer ui/package.json -not -path '*/node_modules/*' -print
+curl -s -H 'Authorization: Bearer 0000000000000000000000000000000000000000000000000000000000000000' http://127.0.0.1:42470/api/inbox
+timeout 120 npm --prefix ui run e2e -- now.spec.js
+lsof -i :42470 -sTCP:LISTEN -P -n
+kill -0 4242
