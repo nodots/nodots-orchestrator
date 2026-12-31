@@ -33,7 +33,7 @@ test('latched fleet at 1512x900: Apply in reach, unapplied steps confirmed and s
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
 
-  await page.goto(fleet.url);
+  await page.goto(`${fleet.url}&view=board`);
   await page.getByRole('banner').getByRole('button', { name: 'Unblock (4 blocked)' }).click();
   const wizard = page.getByRole('dialog', { name: 'Unblock fleet' });
   const names = ['latched', 'N3.4-a', 'P2.2 escalation-cap', 'P2.3 held', 'Run cycle'];

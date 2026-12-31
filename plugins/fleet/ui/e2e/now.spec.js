@@ -92,24 +92,24 @@ const params = page => Object.fromEntries(new URLSearchParams(new URL(page.url()
 const needs = page => page.getByRole('region', { name: /^Needs you/ });
 const kinds = page => needs(page).locator('li[data-kind]').evaluateAll(all => all.map(li => li.getAttribute('data-kind')));
 
-test('opening / shows the Board; #view=now shows Now on All fleets; Back returns to the view before it', async ({ page }) => {
+test('opening / shows Now on All fleets; Back returns to the view before it', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(url);
-  await expect(page.getByRole('heading', { name: 'Board', level: 2 })).toBeVisible();
-  await expect(page).toHaveTitle('Nodots Agent Fleet');
+  await expect(page.getByRole('heading', { name: 'Now', level: 2 })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Fleet' })).toHaveText('All fleets');
+  await expect(needs(page).getByRole('heading', { name: 'Needs you (4)' })).toBeVisible();
+  // No summary tiles on Now.
+  await expect(page.getByRole('group', { name: 'Packages' })).toHaveCount(0);
+  await expect(page).toHaveTitle('(4) Nodots Agent Fleet');
 
   const nav = page.getByRole('navigation', { name: 'Views' });
-  await expect(nav.getByRole('button')).toHaveText(['Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config', 'Now']);
+  await expect(nav.getByRole('button')).toHaveText(['Now', 'Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config']);
   await nav.getByRole('button', { name: 'Cycles' }).click();
   await expect(page.getByRole('heading', { name: 'Cycles', level: 2 })).toBeVisible();
 
   await nav.getByRole('button', { name: 'Now' }).click();
   await expect(page.getByRole('heading', { name: 'Now', level: 2 })).toBeVisible();
   expect(params(page)).toEqual({ view: 'now' });
-  await expect(page.getByRole('combobox', { name: 'Fleet' })).toHaveText('All fleets');
-  await expect(needs(page).getByRole('heading', { name: 'Needs you (4)' })).toBeVisible();
-  // No summary tiles on Now.
-  await expect(page.getByRole('group', { name: 'Packages' })).toHaveCount(0);
   await expect(page).toHaveTitle('(4) Nodots Agent Fleet');
 
   await page.goBack();

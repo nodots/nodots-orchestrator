@@ -53,7 +53,7 @@ test('walk the parked ask, the escalation-cap and the held package; preview, app
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   const before = execFileSync('git', ['--git-dir', join(fx, 'remote.git'), 'rev-parse', BRANCH], { encoding: 'utf8' }).trim();
 
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   const bar = page.getByRole('banner');
   await bar.getByRole('button', { name: 'Unblock (3 blocked)' }).click();
   const wizard = page.getByRole('dialog', { name: 'Unblock fleet' });

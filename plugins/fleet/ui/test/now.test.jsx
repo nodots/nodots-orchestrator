@@ -174,12 +174,25 @@ test('leaving Now gives the page its plain title back', async () => {
   expect(document.title).toBe('Nodots Agent Fleet');
 });
 
-test('a URL with no view still opens the Board, and reads no inbox', async () => {
+test('A0.8: a URL with no view opens Now on All fleets, and reads the inbox; #view=board opens the Board and reads none', async () => {
   open('');
+  expect(await screen.findByRole('heading', { name: 'Now', level: 2 })).toBeTruthy();
+  await within(await needs()).findByRole('heading', { name: 'Needs you (4)' });
+  expect(pickedFleet()).toBe('*');
+  expect(calls('/api/inbox')).toBeGreaterThan(0);
+  expect(document.title).toBe('(4) Nodots Agent Fleet');
+  cleanup();
+  const reads = calls('/api/inbox');
+  open('#view=board');
   expect(await screen.findByRole('heading', { name: 'Board', level: 2 })).toBeTruthy();
   expect(pickedFleet()).toBe('web');
-  expect(calls('/api/inbox')).toBe(0);
+  expect(calls('/api/inbox')).toBe(reads);
   expect(document.title).toBe('Nodots Agent Fleet');
+});
+
+test('A0.8: an unknown view opens Now', async () => {
+  open('#view=nope');
+  expect(await screen.findByRole('heading', { name: 'Now', level: 2 })).toBeTruthy();
 });
 
 test('choosing an option opens the wizard at that item with that option; it stays open across a refresh; closing reads again and the item leaves', async () => {

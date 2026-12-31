@@ -31,6 +31,7 @@ let actionAnswer;     // path -> Response (or a promise of one) for the action P
 const posts = () => fetchMock.mock.calls.filter(([, init]) => init && init.method === 'POST');
 
 beforeEach(() => {
+  window.history.replaceState(null, '', '#view=board');
   sessionStorage.setItem('fleet-ui.token', TOKEN);
   actionAnswer = () => json(200, cycleResult);
   fetchMock = vi.fn(async (path, init) => {

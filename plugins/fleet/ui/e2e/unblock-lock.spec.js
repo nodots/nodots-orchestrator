@@ -47,7 +47,7 @@ test('VN3-1: the hold previews the record alone; under a held lock Apply is clic
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
 
-  await page.goto(fleet.url);
+  await page.goto(`${fleet.url}&view=board`);
   await page.getByRole('banner').getByRole('button', { name: 'Unblock (3 blocked)' }).click();
   const wizard = page.getByRole('dialog', { name: 'Unblock fleet' });
   await expect(wizard.getByRole('tab').first()).toHaveAccessibleName('VN3-1');

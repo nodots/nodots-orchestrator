@@ -54,6 +54,7 @@ function routes(path) {
   return json(404, { error: 'not found' });
 }
 beforeEach(() => {
+  window.history.replaceState(null, '', '#view=board');
   sessionStorage.setItem('fleet-ui.token', TOKEN);
   fetchMock = vi.fn(async (path) => routes(path));
   vi.stubGlobal('fetch', fetchMock);

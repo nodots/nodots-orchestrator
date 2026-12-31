@@ -48,7 +48,7 @@ const fixturePackages = issues
 // The Board shows no closed issue unless it merged (P1.11 is closed and queued).
 const boardPackages = fixturePackages.filter(p => p.state !== 'CLOSED' || p.cell === 'cell:merged');
 
-const VIEWS = ['Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config', 'Now'];
+const VIEWS = ['Now', 'Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config'];
 
 async function freePort() {
   return new Promise((resolve, reject) => {
@@ -114,7 +114,7 @@ test('the token leaves the address bar, and every API call carries it', async ({
   page.on('request', req => { if (new URL(req.url()).pathname.startsWith('/api/')) apiCalls.push(req); });
   const errors = watchErrors(page);
 
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   await expect(page.getByRole('region', { name: 'Active' }).getByRole('article', { name: 'P1.2' })).toBeVisible();
 
   expect(page.url()).not.toContain('token');
@@ -126,7 +126,7 @@ test('the token leaves the address bar, and every API call carries it', async ({
 
 test('the Board shows each fixture package in the column of its cell label, with worker, PR and stamp', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   await showMerged(page);
 
   for (const p of boardPackages) {
@@ -173,7 +173,7 @@ test('the Board shows each fixture package in the column of its cell label, with
 
 test('G0.6: the fixture\'s blocked and fault packages are in Blocked, each naming why; Active holds no blocked package', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   const blocked = page.getByRole('region', { name: 'Blocked' });
   const expected = boardPackages.filter(p => p.column === 'Blocked');
   await expect(blocked.getByRole('article')).toHaveCount(expected.length);
@@ -194,7 +194,7 @@ test('G0.6: the fixture\'s blocked and fault packages are in Blocked, each namin
 // unlaunchable alarm on P1.8 (#18).
 test('G0.8: a Blocked card says what it waits on; the launch-trust card\'s link opens the Trust page for its fleet', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   const blocked = page.getByRole('region', { name: 'Blocked' });
   const trust = newestCycle.alarms.find(a => a.code === 'launch-trust');
   const unlaunchable = newestCycle.alarms.find(a => a.code === 'unlaunchable');
@@ -250,7 +250,7 @@ test('G0.8: a Blocked card says what it waits on; the launch-trust card\'s link 
 
 test('G0.6: Merged is no column; the Merged tile opens the Board\'s Merged section, and a reload keeps it open', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   await expect(page.getByRole('region', { name: 'Queued' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 3 })).toHaveText([/^Backlog/, /^Blocked/, /^Queued/, /^Active/, /^Awaiting review/]);
   const section = page.getByRole('region', { name: 'Merged' });
@@ -274,7 +274,7 @@ test('G0.6: Merged is no column; the Merged tile opens the Board\'s Merged secti
 
 test('the first Board column is Backlog, empty on the fixture fleet', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   await expect(page.getByRole('region', { name: 'Queued' })).toBeVisible();
   const headings = page.getByRole('heading', { level: 3 });
   await expect(headings.first()).toHaveText('Backlog (0)');
@@ -287,7 +287,7 @@ test('the first Board column is Backlog, empty on the fixture fleet', async ({ p
 test('at 1920x1080 with the nav expanded, no card is taller than 200 px, not counting the Dispatch button', async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   await expect(page.getByRole('navigation', { name: 'Views' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Awaiting review' }).getByRole('article', { name: 'P1.3', exact: true }))
     .toContainText('attempt 2 · tier strongest');
@@ -340,7 +340,7 @@ test.describe('G0.9: last activity', () => {
   test('a fixture card shows its last activity: text, relative time, and the local time in the browser\'s locale and zone', async ({ page }) => {
     const errors = watchErrors(page);
     await page.clock.install({ time: new Date('2026-11-28T08:59:30Z') });
-    await page.goto(url);
+    await page.goto(`${url}&view=board`);
 
     const line = id => page.getByRole('article', { name: id, exact: true }).locator('[data-line="activity"]');
     const active = line('P1.2');
@@ -415,7 +415,7 @@ test.describe('G0.10: columns scroll on their own', () => {
   test('with 30 cards in one column, the column scrolls, the page stays the window\'s height, and the header stays visible at the last card', async ({ page }) => {
     const errors = watchErrors(page);
     await withPackages(page, packages => [...packages.filter(p => p.status !== 'cell:queued'), ...rows(30).reverse()]);
-    await page.goto(url);
+    await page.goto(`${url}&view=board`);
     const queued = page.getByRole('region', { name: 'Queued' });
     const heading = queued.getByRole('heading', { level: 3 });
     const scroller = queued.locator('[data-column-scroll]');
@@ -474,7 +474,7 @@ test.describe('G0.10: columns scroll on their own', () => {
   test('a column with three cards shows no scrollbar', async ({ page }) => {
     const errors = watchErrors(page);
     await withPackages(page, () => rows(3));
-    await page.goto(url);
+    await page.goto(`${url}&view=board`);
     const queued = page.getByRole('region', { name: 'Queued' });
     await expect(queued.getByRole('heading', { level: 3 })).toHaveText('Queued (3)');
     await expect(queued.getByRole('article')).toHaveCount(3);
@@ -492,7 +492,7 @@ test.describe('G0.10: columns scroll on their own', () => {
 
   test('the density toggle makes cards compact, writes cards=compact, and a reload keeps it', async ({ page }) => {
     const errors = watchErrors(page);
-    await page.goto(url);
+    await page.goto(`${url}&view=board`);
     const toggle = page.getByLabel('Compact cards');
     const review = page.getByRole('region', { name: 'Awaiting review' }).getByRole('article', { name: 'P1.3', exact: true });
     const lines = () => review.locator('[data-line]').evaluateAll(els => els.map(el => el.getAttribute('data-line')));
@@ -523,7 +523,7 @@ test.describe('G0.10: columns scroll on their own', () => {
 
 test('a waits-on line expands to one entry per line with its details toggle', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   const reports = page.getByRole('region', { name: 'Blocked' }).getByRole('article', { name: 'P1.5', exact: true });
   const toggle = reports.getByRole('button', { name: 'details' });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -536,7 +536,7 @@ test('a waits-on line expands to one entry per line with its details toggle', as
 
 test('the nav lists seven views, and each renders without error', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   const nav = page.getByRole('navigation', { name: 'Views' });
   await expect(nav.getByRole('button')).toHaveText(VIEWS);
   await expect(page.getByRole('region', { name: 'Queued' })).toBeVisible();
@@ -544,7 +544,7 @@ test('the nav lists seven views, and each renders without error', async ({ page 
     await nav.getByRole('button', { name }).click();
     await expect(page.getByRole('heading', { name, level: 2 })).toBeVisible();
   }
-  // The tour ends on Now, which opens on All fleets (A0.5), where no cycle is
+  // The tour starts on Now, which opens on All fleets (A0.5), where no cycle is
   // run. Back on the Board the fleet is the first open one again.
   await nav.getByRole('button', { name: 'Board' }).click();
   await expect(page.getByRole('button', { name: 'Dry run' })).toBeEnabled();
@@ -554,7 +554,7 @@ test('the nav lists seven views, and each renders without error', async ({ page 
 
 test('the MUI theme applies under the server Content-Security-Policy', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   const bar = page.locator('header').first();
   await expect(bar).toBeVisible();
   // The theme's primary color, #1f4e79, on the app bar.

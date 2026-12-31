@@ -111,7 +111,7 @@ async function pickFleet(page, value) {
 }
 
 async function openAll(page, view) {
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   await page.getByRole('combobox', { name: 'Fleet', exact: true }).click();
   await expect(fleetList(page).getByRole('option')).toHaveText([`${LOCAL} (acme/host #1)`, `${PEER} (acme/other #7)`, 'All fleets']);
   await fleetList(page).getByRole('option', { name: 'All fleets' }).click();

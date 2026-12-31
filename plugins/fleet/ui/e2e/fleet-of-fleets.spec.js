@@ -129,7 +129,7 @@ async function pickFleet(page, value) {
 }
 
 async function openAll(page, view) {
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   await fleetPicker(page).click();
   await expect(fleetOptions(page)).toHaveText([`${LOCAL} (acme/host #1)`, `${PEER} (acme/fleet2 #5)`, 'All fleets']);
   await fleetOption(page, '*').click();
@@ -241,7 +241,7 @@ test('All fleets: Config switches between fleets, and is read-only for the peer'
 
 test('A peer picked alone shows no action button in the app bar', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   const bar = page.getByRole('banner');
   await expect(bar.getByRole('button', { name: 'Run cycle' })).toBeVisible();
   await pickFleet(page, PEER);
@@ -257,7 +257,7 @@ const band = page => page.locator('[data-fleet-band]');
 
 test('G0.11: the picker has a dot per fleet, in two colors, and none for All fleets', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   await expect(fleetPicker(page)).toHaveAccessibleName('Fleet');
   // The picked fleet, its dot beside its name, in the closed picker.
   await expect(fleetPicker(page)).toHaveText(`${LOCAL} (acme/host #1)`);
@@ -285,7 +285,7 @@ test('G0.11: the picker has a dot per fleet, in two colors, and none for All fle
 
 test('G0.11: in All fleets a card\'s stripe matches its fleet\'s dot, on the Board and on Workers; no band', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto(url);
+  await page.goto(`${url}&view=board`);
   await fleetPicker(page).click();
   const dot = {
     [LOCAL]: await css(dotIn(fleetOption(page, LOCAL)), 'background-color'),
@@ -402,7 +402,7 @@ test.describe('G0.11: dark mode', () => {
 
   test('the stripe, the dot and the band take the palette\'s dark values', async ({ browser, page }) => {
     const errors = watchErrors(page);
-    await page.goto(url);
+    await page.goto(`${url}&view=board`);
     await expect(page.getByRole('checkbox', { name: 'Dark mode' })).toBeChecked();
     await expect(band(page)).toBeVisible();
     const dark = await css(band(page), 'background-color');
@@ -414,7 +414,7 @@ test.describe('G0.11: dark mode', () => {
     // The same fleet in light mode has another value.
     const context = await browser.newContext({ colorScheme: 'light' });
     const lightPage = await context.newPage();
-    await lightPage.goto(url);
+    await lightPage.goto(`${url}&view=board`);
     await expect(band(lightPage)).toBeVisible();
     expect(await css(band(lightPage), 'background-color')).not.toBe(dark);
     await context.close();

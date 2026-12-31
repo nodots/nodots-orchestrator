@@ -53,6 +53,7 @@ function pickFleet(value) {
 // These two run in order: the first leaves nav=rail in the hash, and
 // test/setup.js clears it before the second.
 test('collapsing the nav writes nav=rail', async () => {
+  window.history.replaceState(null, '', '#view=board');
   render(<App />);
   await screen.findByRole('group', { name: 'Packages' });
   fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }));
@@ -62,7 +63,7 @@ test('collapsing the nav writes nav=rail', async () => {
 test('the next test starts with the nav expanded and no hash', async () => {
   expect(window.location.hash).toBe('');
   render(<App />);
-  await screen.findByRole('group', { name: 'Packages' });
+  await screen.findByRole('heading', { name: 'Now', level: 2 });
   expect(screen.getByRole('button', { name: 'Collapse navigation' }).getAttribute('aria-expanded')).toBe('true');
 });
 
@@ -80,6 +81,7 @@ test('a hash with view, fleet, nav and closed opens that place', async () => {
 });
 
 test('a view or fleet change is a history entry; a toggle replaces the entry', async () => {
+  window.history.replaceState(null, '', '#view=board');
   render(<App />);
   await screen.findByRole('group', { name: 'Packages' });
   const start = window.history.length;
@@ -100,15 +102,15 @@ test('a view or fleet change is a history entry; a toggle replaces the entry', a
   expect(params().nav).toBeUndefined();
 });
 
-test('Back after Board to Cycles shows the Board; Forward shows Cycles', async () => {
+test('Back after Now to Cycles shows Now; Forward shows Cycles', async () => {
   render(<App />);
-  await screen.findByRole('region', { name: 'Queued' });
+  await screen.findByRole('heading', { name: 'Now', level: 2 });
   fireEvent.click(within(nav()).getByRole('button', { name: 'Cycles' }));
   expect(await screen.findByRole('heading', { name: 'Cycles', level: 2 })).toBeTruthy();
   const popped = () => new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }));
   let p = popped();
   await act(async () => { window.history.back(); await p; });
-  expect(await screen.findByRole('heading', { name: 'Board', level: 2 })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Now', level: 2 })).toBeTruthy();
   p = popped();
   await act(async () => { window.history.forward(); await p; });
   expect(await screen.findByRole('heading', { name: 'Cycles', level: 2 })).toBeTruthy();
@@ -116,7 +118,7 @@ test('Back after Board to Cycles shows the Board; Forward shows Cycles', async (
 
 test('Back and Forward keep the nav rail and Show closed fleets as they are', async () => {
   render(<App />);
-  await screen.findByRole('region', { name: 'Queued' });
+  await screen.findByRole('heading', { name: 'Now', level: 2 });
   fireEvent.click(within(nav()).getByRole('button', { name: 'Cycles' }));
   await screen.findByRole('heading', { name: 'Cycles', level: 2 });
   fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }));
@@ -124,7 +126,7 @@ test('Back and Forward keep the nav rail and Show closed fleets as they are', as
   const popped = () => new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }));
   let p = popped();
   await act(async () => { window.history.back(); await p; });
-  expect(await screen.findByRole('heading', { name: 'Board', level: 2 })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Now', level: 2 })).toBeTruthy();
   expect(nav().getAttribute('data-collapsed')).toBe('true');
   expect(screen.getByRole('checkbox', { name: 'Show closed fleets (1)' }).checked).toBe(true);
   expect(params()).toEqual({ nav: 'rail', closed: '1' });
@@ -137,6 +139,7 @@ test('Back and Forward keep the nav rail and Show closed fleets as they are', as
 });
 
 test('a picked fleet hidden by the switch leaves the URL; the switch back on does not return to it', async () => {
+  window.history.replaceState(null, '', '#view=board');
   render(<App />);
   await screen.findByRole('combobox', { name: 'Fleet' });
   const toggle = screen.getByRole('checkbox', { name: 'Show closed fleets (1)' });
@@ -159,6 +162,7 @@ test('a fleet parameter not in the list is dropped from the URL', async () => {
 });
 
 test('a hashchange (a same-document goto) is read; token is ignored, then dropped on the next write', async () => {
+  window.history.replaceState(null, '', '#view=board');
   render(<App />);
   await screen.findByRole('group', { name: 'Packages' });
   act(() => {

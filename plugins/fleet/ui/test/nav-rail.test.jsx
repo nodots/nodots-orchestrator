@@ -13,6 +13,7 @@ const packages = { fleet: 'one', fetchedAt: 'x', edges: [], packages: [] };
 
 const json = (status, body) => new Response(JSON.stringify(body), { status });
 beforeEach(() => {
+  window.history.replaceState(null, '', '#view=board');
   sessionStorage.setItem('fleet-ui.token', 'e'.repeat(64));
   vi.stubGlobal('fetch', vi.fn(async path => {
     if (path === '/api/fleets') return json(200, fleets);
@@ -83,7 +84,7 @@ test('collapsed, each view is a button named by its label, and selecting one sho
 
 // G0.7: Trust is a hidden view. The nav does not list it, expanded or as a
 // rail; it is reached by its URL, from a launch-trust fix link.
-const NAV_LABELS = ['Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config', 'Now'];
+const NAV_LABELS = ['Now', 'Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config'];
 const trust = { file: '/home/op/.claude.json', targets: [{ repo: 'acme/api', localPath: '/srv/api', key: '/srv/api', trusted: false, error: null, packages: [] }] };
 
 test('the nav does not list Trust, expanded or collapsed', async () => {

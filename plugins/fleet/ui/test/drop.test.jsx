@@ -70,6 +70,7 @@ function routes(path) {
 }
 
 beforeEach(() => {
+  window.history.replaceState(null, '', '#view=board');
   sessionStorage.setItem('fleet-ui.token', TOKEN);
   fleetList = [drop];
   snap = {};
