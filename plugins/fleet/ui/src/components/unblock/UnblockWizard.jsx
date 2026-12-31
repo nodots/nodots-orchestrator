@@ -70,7 +70,10 @@ function sourceLabel(item) {
   return 'Held package';
 }
 
-function optionText(item, o) {
+// An option's text as the wizard shows it: a parsed ask's letter before its
+// label, and the recommended one marked. The Now view's Needs you shows the
+// same text.
+export function optionText(item, o) {
   const text = item.source === 'blocker' && item.optionsParsed && /^[a-z]$/.test(o.key) ? `(${o.key}) ${o.label}` : o.label;
   return o.key === item.recommended ? `${text} (recommended)` : text;
 }
@@ -272,7 +275,11 @@ const FREE = { held: false };
 // initialItem (G0.8): the id of the item the wizard opens at, for a caller that
 // opens it for one item (a Blocked card); without it, the first. An id that
 // names no listed item throws: no other item is shown in its place.
-export default function UnblockWizard({ open, fleetId, data, lock: polled, onClose, initialItem }) {
+// initialOption (A0.5): the key of the option chosen on that item when the
+// wizard opens, for a caller whose button is one option (Needs you); without
+// it, the recommended one. It needs initialItem, and a key that is none of the
+// item's options throws: no other option is chosen in its place.
+export default function UnblockWizard({ open, fleetId, data, lock: polled, onClose, initialItem, initialOption }) {
   const titleId = useId();
   const confirmId = useId();
   const items = data.items;
@@ -287,7 +294,13 @@ export default function UnblockWizard({ open, fleetId, data, lock: polled, onClo
     if (at < 0) throw new Error(`UnblockWizard: no item ${JSON.stringify(initialItem)} among ${JSON.stringify(items.map(i => i.id))}`);
     return at;
   });
-  const [states, setStates] = useState({});
+  const [states, setStates] = useState(() => {
+    if (initialOption === undefined) return {};
+    const item = items.find(i => i.id === initialItem);
+    if (!item) throw new Error(`UnblockWizard: initialOption ${JSON.stringify(initialOption)} needs an initialItem among ${JSON.stringify(items.map(i => i.id))}, got ${JSON.stringify(initialItem)}`);
+    if (!item.options.some(o => o.key === initialOption)) throw new Error(`UnblockWizard: no option ${JSON.stringify(initialOption)} of ${JSON.stringify(item.id)} among ${JSON.stringify(item.options.map(o => o.key))}`);
+    return { [item.id]: { choice: initialOption } };
+  });
   const [confirming, setConfirming] = useState(false);
   const last = items.length;   // the Run cycle step
   const label = i => (i === last ? 'Run cycle' : stepLabel(items[i]));

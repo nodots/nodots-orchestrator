@@ -122,12 +122,15 @@ function keepLast(prev, next) {
 // Forward leave them as they are.
 keepOnHistory('nav', 'closed');
 
-// The fleet shown: the URL's, if the list shows it, or All fleets; else the
-// first open fleet shown; else the first shown; else none.
-function pickFleet(fleets, wanted) {
+// The fleet shown: the URL's, if the list shows it, or All fleets; else, for a
+// view that opens on All fleets (preferAll: Now), All fleets when the list
+// shows a fleet; else the first open fleet shown; else the first shown; else
+// none.
+function pickFleet(fleets, wanted, preferAll) {
   if (fleets.status !== 'ok') return null;
   if (wanted === ALL_FLEETS) return ALL_FLEETS;
   if (fleets.list.some(f => f.id === wanted)) return wanted;
+  if (preferAll && fleets.list.length > 0) return ALL_FLEETS;
   const first = fleets.list.find(f => f.closed !== true) || fleets.list[0];
   return first ? first.id : null;
 }
@@ -136,9 +139,14 @@ export default function App() {
   const [loaded, setFleets] = useState({ status: 'loading' });
   // The view, the fleet, the nav rail and Show closed fleets live in the URL
   // fragment (urlState.js), so a refresh or a copied link opens the same place.
-  // A missing or unknown value is the default: Board, the first open fleet,
-  // the nav expanded, closed fleets hidden.
+  // A missing or unknown value is the default: Board, the first open fleet
+  // (All fleets on Now), the nav expanded, closed fleets hidden.
   const [params, setParams] = useUrlParams();
+  // A hidden view (Trust) is opened by its URL; the nav does not list it.
+  const viewId = allViews.some(v => v.id === params.view) ? params.view : allViews[0].id;
+  const setViewId = id => setParams({ view: id }, { push: true });
+  const view = allViews.find(v => v.id === viewId);
+  const View = view.Component;
   const showClosed = params.closed === '1';
   const setShowClosed = on => setParams({ closed: on ? '1' : null });
   // Bumped by a close or reopen: the fleets are read again, their status fresh.
@@ -150,7 +158,7 @@ export default function App() {
     : loaded), [loaded, showClosed]);
   const closedCount = loaded.status === 'ok' ? loaded.list.filter(f => f.closed === true).length : 0;
   // A picked fleet that the list does not show gives way to the first it does.
-  const fleetId = pickFleet(fleets, params.fleet);
+  const fleetId = pickFleet(fleets, params.fleet, View.allFleetsDefault === true);
   // ...and leaves the URL, in place, so the switch turned back on, or a
   // refresh, does not return to it.
   const staleFleet = params.fleet !== undefined && fleets.status === 'ok' && fleetId !== params.fleet;
@@ -159,9 +167,6 @@ export default function App() {
   }, [staleFleet, setParams]);
   const setFleetId = id => setParams({ fleet: id }, { push: true });
   const [packages, setPackages] = useState({ status: 'loading', fleetId: null });
-  // A hidden view (Trust) is opened by its URL; the nav does not list it.
-  const viewId = allViews.some(v => v.id === params.view) ? params.view : allViews[0].id;
-  const setViewId = id => setParams({ view: id }, { push: true });
   // The Merged tile: the Board, its Merged section expanded. The Board scrolls
   // to the section when it opens; when it is open already, this does.
   const openMerged = () => {
@@ -244,14 +249,18 @@ export default function App() {
   // Packages read for another fleet than the picked one are not this fleet's:
   // until the picked fleet's read answers, it is loading.
   const current = packages.fleetId === fleetId ? packages : { status: 'loading' };
-  const view = allViews.find(v => v.id === viewId);
-  const View = view.Component;
 
   let body;
   if (fleets.status === 'error') body = <Alert severity="error">{fleets.error.message}</Alert>;
   else if (fleets.status === 'ok' && fleets.list.length === 0 && closedCount) body = <Alert severity="info">{`Every fleet here is closed (${closedCount}). Switch on Show closed fleets to see them.`}</Alert>;
   else if (fleets.status === 'ok' && fleets.list.length === 0) body = <Alert severity="error">fleet-ui loaded no fleet config</Alert>;
-  else if (current.status === 'error') body = <Alert severity="error">{current.error.message}</Alert>;
+  // A standalone view (Now) makes its own reads: it takes the fleets shown,
+  // all of them or the one picked, and waits for no packages read of the
+  // shell's. It has no summary tiles over it, and a packages read that fails
+  // is its own to show.
+  else if (View.standalone && fleets.status === 'ok' && (all || fleet)) {
+    body = <View key={`${fleetId}/${view.id}/${reload}`} fleets={all ? fleets.list : [fleet]} />;
+  } else if (current.status === 'error') body = <Alert severity="error">{current.error.message}</Alert>;
   else if (current.status === 'ok' && all) {
     const loaded = current.entries.filter(e => e.status === 'ok');
     body = (
@@ -281,7 +290,10 @@ export default function App() {
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <AppBar position="static">
-        <Toolbar sx={{ gap: 2 }}>
+        {/* A0.5: the bar's entries wrap onto a second row on a narrow page
+            (390 px), so the page has no horizontal scroll; on a page wide
+            enough for them it is one row, as before. */}
+        <Toolbar sx={{ columnGap: 2, rowGap: 1, flexWrap: 'wrap' }}>
           <Typography variant="h6" component="h1" sx={{ flexGrow: 1 }}>Nodots Agent Fleet</Typography>
           {fleets.status === 'ok' && fleets.list.length > 0 && (
             // G0.11: an MUI Select, not a native one, whose options cannot
@@ -373,7 +385,7 @@ export default function App() {
       )}
       <Box sx={{ display: 'flex' }}>
         {/* The sidebar: the toggle, then the nav. The toggle is in neither the
-            nav, which holds only the six view buttons, nor the app bar, which
+            nav, which holds only the view buttons, nor the app bar, which
             holds no button for a peer or All fleets. */}
         <Box
           sx={{

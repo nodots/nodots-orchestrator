@@ -83,6 +83,20 @@ export function runAction(fleetId, action, body = {}) {
   return send('POST', `/api/fleets/${encodeURIComponent(fleetId)}/actions/${action}`, body);
 }
 
+// The reads of the Now view (A0.5) that are of every fleet at once.
+// getInbox() -> { items, fleets }: every open exception (src/ui/routes/inbox.js).
+export function getInbox() {
+  return get('/api/inbox');
+}
+
+// getActivity(since) -> { events, fleets }: what happened since a time in
+// milliseconds (src/ui/routes/activity.js). A since that is not a time rejects:
+// the route's own default window is never asked for in its place.
+export function getActivity(since) {
+  if (typeof since !== 'number' || !Number.isFinite(since)) return Promise.reject(new ApiError(0, `getActivity: since must be a time in milliseconds, got ${JSON.stringify(since)}`));
+  return get(`/api/activity?since=${encodeURIComponent(new Date(since).toISOString())}`);
+}
+
 // The unblock wizard (UW, src/ui/routes/unblock.js).
 // getUnblock(fleetId) -> { fleet, readOnly, reason?, items }.
 export function getUnblock(fleetId) {

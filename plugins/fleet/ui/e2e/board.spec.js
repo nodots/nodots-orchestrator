@@ -48,7 +48,7 @@ const fixturePackages = issues
 // The Board shows no closed issue unless it merged (P1.11 is closed and queued).
 const boardPackages = fixturePackages.filter(p => p.state !== 'CLOSED' || p.cell === 'cell:merged');
 
-const VIEWS = ['Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config'];
+const VIEWS = ['Board', 'Dependencies', 'Workers', 'Alarms', 'Cycles', 'Config', 'Now'];
 
 async function freePort() {
   return new Promise((resolve, reject) => {
@@ -534,7 +534,7 @@ test('a waits-on line expands to one entry per line with its details toggle', as
   expect(errors).toEqual([]);
 });
 
-test('the nav lists six views, and each renders without error', async ({ page }) => {
+test('the nav lists seven views, and each renders without error', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(url);
   const nav = page.getByRole('navigation', { name: 'Views' });
@@ -544,6 +544,9 @@ test('the nav lists six views, and each renders without error', async ({ page })
     await nav.getByRole('button', { name }).click();
     await expect(page.getByRole('heading', { name, level: 2 })).toBeVisible();
   }
+  // The tour ends on Now, which opens on All fleets (A0.5), where no cycle is
+  // run. Back on the Board the fleet is the first open one again.
+  await nav.getByRole('button', { name: 'Board' }).click();
   await expect(page.getByRole('button', { name: 'Dry run' })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Run cycle' })).toBeEnabled();
   expect(errors).toEqual([]);
