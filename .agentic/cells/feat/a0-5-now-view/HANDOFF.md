@@ -2,7 +2,7 @@
 
 Package issue: #589. Branch `feat/a0-5-now-view`, base `development`, worker f.
 
-**Stopped on `BLOCKER.md` (beside this file), ask A0.5-a.** The package is built and committed. One existing spec outside the lane, `plugins/fleet/ui/e2e/board.spec.js:541`, lists the six views and fails on the seventh. No `[READY]` PR is open.
+**Complete; the `[READY]: A0.5` PR is opened against `development` with this commit.** Ask A0.5-a was decided on 2026-12-31: the lane gained `plugins/fleet/ui/e2e/board.spec.js`, and attempt 2 made the edit there.
 
 ## Done
 
@@ -14,6 +14,8 @@ Package issue: #589. Branch `feat/a0-5-now-view`, base `development`, worker f.
 - `plugins/fleet/ui/src/api.js` — `getInbox()`, `getActivity(since)`.
 - Tests, committed first (fdd8063) and failing then: `ui/test/now.test.jsx` (17 tests), `ui/e2e/now.spec.js` (4 tests) on `plugins/fleet/tests/fixtures/ui-now/setup.sh` (a latched fleet, a parked ask, a red PR, a green PR).
 - The view lists of `App.test.jsx:52-55`, `test/nav-rail.test.jsx:86`, `e2e/trust.spec.js:88` and `e2e/nav-rail.spec.js:16` take the seventh view.
+
+- `e2e/board.spec.js` (attempt 2): `VIEWS` at `:51` gains `'Now'` and the title at `:537` says seven. That alone left the test red: its tour of the views now ends on Now, which opens on All fleets (`App.jsx:133`, `pickFleet`), where the shell shows no Dry run or Run cycle button, and `:550-551` assert both enabled. The test now clicks Board after the tour (`:549`), which shows the first open fleet again. No assertion changed.
 
 ## Decisions the issue did not spell out
 
@@ -32,10 +34,11 @@ Package issue: #589. Branch `feat/a0-5-now-view`, base `development`, worker f.
 
 - `npm --prefix plugins/fleet/ui test`: 43 files, 451 tests, all pass.
 - `npm --prefix plugins/fleet/ui run lint`: no finding.
-- `npm --prefix plugins/fleet/ui run e2e`: 125 pass, 1 fails — `e2e/board.spec.js:537`, the blocker.
-- `bash scripts/test.sh --changed`, run once at ac46530: `FAILED` on that one spec; see `Check`, below.
+- `npm --prefix plugins/fleet/ui run e2e`, attempt 1: 125 pass, 1 fails — `e2e/board.spec.js:537`, the blocker.
+- Attempt 2: `npm --prefix plugins/fleet/ui run e2e -- board.spec.js`: with the two-line edit alone, 14 pass, 1 fails (`:537`, `Dry run` not found); with the step back to the Board, 15 pass.
+- `bash scripts/test.sh --changed`, attempt 2, on 553d793 plus the `board.spec.js` edit: exit 0, `ALL PASS`, 425 `PASS` lines, no `FAIL` line; eval tests `SKIP  no changed file maps to the eval tests`.
 
-## Check
+## Check (attempt 1, superseded by the attempt 2 run above)
 
 `bash scripts/test.sh --changed`, once, at ac46530, in the worktree: exit 1, `FAILED`.
 
@@ -48,8 +51,8 @@ The red is deterministic and its cause is outside the lane (worker contract §5)
 
 ## Next
 
-1. The decision on A0.5-a. With (a) or (b): `VIEWS` in `e2e/board.spec.js:51` gains `'Now'`, and the title at `:537` says seven.
-2. `git rm` this `BLOCKER.md`, update this file, run `bash scripts/test.sh --changed` once, push, open the `[READY]: A0.5` PR against `development` with `Closes #589`, and wait for CI at the head.
+1. CI green at the PR's head, then the merge decision (the coordinator's).
+2. The coordinator: the two wording edits to #589 under `Plan check`.
 3. A0.8 (#592) makes Now first; A1.3 puts the buttons on the `ci-red` and `merge` items (`Needs.jsx`, where they are links now).
 
 ## To resume cold
@@ -61,7 +64,8 @@ The red is deterministic and its cause is outside the lane (worker contract §5)
 
 Package issue still matches: no
 
-#589 is not updated: what it needs is the blocker's ask, and a change of lane is the coordinator's. The divergences:
+#589 is not updated by the worker: `gh issue edit 589 --body-file` was refused by `.claude/hooks/require-coordinator.cjs` (a worker does not edit an issue body). The edits are the coordinator's. The divergences:
 
-- #589 says the tests that list or count the views are three, and that every existing spec passes with no edit outside them. There are five: the three, `e2e/nav-rail.spec.js:16` (in the lane, edited), and `e2e/board.spec.js:51` (not in the lane, not edited, red).
+- #589's acceptance criterion says every existing spec passes "with no edit outside the three view counts". The edits are five view lists (`App.test.jsx`, `test/nav-rail.test.jsx`, `e2e/trust.spec.js`, `e2e/nav-rail.spec.js:16`, `e2e/board.spec.js:51` and `:537`), and one added step in `e2e/board.spec.js:549`: a click on Board before the two cycle-button assertions, because the tour ends on Now on All fleets. No assertion changed, as the scope line says.
+- #589's scope line does not name `e2e/nav-rail.spec.js:16`.
 - `App.jsx`'s app bar wraps on a narrow page. #589 does not name it; its criterion of no horizontal scroll at 390 px needs it.
