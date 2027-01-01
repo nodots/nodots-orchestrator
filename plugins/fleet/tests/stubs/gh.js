@@ -225,6 +225,30 @@ if (a === 'pr' && b === 'list') {
   const repo = flag('--repo');
   out(rd('prs.json', []).filter(p => !p.repo || p.repo === repo).map(p => ({ baseRefName: 'main', ...p }))); process.exit(0);
 }
+// `run list --commit <sha> --json ... [--limit n]`: the workflow runs of runs.json
+// {"<sha>": [{databaseId, conclusion, name}]}, the first <n> of them, printed whole
+// (a long list outruns one pipe buffer: exit once it is flushed). A sha absent has
+// none; a sha whose value is a string prints that string raw; runs.json of "fail"
+// fails the read. Logged to reads.log as "runs <repo> <sha>".
+// `run rerun <id> --failed` logs "rerun <repo> <id>" to writes.log; an id in
+// rerun-fail.json ([id, ...]) is refused.
+if (a === 'run' && b === 'list') {
+  const repo = flag('--repo');
+  const sha = flag('--commit');
+  fs.appendFileSync(path.join(DIR, 'reads.log'), `runs ${repo} ${sha}\n`);
+  const all = rd('runs.json', {});
+  if (all === 'fail') { process.stderr.write('gh: HTTP 502: Bad Gateway (runs.json)\n'); process.exit(1); }
+  const v = all[sha];
+  const text = typeof v === 'string' ? v : JSON.stringify((v || []).slice(0, Number(flag('--limit') || 20)));
+  process.stdout.write(text, () => process.exit(0));
+  return;
+}
+if (a === 'run' && b === 'rerun') {
+  const id = Number(argv[2]);
+  if (rd('rerun-fail.json', []).includes(id)) { process.stderr.write(`gh: HTTP 403: run ${id} cannot be rerun (rerun-fail.json)\n`); process.exit(1); }
+  log(`rerun ${flag('--repo')} ${id}`);
+  process.exit(0);
+}
 if (a === 'label' && b === 'list') {
   const names = new Set(); for (const i of issues()) for (const l of i.labels) names.add(l);
   for (const l of ['agent-ready', 'cell:queued', 'cell:active', 'cell:awaiting-review', 'cell:blocked', 'cell:merged', 'cell:contract-change', 'worker:a', 'worker:x']) names.add(l);
