@@ -5,7 +5,7 @@ import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import { useTheme } from '@mui/material/styles';
 import { get } from '../api.js';
-import FleetGroup, { PeerNote } from '../components/FleetGroup.jsx';
+import { PeerNote } from '../components/FleetGroup.jsx';
 import Loading from '../components/Loading.jsx';
 
 // The Cycles view: the counts charts over the cycle records in
@@ -66,8 +66,8 @@ function SeriesChart({ label, field, records }) {
           <polyline key={i} points={s.join(' ')} fill="none" stroke={palette.primary.main} strokeWidth="2" strokeLinejoin="round" />
         ))}
         {values.map((v, i) => (
-          <g key={records[i].cycleId} data-testid="point">
-            <title>{`${records[i].cycleId}: ${v === null ? 'no count' : v}`}</title>
+          <g key={i} data-testid="point">
+            <title>{`${records[i].name || records[i].cycleId}: ${v === null ? 'no count' : v}`}</title>
             {/* A hit target larger than the mark, for the hover title. */}
             <circle cx={x(i)} cy={v === null ? below : y(v)} r="8" fill="transparent" />
             {v === null
@@ -93,19 +93,99 @@ function CountsChart({ records }) {
   );
 }
 
-// One fleet's charts, or with all (the shell's "All fleets" entries) every
-// fleet's, grouped by fleet. A drop fleet's are its snapshot's records,
-// read-only. A peer has no records here: its one line says so.
+// The counts over all fleets, oldest first (each fleet's records come newest
+// first, as the route returns them). A point is the sum over fleets at that
+// time: each fleet counts with its newest record at or before it, and adds
+// nothing before its first. A fleet whose newest record has no count for a
+// series adds nothing to it, never 0; a point no fleet has a count for is "no
+// count". A point is named for the fleet and cycle that moved it, so two
+// fleets with the same cycle id are two points.
+export function sumOverFleets(perFleet) {
+  const events = [];
+  perFleet.forEach(({ id, cycles }, order) => {
+    cycles.slice().reverse().forEach((r, n) => events.push({ id, r, order, n }));
+  });
+  events.sort((a, b) => {
+    const x = String(a.r.at || '');
+    const y = String(b.r.at || '');
+    if (x !== y) return x < y ? -1 : 1;
+    return a.order - b.order || a.n - b.n;
+  });
+  const newest = new Map();
+  return events.map(({ id, r }) => {
+    newest.set(id, r);
+    const counts = {};
+    for (const { key } of SERIES) {
+      let sum = null;
+      for (const rec of newest.values()) {
+        const v = rec.counts && rec.counts[key];
+        if (typeof v === 'number') sum = (sum || 0) + v;
+      }
+      if (sum !== null) counts[key] = sum;
+    }
+    return { cycleId: r.cycleId, name: `${id} ${r.cycleId}, total`, at: r.at, counts };
+  }).reverse();
+}
+
+// With all (the shell's "All fleets" entries): one set of charts over every
+// fleet shown. A fleet whose records cannot be read is named with its error
+// and left out; a GitHub peer has no records here.
+function AllCycles({ entries }) {
+  const readable = entries.filter(e => !e.fleet.peer || e.fleet.drop);
+  const peers = entries.filter(e => e.fleet.peer && !e.fleet.drop);
+  const key = readable.map(e => e.fleet.id).join('\n');
+  const [state, setState] = useState({ status: 'loading' });
+
+  useEffect(() => {
+    let live = true;
+    setState({ status: 'loading' });
+    Promise.all(readable.map(e => get(`/api/fleets/${encodeURIComponent(e.fleet.id)}/cycles`).then(
+      d => ({ id: e.fleet.id, cycles: d.cycles }),
+      error => ({ id: e.fleet.id, error }),
+    ))).then(results => { if (live) setState({ status: 'ok', results }); });
+    return () => { live = false; };
+  }, [key]);
+
+  if (state.status === 'loading') return <Loading label="loading cycles" />;
+  const failed = state.results.filter(r => r.error);
+  const read = state.results.filter(r => !r.error);
+  const points = sumOverFleets(read);
+  const left = [
+    ...failed.map(r => `${r.id} (unreadable)`),
+    ...peers.map(e => `${e.fleet.id} (a peer)`),
+  ];
+  return (
+    <>
+      {failed.map(r => <Alert key={r.id} severity="error" sx={{ mb: 1 }}>{`fleet ${r.id}: ${r.error.message}`}</Alert>)}
+      {peers.length > 0 && (
+        <PeerNote>{`A peer, read-only from GitHub, has no cycle records here, so it is not in the charts: ${peers.map(e => e.fleet.id).join(', ')}.`}</PeerNote>
+      )}
+      {points.length === 0
+        ? <Typography color="text.secondary">no cycle records yet</Typography>
+        : (
+          <>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }} data-testid="charts-scope">
+              {`Total over ${read.map(r => r.id).join(', ')}.${left.length ? ` Left out: ${left.join(', ')}.` : ''}`}
+            </Typography>
+            <CountsChart records={points} />
+          </>
+        )}
+    </>
+  );
+}
+
+// One fleet's charts, or with all the one summed set over every fleet. A drop
+// fleet's are its snapshot's records, read-only. A peer has no records here:
+// its one line says so.
 export default function Cycles({ fleet, all }) {
-  const one = f => (f.peer && !f.drop
-    ? <PeerNote>A peer, read-only from GitHub: its cycle records are on its own machine, so there is no chart here.</PeerNote>
-    : <FleetCycles fleet={f} readOnly={Boolean(f.drop)} />);
   return (
     <Box>
       <Typography variant="h5" component="h2" sx={{ mb: 2 }}>Cycles</Typography>
       {all
-        ? all.map(entry => <FleetGroup key={entry.fleet.id} entry={entry}>{() => one(entry.fleet)}</FleetGroup>)
-        : one(fleet)}
+        ? <AllCycles entries={all} />
+        : fleet.peer && !fleet.drop
+          ? <PeerNote>A peer, read-only from GitHub: its cycle records are on its own machine, so there is no chart here.</PeerNote>
+          : <FleetCycles fleet={fleet} readOnly={Boolean(fleet.drop)} />}
     </Box>
   );
 }

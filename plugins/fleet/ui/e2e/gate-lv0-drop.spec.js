@@ -216,20 +216,23 @@ test.describe('a fresh drop', () => {
   test('All fleets, Cycles: the drop charts the cycle its own fleet ran, with no button', async ({ page }) => {
     const errors = watchErrors(page);
     await openAll(page, ctx.url, 'Cycles');
-    const drop = group(page, DROP);
-    await expect(drop.getByRole('heading', { name: DROP_LABEL, exact: true, level: 3 })).toBeVisible();
-    const chart = drop.getByRole('region', { name: 'Counts per cycle' });
-    await expect(chart.getByRole('figure', { name: 'Queued' }).getByTestId('point')).toHaveCount(shipped.snapshot.cycles.length);
-    await expect(chart.locator('title').filter({ hasText: `${shipped.cycleId}:` }).first()).toBeAttached();
+    // One set of charts over the local fleet and the drop: the drop's cycle is a point named for its fleet.
+    const chart = page.getByRole('region', { name: 'Counts per cycle' });
+    await expect(chart).toHaveCount(1);
+    await expect(page.getByRole('region', { name: `fleet ${DROP}`, exact: true })).toHaveCount(0);
+    await expect(chart.locator('title').filter({ hasText: `${DROP} ${shipped.cycleId}, total:` }).first()).toBeAttached();
     // The view is the charts: no record list, no detail, and no button at all.
-    await expect(drop.getByRole('list', { name: 'Cycle records' })).toHaveCount(0);
-    await expect(drop.getByRole('button')).toHaveCount(0);
+    await expect(page.getByRole('list', { name: 'Cycle records' })).toHaveCount(0);
+    await expect(chart.getByRole('button')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
   test('All fleets: no action button in the drop fleet\'s group in any grouped view; the local fleet\'s actions are present', async ({ page }) => {
     const errors = watchErrors(page);
-    for (const view of ['Workers', 'Alarms', 'Cycles']) {
+    // Cycles is one set of charts over the fleets, with no group per fleet and no button.
+    await openAll(page, ctx.url, 'Cycles');
+    await expect(page.getByRole('region', { name: 'Counts per cycle' }).getByRole('button')).toHaveCount(0);
+    for (const view of ['Workers', 'Alarms']) {
       await openAll(page, ctx.url, view);
       await expect(group(page, DROP)).toBeVisible();
       await expect(group(page, LOCAL)).toBeVisible();

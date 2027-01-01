@@ -72,15 +72,14 @@ test('Cycles: an old link with outcome and cycle opens the charts, with no error
   warnings.mockRestore();
 });
 
-test('Cycles in All fleets: the URL\'s outcome and cycle are not read, and each fleet shows its charts', async () => {
+test('Cycles in All fleets: the URL\'s outcome and cycle are not read, and one set of charts covers the fleets', async () => {
   setHash('#view=cycles&fleet=*&outcome=movement&cycle=20261126T080000Z-0003');
   const all = ['one', 'two'].map(id => ({ fleet: { id, peer: false, repo: 'acme/host', epic: 1 }, status: 'ok', data: { packages: [] } }));
   render(<Cycles all={all} />);
   const charts = await screen.findAllByRole('region', { name: 'Counts per cycle' });
-  expect(charts).toHaveLength(2);
-  for (const chart of charts) {
-    for (const f of within(chart).getAllByRole('figure')) expect(within(f).getAllByTestId('point')).toHaveLength(cycles.length);
-  }
+  expect(charts).toHaveLength(1);
+  // Both fleets return the same cycle ids: two fleets, two points each.
+  for (const f of within(charts[0]).getAllByRole('figure')) expect(within(f).getAllByTestId('point')).toHaveLength(cycles.length * 2);
   expect(screen.queryByLabelText('Outcome')).toBeNull();
   expect(screen.queryAllByRole('list', { name: 'Cycle records' })).toEqual([]);
   expect(params()).toEqual({ view: 'cycles', fleet: '*', outcome: 'movement', cycle: '20261126T080000Z-0003' });
