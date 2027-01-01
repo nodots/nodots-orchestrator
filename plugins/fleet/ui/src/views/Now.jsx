@@ -9,7 +9,7 @@ import { statusOf } from '../status.js';
 import { localTime } from '../time.js';
 import { writeParams } from '../urlState.js';
 import Loading from '../components/Loading.jsx';
-import Needs from '../components/now/Needs.jsx';
+import Needs, { sessionMark } from '../components/now/Needs.jsx';
 import Running from '../components/now/Running.jsx';
 import Since, { useSeen } from '../components/now/Since.jsx';
 import Status from '../components/now/Status.jsx';
@@ -48,6 +48,12 @@ import UnblockWizard from '../components/unblock/UnblockWizard.jsx';
 // Choosing an option of a decision opens the unblock wizard at that item with
 // that option; the latch opens it at the latch. The wizard works on the list
 // it was opened with, so a read made while it is open does not move it.
+//
+// Each item has the buttons that clear it (A1.3, components/now/Needs.jsx).
+// When an action's dialog is closed after a run, the page reads again with the
+// packages fresh (refresh=1; the server caches them for 30 seconds), so the item
+// leaves or changes whatever the run answered, a refusal included. While an
+// action dialog is open a timed read waits, so the item does not leave under it.
 
 // How often the page is read again while it is visible: the shell's own
 // interval (App.jsx REFRESH_MS). The shell imports this view, so the number is
@@ -60,18 +66,19 @@ const LOCAL_READS = ['packages', 'sessions', 'config', 'blockers', 'cycles'];
 const DROP_READS = ['packages', 'sessions', 'cycles'];
 const PEER_READS = ['packages'];
 const readsOf = fleet => (fleet.drop ? DROP_READS : fleet.peer ? PEER_READS : LOCAL_READS);
-const pathOf = (id, read) => `/api/fleets/${encodeURIComponent(id)}/${read}${read === 'cycles' ? '?limit=1' : ''}`;
+// fresh: the packages are read with refresh=1, past the server's 30-second cache.
+const pathOf = (id, read, fresh = false) => `/api/fleets/${encodeURIComponent(id)}/${read}${read === 'cycles' ? '?limit=1' : read === 'packages' && fresh ? '?refresh=1' : ''}`;
 const keyOf = (id, read) => `${id}/${read}`;
 // A fleet id has no newline (src/ui/model.js fleetIds), so the joined ids name the list.
 const idsOf = fleets => fleets.map(f => f.id).join('\n');
 
 // readAll(fleets, since) -> Promise<[[key, { value } | { error }], ...]>: every
 // read of the page, each its own answer or error message. Never rejects.
-function readAll(fleets, since) {
+function readAll(fleets, since, fresh) {
   const jobs = [
     ['inbox', getInbox()],
     ['activity', getActivity(since)],
-    ...fleets.flatMap(f => readsOf(f).map(read => [keyOf(f.id, read), get(pathOf(f.id, read))])),
+    ...fleets.flatMap(f => readsOf(f).map(read => [keyOf(f.id, read), get(pathOf(f.id, read, fresh))])),
   ];
   return Promise.all(jobs.map(([key, job]) => job.then(
     value => [key, { value }],
@@ -136,22 +143,33 @@ export default function Now({ fleets }) {
   const live = useRef(true);
   const busy = useRef(false);
   const queued = useRef(false);
+  // The next round reads the packages fresh (refresh=1): an action was run.
+  const freshNext = useRef(false);
+  // How many action dialogs are open. A timed read waits for them to close: a
+  // merged PR's item would leave, and take its dialog and the result with it.
+  const dialogs = useRef(0);
+  // The sessions answers on the page, for the mark a send-back is made at.
+  const shownSessions = useRef(null);
   useEffect(() => {
     live.current = true;
     return () => { live.current = false; };
   }, []);
 
-  // read(must): one round of reads. While one is in flight, a timed read is
-  // skipped and one that must be made (the fleets or the window changed, the
-  // wizard closed) runs when it ends.
-  const read = useCallback(must => {
+  // read(must, fresh): one round of reads. While one is in flight, a timed read
+  // is skipped and one that must be made (the fleets or the window changed, the
+  // wizard closed, an action ran) runs when it ends.
+  const read = useCallback((must, fresh = false) => {
+    if (fresh) freshNext.current = true;
+    if (!must && !fresh && dialogs.current > 0) return;
     if (busy.current) {
-      if (must) queued.current = true;
+      if (must || fresh) queued.current = true;
       return;
     }
     busy.current = true;
     const { fleets: list, since } = wanted.current;
-    readAll(list, since).then(results => {
+    const reread = freshNext.current;
+    freshNext.current = false;
+    readAll(list, since, reread).then(results => {
       busy.current = false;
       if (!live.current) return;
       setState(prev => settle(prev, results, { at: Date.now(), since, ids: idsOf(list) }));
@@ -161,6 +179,22 @@ export default function Now({ fleets }) {
       }
     });
   }, []);
+
+  // The items sent back: { <item key>: { head, session } }, as they were when it
+  // was sent. An item says so until its head or its session is not that.
+  const [sentBack, setSentBack] = useState({});
+  const onBusy = useCallback(open => { dialogs.current = Math.max(0, dialogs.current + (open ? 1 : -1)); }, []);
+  // An action's dialog was closed after a run: read again, fresh. A send-back
+  // that wrote its comment (exit 0) is remembered. A refusal (a 409) reads the
+  // item again, and its reason was in the dialog.
+  const settled = useCallback((item, action, answer) => {
+    if (action === 'send-back' && answer.result && answer.result.exit === 0 && item.pr) {
+      const answered = shownSessions.current && shownSessions.current[item.fleet];
+      const mark = sessionMark(answered && answered.sessions, item.issue);
+      setSentBack(prev => ({ ...prev, [item.key]: { head: item.pr.head, session: mark } }));
+    }
+    read(true, true);
+  }, [read]);
 
   useEffect(() => { read(true); }, [read, ids, seen.since]);
 
@@ -199,6 +233,7 @@ export default function Now({ fleets }) {
     return { packages, sessions, configs, blockers, lastCycles, inbox, needs, statuses, kept };
   }, [ready, fleets, slots, now]);
 
+  shownSessions.current = data ? data.sessions : null;
   const count = data ? data.needs.items.length : 0;
   useEffect(() => {
     document.title = count > 0 ? `(${count}) ${TITLE}` : TITLE;
@@ -277,9 +312,14 @@ export default function Now({ fleets }) {
             stale={data.kept.length > 0}
             fleets={fleets}
             packages={data.packages}
+            sessions={data.sessions}
+            configs={data.configs}
+            sentBack={sentBack}
             blockers={data.blockers}
             now={now}
             onDecide={decide}
+            onSettled={settled}
+            onBusy={onBusy}
             onOpenWorkers={openWorkers}
             headingId={needsId}
           />

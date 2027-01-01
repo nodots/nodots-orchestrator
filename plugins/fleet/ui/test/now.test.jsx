@@ -392,7 +392,7 @@ test('an unread BLOCKER.md shows the text of the file; a stalled package opens t
   expect(items(region).map(li => li.getAttribute('data-kind'))).toEqual(['blocker-unread', 'stalled']);
   expect(within(item(region, 'blocker-unread')).getByLabelText('BLOCKER.md of W1').textContent).toBe('# BLOCKER: W1\n\nThe label types are not in the schema yet.\n');
 
-  fireEvent.click(within(item(region, 'stalled')).getByRole('button', { name: 'Open the Workers view of web' }));
+  fireEvent.click(within(item(region, 'stalled')).getByRole('button', { name: 'Open worker' }));
   expect(await screen.findByRole('heading', { name: 'Workers', level: 2 })).toBeTruthy();
   expect(Object.fromEntries(new URLSearchParams(window.location.hash.slice(1)))).toEqual({ view: 'workers', fleet: 'web' });
 });

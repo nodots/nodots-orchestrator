@@ -12,7 +12,10 @@ import { runAction } from '../../api.js';
 import ActionResult from './ActionResult.jsx';
 import Loading from '../Loading.jsx';
 
-// The three actions the UI runs (U2.1b), each through its U2.1 route.
+// The actions the UI runs: the three of U2.1b, each through its U2.1 route, and
+// the three PR actions of the Now view (A1.3: A1.1's merge and rerun-checks,
+// A1.2's send-back), which act on one package's PR at the head the operator saw.
+// `ctx` is { subject, head } for those: the PR as `repo#number` and its head.
 export const ACTION_TEXT = {
   'dry-run': {
     label: 'Dry run',
@@ -29,7 +32,33 @@ export const ACTION_TEXT = {
     progress: 'running resume',
     confirm: fleet => `Run fleet resume on fleet ${fleet}? It clears the stop latch, and the reason is recorded.`,
   },
+  merge: {
+    label: 'Merge',
+    progress: 'merging',
+    confirm: (fleet, ctx) => `Merge ${ctx.subject} on fleet ${fleet}? It runs gh pr merge --merge, and only while the head is still ${ctx.head.slice(0, 7)}; if the head moved, nothing is merged.`,
+  },
+  'rerun-checks': {
+    label: 'Rerun failed checks',
+    progress: 'rerunning failed checks',
+    confirm: (fleet, ctx) => `Rerun the failed checks of ${ctx.subject} on fleet ${fleet}? Use it for a check that failed by chance: it runs gh run rerun --failed for each failed run of head ${ctx.head.slice(0, 7)}.`,
+  },
+  'send-back': {
+    label: 'Send back to worker',
+    submit: 'Send back',
+    progress: 'sending back',
+    confirm: (fleet, ctx) => `Comment on ${ctx.subject} with your note and a REWORK marker, on fleet ${fleet}? The worker goes back to it at the next cycle; this does not start one.`,
+  },
 };
+
+// The body field each action adds to its request: resume a reason, send-back a
+// note. Both are required of the operator.
+const FIELD = {
+  resume: { name: 'reason', label: 'Reason', help: 'What you concluded from the last reports. Required; it is recorded.' },
+  'send-back': { name: 'note', label: 'Note', help: 'What the worker is to change. Required; it is posted on the PR.' },
+};
+export const PR_ACTIONS = ['merge', 'rerun-checks', 'send-back'];
+// The route refuses a note over this many characters (src/ui/routes/send-back.js).
+export const MAX_NOTE = 2000;
 
 // The route refuses a reason over this many characters.
 export const MAX_REASON = 500;
@@ -74,9 +103,23 @@ function Waited({ since }) {
 // the result or the error. Resume asks for a reason and cannot be sent without
 // one. The dialog cannot be closed while the action runs. onDone() is called
 // once a run has a result, so the caller can read the fleet again.
-export default function ActionButton({ fleetId, action, disabled, onDone, buttonProps }) {
+//
+// The PR actions (A1.3) also take issue and head, the package's issue number and
+// the 40-character head the operator saw, subject (`repo#number`) for the
+// dialog's text, and detail, a node shown in the dialog under it. Two more
+// callbacks serve a list that reads again: onSettled({ result } | { error }) is
+// called when the dialog is closed after a run ended, with its result or the
+// error that refused it; onBusy(true) is called while the dialog is open and
+// onBusy(false) when it closes, so the caller keeps the button under it.
+export default function ActionButton({ fleetId, action, disabled, onDone, onSettled, onBusy, buttonProps, issue, head, subject, detail }) {
   const text = ACTION_TEXT[action];
-  const needsReason = action === 'resume';
+  if (!text) throw new TypeError(`ActionButton: no action "${action}"`);
+  const pr = PR_ACTIONS.includes(action);
+  if (pr && (!Number.isSafeInteger(issue) || typeof head !== 'string' || !/^[0-9a-f]{40}$/.test(head) || typeof subject !== 'string')) {
+    throw new TypeError(`ActionButton: ${action} needs issue, head (40 hexadecimal characters) and subject, got ${JSON.stringify({ issue, head, subject })}`);
+  }
+  const field = FIELD[action] || null;
+  const needsReason = field !== null;
   const titleId = useId();
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState({ status: 'confirm' });
@@ -99,7 +142,18 @@ export default function ActionButton({ fleetId, action, disabled, onDone, button
     loopRef.current = null;
   };
   useEffect(() => stop, []);
-  const close = () => { if (phase.status !== 'running' && phase.status !== 'waiting') setOpen(false); };
+  useEffect(() => {
+    if (!open || !onBusy) return undefined;
+    onBusy(true);
+    return () => onBusy(false);
+  }, [open]);
+  const close = () => {
+    if (phase.status === 'running' || phase.status === 'waiting') return;
+    setOpen(false);
+    if (onSettled && (phase.status === 'done' || phase.status === 'error')) {
+      onSettled(phase.status === 'done' ? { result: phase.result } : { error: phase.error });
+    }
+  };
   // Cancel of a wait: the request last answered wrote nothing, and none is sent again.
   const cancelWait = () => {
     stop();
@@ -116,7 +170,9 @@ export default function ActionButton({ fleetId, action, disabled, onDone, button
     const since = Date.now();
     const send = () => {
       loop.timer = null;
-      runAction(fleetId, action, needsReason ? { reason } : {}).then(result => ({ result }), error => ({ error })).then(answer => {
+      const body = pr ? { issue, head } : {};
+      if (needsReason) body[field.name] = reason;
+      runAction(fleetId, action, body).then(result => ({ result }), error => ({ error })).then(answer => {
         const holder = waits ? cycleHolder(answer) : null;
         if (holder === null) {
           if (loopRef.current === loop) loopRef.current = null;
@@ -145,7 +201,8 @@ export default function ActionButton({ fleetId, action, disabled, onDone, button
   if (phase.status === 'confirm') {
     content = (
       <>
-        <DialogContentText>{text.confirm(fleetId)}</DialogContentText>
+        <DialogContentText>{text.confirm(fleetId, { subject, head })}</DialogContentText>
+        {detail}
         {needsReason && (
           <TextField
             autoFocus
@@ -154,11 +211,11 @@ export default function ActionButton({ fleetId, action, disabled, onDone, button
             multiline
             minRows={2}
             margin="normal"
-            label="Reason"
-            helperText="What you concluded from the last reports. Required; it is recorded."
+            label={field.label}
+            helperText={field.help}
             value={reason}
             onChange={e => setReason(e.target.value)}
-            inputProps={{ maxLength: MAX_REASON }}
+            inputProps={{ maxLength: action === 'send-back' ? MAX_NOTE : MAX_REASON }}
           />
         )}
       </>
@@ -166,7 +223,7 @@ export default function ActionButton({ fleetId, action, disabled, onDone, button
     actions = (
       <>
         <Button onClick={close}>Cancel</Button>
-        <Button type="submit" variant="contained" disabled={!ready}>{text.label}</Button>
+        <Button type="submit" variant="contained" disabled={!ready}>{text.submit || text.label}</Button>
       </>
     );
   } else if (phase.status === 'running') {
