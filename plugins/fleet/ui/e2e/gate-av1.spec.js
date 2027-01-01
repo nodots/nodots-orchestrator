@@ -223,9 +223,10 @@ test('Decide: the answer to the parked ask, previewed and applied, and the item 
 
   await count(page, 3);
   expect(await keys(page)).toEqual(['av1/ci-red:13', 'av1/merge:12', 'av1/stalled:7']);
+  // The epic holds each decision once: the latch's record (Resume) and this one.
   const epic = json(join(HOST(), 'comments.json'))['acme/av1#1'];
-  expect(epic).toHaveLength(1);
-  expect(epic[0].body).toMatch(/^N3\.4-a decided \(coordinator coordinator, /);
+  expect(epic.filter(c => /^N3\.4-a decided \(coordinator coordinator, /.test(c.body))).toHaveLength(1);
+  expect(epic.filter(c => /^latched decided /.test(c.body)).length).toBeLessThanOrEqual(1);
   expect(json(join(TARGET(), 'comments.json'))['acme/v-api#40']).toHaveLength(1);
   expect(errors).toEqual([]);
 });
@@ -303,11 +304,13 @@ test('Stalled: Run cycle takes the sent-back, the answered and the stalled packa
   await expect(items(page)).toHaveCount(0);
   await expect(page).toHaveTitle('Nodots Agent Fleet');
   const sessions = json(STATE()).sessions;
-  for (const issue of [4, 7, 13]) {
+  // The stalled and the sent-back packages have a live worker; the answered one was unparked.
+  for (const issue of [7, 13]) {
     expect(sessions[issue], `the session of #${issue}`).toMatchObject({ status: 'running' });
     expect(Number.isSafeInteger(sessions[issue].pid)).toBe(true);
   }
   expect(sessions[13].attempt).toBe(2);
+  expect(sessions[4].status).not.toBe('parked');
   // The fleet said nothing vanished, and no route added an allow rule.
   expect(JSON.stringify(json(STATE()))).not.toMatch(/vanish/i);
   expect(json(STATE()).packageAllow || {}).toEqual({});

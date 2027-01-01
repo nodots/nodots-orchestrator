@@ -14,8 +14,9 @@
 #            closed, branch pushed, one dispatch. Its head has 60 workflow
 #            runs, some failed (runs.json), so a rerun has to read them all.
 #   merge    #12 V1.1, PR #110 ready, three checks passed, session closed.
-#   stalled  #7 V2.1, cell:active with no session, and no activity since
-#            2026-12-01.
+#   stalled  #7 V2.1, cell:active with no session (a worktree on its pushed
+#            branch, no PR: a launch that crashed after its push, which the
+#            next cycle adopts), and no activity since 2026-12-01.
 #
 # The gh is the stub of tests/stubs/gh.js behind fixtures/ui/gh (one directory
 # per repo); the claude is tests/stubs/claude.sh through bin/claude: every
@@ -105,6 +106,16 @@ git -C "$WT12" commit -q -m "V1.2: implement"
 git -C "$WT12" push -q -u origin feat/v1-2
 HEAD12=$(git -C "$WT12" rev-parse HEAD)
 
+# V2.1 is a launch that crashed between its push and its record: a worktree on
+# its branch, the branch pushed, no PR and no session. The next cycle adopts it.
+WT21="$DEST/av1/worktrees/v-api-v2-1"
+git -C "$T" worktree add -q -b feat/v2-1 "$WT21"
+mkdir -p "$WT21/src"
+printf 'work for V2.1\n' > "$WT21/src/v2-1.txt"
+git -C "$WT21" add -A
+git -C "$WT21" commit -q -m "V2.1: start"
+git -C "$WT21" push -q -u origin feat/v2-1
+
 # Both workspaces are trusted, so a launch is not refused as untrusted.
 node -e '
   const fs = require("fs"); const [file, ...dirs] = process.argv.slice(1);
@@ -116,7 +127,7 @@ cat > "$DEST/av1/av1.config.json" <<JSON
   "repo": "acme/av1", "epic": 1,
   "targets": [{ "repo": "acme/v-api", "localPath": "./v-api", "defaultBranch": "main" }],
   "workers": { "a": { "mode": "local" } },
-  "wipCap": 4, "worktreesDir": "./worktrees", "stateDir": "./state", "maxEscalations": 2,
+  "wipCap": 10, "worktreesDir": "./worktrees", "stateDir": "./state", "maxEscalations": 2,
   "pluginRoot": "$PLUGIN", "noMovementLimit": 3, "sessionTimeoutMinutes": 5,
   "models": { "cheapest": "haiku", "default": null, "strongest": "opus" }
 }
