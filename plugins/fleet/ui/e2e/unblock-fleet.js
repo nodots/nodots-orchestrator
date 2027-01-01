@@ -6,7 +6,9 @@
 // is latched before the server starts, as `fleet cycle` leaves it after the
 // stop condition fires. With { blocker: '<file>' } the parked package's
 // BLOCKER.md is tests/fixtures/blockers/<file> instead of the N3.4 one,
-// committed and pushed on the branch before the server starts.
+// committed and pushed on the branch before the server starts. With
+// { merged: true } every package of the epic is merged (cell:merged, closed)
+// and their PRs merged, and the newest cycle record holds no alarm: a finished fleet (UW.3).
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -45,7 +47,7 @@ async function freePort() {
   });
 }
 
-export async function startUnblockFleet({ latched = null, blocker = null } = {}) {
+export async function startUnblockFleet({ latched = null, blocker = null, merged = false } = {}) {
   const work = mkdtempSync(join(tmpdir(), 'fleet-ui-unblock-'));
   const fx = join(work, 'fx');
   const setup = spawnSync('bash', [join(fleetDir, 'tests', 'fixtures', 'ui-unblock', 'setup.sh'), fx], { encoding: 'utf8' });
@@ -59,6 +61,16 @@ export async function startUnblockFleet({ latched = null, blocker = null } = {})
     writeFileSync(join(wt, '.agentic', 'cells', BRANCH, 'BLOCKER.md'), readFileSync(join(fleetDir, 'tests', 'fixtures', 'blockers', blocker)));
     git(['commit', '-q', '-am', `N3.4: BLOCKER.md from ${blocker}`]);
     git(['push', '-q', 'origin', BRANCH]);
+  }
+  if (merged) {
+    const issues = join(fx, 'gh', 'issues.json');
+    writeFileSync(issues, JSON.stringify(JSON.parse(readFileSync(issues, 'utf8')).map(i => (
+      i.number === 1 ? i : { ...i, state: 'CLOSED', labels: [...i.labels.filter(l => !l.startsWith('cell:')), 'cell:merged'] }
+    )), null, 2));
+    const prs = join(fx, 'gh', 'prs.json');
+    writeFileSync(prs, JSON.stringify(JSON.parse(readFileSync(prs, 'utf8')).map(p => ({ ...p, state: 'MERGED' })), null, 2));
+    const cycle = join(fx, 'state', 'cycles', '20261218T080000Z-0001.json');
+    writeFileSync(cycle, JSON.stringify({ ...JSON.parse(readFileSync(cycle, 'utf8')), alarms: [] }));
   }
   if (latched) {
     const file = join(fx, 'state', 'state.json');

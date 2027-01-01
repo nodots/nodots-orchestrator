@@ -771,3 +771,150 @@ test('the app passes the lock it polls with the packages to the wizard', async (
   expect(within(footer()).getByRole('button', { name: 'Apply' }).disabled).toBe(false);
   expect(screen.getByText(LOCK_NOTE)).toBeTruthy();
 });
+
+// UW.3 (#625): a finished fleet. The latch item of a fleet whose 19 packages
+// are all merged (test/fixtures/unblock-items-finished.json, latchItem's own
+// output) offers Close fleet through CloseFleetButton, and Stay latched is the
+// recommended answer.
+const CLOSE_CHECK = { exit: 0, report: { epic: 'acme/host#1', dryRun: true, closed: false, refusals: [], overridden: [], packages: 19 }, stdoutTail: '', stderrTail: '' };
+const CLOSED = { exit: 0, report: { epic: 'acme/host#1', dryRun: false, closed: true, refusals: [], overridden: [], packages: 19 }, stdoutTail: '', stderrTail: '' };
+const actionPosts = name => fetchMock.mock.calls.filter(([p, init]) => p === `/api/fleets/fleet/actions/${name}` && init.method === 'POST');
+const serveClose = () => {
+  const base = fetchMock.getMockImplementation();
+  fetchMock.mockImplementation(async (path, init) => {
+    if (path === '/api/fleets') return json(200, { fleets: [{ id: 'fleet', repo: 'acme/host', epic: 1 }] });
+    if (path === '/api/fleets/fleet/actions/close-check' && init.method === 'POST') return json(200, CLOSE_CHECK);
+    if (path === '/api/fleets/fleet/actions/close' && init.method === 'POST') return json(200, CLOSED);
+    return base(path, init);
+  });
+};
+
+test('a finished fleet: the latch says all packages are merged, Stay latched is recommended, and Close fleet starts with a dry run', async () => {
+  const { default: finished } = await import('./fixtures/unblock-items-finished.json');
+  serveClose();
+  wizard({ readOnly: false, items: finished.items });
+  const step = screen.getByRole('tabpanel', { name: 'latched' });
+  expect(within(step).getByText(/^All 19 packages are merged: the fleet is finished\./)).toBeTruthy();
+  expect(radio('Stay latched (recommended)').checked).toBe(true);
+  expect(radio('Resume')).toBeTruthy();
+  fireEvent.click(await within(step).findByRole('button', { name: 'Close fleet' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Close fleet' });
+  // The dry run comes first; nothing is closed until it is confirmed.
+  await within(dialog).findByText(/^Close fleet fleet\? The final sync runs/);
+  expect(actionPosts('close-check')).toHaveLength(1);
+  expect(actionPosts('close')).toHaveLength(0);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close fleet' }));
+  await within(dialog).findByRole('region', { name: 'Result' });
+  expect(actionPosts('close')).toHaveLength(1);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+  // After a close that succeeded: the wizard says so, and offers no Run cycle.
+  const latched = await screen.findByRole('tabpanel', { name: 'latched' });
+  expect(within(latched).getByText('The fleet is closed.')).toBeTruthy();
+  expect(within(latched).queryByRole('button', { name: 'Close fleet' })).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: 'Run cycle' }));
+  const final = screen.getByRole('tabpanel', { name: 'Run cycle' });
+  expect(within(final).getByText('The fleet is closed: no cycle runs.')).toBeTruthy();
+  expect(within(final).queryByRole('button', { name: 'Run cycle' })).toBeNull();
+});
+
+test('Close fleet: a peer (read-only) has no button, and a latch that is not finished has none', async () => {
+  const { default: finished } = await import('./fixtures/unblock-items-finished.json');
+  const { default: latchedList } = await import('./fixtures/unblock-items-latched.json');
+  serveClose();
+  const view = wizard({ readOnly: true, reason: 'a peer', items: finished.items });
+  expect(within(screen.getByRole('tabpanel', { name: 'latched' })).queryByRole('button', { name: 'Close fleet' })).toBeNull();
+  view.unmount();
+  wizard({ readOnly: false, items: latchedList.items });
+  expect(within(screen.getByRole('tabpanel', { name: 'latched' })).queryByRole('button', { name: 'Close fleet' })).toBeNull();
+  expect(actionPosts('close-check')).toHaveLength(0);
+});
+
+// A cycle that started after the wizard's last apply acts on its decisions.
+// The lock's start is read from the lock (holder.startedAt, else its reason).
+const lockStarted = ms => {
+  const startedAt = new Date(ms).toISOString();
+  return { held: true, holder: { pid: 77, host: 'h', startedAt }, reason: `cycle 77@h started ${startedAt} still holds the lock` };
+};
+const cycleAnswers = [];
+const serveCycle = (...replies) => {
+  cycleAnswers.length = 0;
+  cycleAnswers.push(...replies);
+  const base = fetchMock.getMockImplementation();
+  fetchMock.mockImplementation(async (path, init) => {
+    if (path === '/api/fleets/fleet/actions/cycle' && init.method === 'POST') return cycleAnswers.shift()();
+    return base(path, init);
+  });
+};
+const cycleLocked = (startedAt) => () => json(200, { exit: 79, report: null, stderrTail: `fleet cycle: cycle 77@h started ${new Date(startedAt).toISOString()} still holds the lock\n`, stdoutTail: '' });
+const cycleDone = () => json(200, { exit: 0, report: { cycleId: 'c1', outcome: 'movement', alarms: [] }, stdoutTail: '', stderrTail: '' });
+// The first item applied, then the Run cycle step.
+const appliedThenRunCycle = async lock => {
+  const data = { readOnly: false, items: listed.items };
+  const view = wizard(data);
+  await previewed();
+  fireEvent.click(within(footer()).getByRole('button', { name: 'Apply' }));
+  fireEvent.click(tab('N3.4-a'));
+  await screen.findByText('Applied: record, unpark, rework.');
+  view.rerender(<UnblockWizard open fleetId="fleet" data={data} lock={lock} onClose={() => {}} />);
+  fireEvent.click(tab('Run cycle'));
+  return screen.getByRole('tabpanel', { name: 'Run cycle' });
+};
+
+test('Run cycle: a lock held by a cycle started after the last apply says it acts on the decisions, and sends nothing', async () => {
+  serveCycle();
+  const final = await appliedThenRunCycle(lockStarted(Date.now() + 60000));
+  expect(within(final).getByText(/^The running cycle acts on the decisions \(cycle 77@h started \S+, after your last apply\)\. No second cycle is sent\.$/)).toBeTruthy();
+  const button = within(final).getByRole('button', { name: 'Run cycle' });
+  expect(button.disabled).toBe(true);
+  fireEvent.click(button);
+  expect(actionPosts('cycle')).toHaveLength(0);
+});
+
+test('Run cycle: a lock held by a cycle started before the last apply is waited for, and then the cycle is sent', async () => {
+  fakeTime();
+  const before = Date.now() - 60000;
+  serveCycle(cycleLocked(before), cycleDone);
+  const final = await appliedThenRunCycle(lockStarted(before));
+  expect(within(final).queryByText(/^The running cycle acts on the decisions/)).toBeNull();
+  const button = within(final).getByRole('button', { name: 'Run cycle' });
+  expect(button.disabled).toBe(false);
+  fireEvent.click(button);
+  const dialog = await screen.findByRole('dialog', { name: 'Run cycle' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Run cycle' }));
+  expect(await within(dialog).findByText(/^Waiting for cycle 77@h started \S+ to end/)).toBeTruthy();
+  expect(actionPosts('cycle')).toHaveLength(1);
+  await advance(5000);
+  expect(await within(dialog).findByRole('region', { name: 'Result' })).toBeTruthy();
+  expect(actionPosts('cycle')).toHaveLength(2);
+});
+
+test('Run cycle: a click waiting on an older cycle ends the wait when a cycle that started after the last apply holds the lock, and sends no second cycle', async () => {
+  fakeTime();
+  const before = Date.now() - 60000;
+  const after = Date.now() + 60000;
+  serveCycle(cycleLocked(before), cycleLocked(after), cycleDone);
+  const final = await appliedThenRunCycle(lockStarted(before));
+  fireEvent.click(within(final).getByRole('button', { name: 'Run cycle' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Run cycle' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Run cycle' }));
+  expect(await within(dialog).findByText(/^Waiting for cycle 77@h started \S+ to end/)).toBeTruthy();
+  await advance(5000);
+  expect(await within(dialog).findByText(/^The running cycle acts on the decisions \(cycle 77@h started \S+, after your last apply\)\. No second cycle is sent\.$/)).toBeTruthy();
+  await advance(30000);
+  expect(actionPosts('cycle')).toHaveLength(2);
+});
+
+test('Run cycle: a start time that cannot be read is treated as before', async () => {
+  fakeTime();
+  serveCycle(() => json(200, { exit: 79, report: null, stderrTail: 'fleet cycle: cycle 77@h started garbage still holds the lock\n', stdoutTail: '' }), cycleDone);
+  const lock = { held: true, holder: { pid: 77, host: 'h', startedAt: 'garbage' }, reason: 'cycle 77@h started garbage still holds the lock' };
+  const final = await appliedThenRunCycle(lock);
+  expect(within(final).queryByText(/^The running cycle acts on the decisions/)).toBeNull();
+  expect(within(final).getByRole('button', { name: 'Run cycle' }).disabled).toBe(false);
+  fireEvent.click(within(final).getByRole('button', { name: 'Run cycle' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Run cycle' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Run cycle' }));
+  expect(await within(dialog).findByText(/^Waiting for cycle 77@h started garbage to end/)).toBeTruthy();
+  await advance(5000);
+  expect(await within(dialog).findByRole('region', { name: 'Result' })).toBeTruthy();
+});

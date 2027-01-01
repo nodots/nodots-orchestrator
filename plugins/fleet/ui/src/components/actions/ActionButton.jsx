@@ -85,6 +85,27 @@ export function cycleHolder({ result, error }) {
   return m ? m[1] : 'another cycle';
 }
 
+// When a cycle began, in milliseconds, from its holder text ("cycle <pid>@<host>
+// started <ISO>", or the 409's "cycle (started <ISO>)"); null for any other
+// holder, or a start that is not a date.
+export function cycleStart(holder) {
+  if (typeof holder !== 'string' || !/^cycle\b/.test(holder)) return null;
+  const m = /\bstarted ([^\s)]+)/.exec(holder);
+  const t = m ? Date.parse(m[1]) : NaN;
+  return Number.isNaN(t) ? null : t;
+}
+
+// What Run cycle says, and does not send, when the cycle that holds the lock
+// began after the last apply of the unblock wizard: it acts on the decisions.
+export const actsOnDecisions = holder => `The running cycle acts on the decisions (${holder}, after your last apply). No second cycle is sent.`;
+
+// Whether the holder is a cycle that began after decidedAt (ms); false when
+// either time is not known, as before.
+export function beganAfter(holder, decidedAt) {
+  const start = cycleStart(holder);
+  return typeof decidedAt === 'number' && start !== null && start > decidedAt;
+}
+
 function waitedText(ms) {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -111,13 +132,18 @@ function Waited({ since }) {
 // called when the dialog is closed after a run ended, with its result or the
 // error that refused it; onBusy(true) is called while the dialog is open and
 // onBusy(false) when it closes, so the caller keeps the button under it.
-export default function ActionButton({ fleetId, action, disabled, onDone, onSettled, onBusy, buttonProps, issue, head, subject, detail }) {
+export default function ActionButton({ fleetId, action, disabled, decidedAt, onDone, onSettled, onBusy, buttonProps, issue, head, subject, detail }) {
   const text = ACTION_TEXT[action];
   if (!text) throw new TypeError(`ActionButton: no action "${action}"`);
   const pr = PR_ACTIONS.includes(action);
   if (pr && (!Number.isSafeInteger(issue) || typeof head !== 'string' || !/^[0-9a-f]{40}$/.test(head) || typeof subject !== 'string')) {
     throw new TypeError(`ActionButton: ${action} needs issue, head (40 hexadecimal characters) and subject, got ${JSON.stringify({ issue, head, subject })}`);
   }
+  // Run cycle: the end of the unblock wizard's last successful apply (ms), read
+  // at each answer. A cycle that began after it acts on the decisions: no
+  // second one is sent.
+  const decidedRef = useRef(decidedAt);
+  decidedRef.current = decidedAt;
   const field = FIELD[action] || null;
   const needsReason = field !== null;
   const titleId = useId();
@@ -184,6 +210,11 @@ export default function ActionButton({ fleetId, action, disabled, onDone, onSett
           return;
         }
         if (loop.stopped) return;
+        if (beganAfter(holder, decidedRef.current)) {
+          loopRef.current = null;
+          setPhase({ status: 'acts', holder });
+          return;
+        }
         if (Date.now() - since >= CYCLE_WAIT_MAX_MS) {
           loopRef.current = null;
           setPhase({ status: 'expired', holder });
@@ -242,6 +273,9 @@ export default function ActionButton({ fleetId, action, disabled, onDone, onSett
       </Alert>
     );
     actions = <Button onClick={cancelWait}>Cancel</Button>;
+  } else if (phase.status === 'acts') {
+    content = <Alert severity="info">{actsOnDecisions(phase.holder)}</Alert>;
+    actions = <Button onClick={close} variant="contained">Close</Button>;
   } else if (phase.status === 'expired') {
     content = <Alert severity="warning">{`Not run: ${phase.holder} did not end in ${CYCLE_WAIT_MAX_MS / 60000} minutes; nothing was started.`}</Alert>;
     actions = <Button onClick={close} variant="contained">Close</Button>;

@@ -198,18 +198,37 @@ function alarmOptions(code, ctx) {
 
 // The latch item: the fleet's state is latched (state.latched, which `fleet
 // cycle` reads and refuses on), whatever the newest cycle record holds.
-function latchItem(latched) {
+// complete, when given, is { merged: <n> }: every package of the epic is
+// merged (UW.3), so the latch is the end of the program, not a stall. Its
+// question says so and Stay latched is the recommended answer; Resume stays
+// for a person about to add packages.
+function latchItem(latched, complete = null) {
+  const since = `since ${latched.at || 'an unknown time'}`;
+  const reason = latched.reason || 'no reason recorded';
   return {
     id: 'latched', source: 'latch', decisionId: 'latched', issue: null, package: null, title: null, url: null,
     gate: false, since: latched.at || null, latch: latched, class: 'resume',
-    question: `The fleet is latched (since ${latched.at || 'an unknown time'}): ${latched.reason || 'no reason recorded'}. No cycle runs until it is resumed.`,
-    decideBy: null, costOfWaiting: 'every cycle exits 78 (latched) and does nothing',
-    optionsParsed: true, recommended: 'resume',
+    ...(complete ? { complete } : {}),
+    question: complete
+      ? `All ${complete.merged} package${complete.merged === 1 ? ' is' : 's are'} merged: the fleet is finished. It is latched (${since}): ${reason}. Close it, or resume it if you are about to add packages.`
+      : `The fleet is latched (${since}): ${reason}. No cycle runs until it is resumed.`,
+    decideBy: null,
+    costOfWaiting: complete ? 'none: nothing is left to run' : 'every cycle exits 78 (latched) and does nothing',
+    optionsParsed: true, recommended: complete ? 'stay' : 'resume',
     options: [
       option('resume', 'Resume', [record(), { kind: 'resume' }], { noteRequired: true }),
       option('stay', 'Stay latched', [record()], { hold: true }),
     ],
   };
+}
+
+// completeOf(packages) -> { merged: <n> } | null: the epic has at least one
+// package and every one carries cell:merged. A closed issue without the label
+// is not merged.
+function completeOf(packages) {
+  const all = [...packages.values()];
+  if (!all.length || !all.every(p => p.issue.labels.includes('cell:merged'))) return null;
+  return { merged: all.length };
 }
 
 // An option whose text asks for a lane change: its plan carries a manual step.
@@ -418,7 +437,9 @@ function list(cfg, { store, tracker, state: given = null }) {
   if (!comments.ok) throw readError(`comments on ${cfg.repo}#${cfg.epic} failed: ${comments.error}`);
   const decided = decisions(comments.comments);
 
-  const parked = Object.values(state.sessions).filter(s => s.status === 'parked');
+  // A package merged while its worker was parked is no one's question (UW.3).
+  const mergedIssue = n => { const p = packages.get(n); return Boolean(p && p.issue.labels.includes('cell:merged')); };
+  const parked = Object.values(state.sessions).filter(s => s.status === 'parked' && !mergedIssue(s.issue));
   const held = [...packages.values()].filter(p => String(p.issue.state).toUpperCase() === 'OPEN'
     && p.scope && !p.issue.labels.includes(READY) && !p.issue.labels.includes('cell:merged'));
   const heads = [...new Set([...parked.map(s => s.branch), ...held.flatMap(p => (p.scope.dependsOn || []))])];
@@ -557,7 +578,7 @@ function list(cfg, { store, tracker, state: given = null }) {
     || ((x.issue || 0) - (y.issue || 0)));
   // The latch first: no decision moves while the fleet is latched.
   if (state.latched) {
-    const it = latchItem(state.latched);
+    const it = latchItem(state.latched, completeOf(packages));
     if (!decidedAfter(decided, it)) items.unshift(it);
   }
   items.forEach(withManualSteps);

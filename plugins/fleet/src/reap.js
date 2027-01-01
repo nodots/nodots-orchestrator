@@ -265,6 +265,16 @@ function reap(cfg, state, pulls, now = Date.now(), blockerOnBranch = null) {
     // head (sync's blockerOnBranch). The relaunch keeps the tier; it is a new
     // dispatch with reason "unparked", not an escalation.
     if (session.status === 'parked') {
+      // A package whose PR merged while its worker was parked is settled,
+      // whether or not BLOCKER.md is still there: closed with outcome pr, no
+      // relaunch, no escalation. The branch and the worktree are not touched.
+      const merged = prFor(session, pulls);
+      if (merged && String(merged.state).toUpperCase() === 'MERGED') {
+        const c = classify(session, { pr: merged });
+        session.status = 'closed'; session.outcome = c.outcome; session.endedAt = new Date(now).toISOString();
+        reaped.push({ issue: session.issue, id: session.id, attempt: session.attempt, tier: session.tier, ...c });
+        continue;
+      }
       const onBranch = blockerOnBranch ? blockerOnBranch(session) : false;
       if (!blockerFor(session) && !onBranch) {
         // A package that already has a PR, in any state, is not relaunched.
