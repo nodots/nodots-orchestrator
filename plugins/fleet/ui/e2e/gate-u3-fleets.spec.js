@@ -141,11 +141,13 @@ test('All fleets: two lanes, and the cross-program edge from the epic line', asy
   expect(errors).toEqual([]);
 });
 
-test('All fleets: the peer shows the cycle its own fleet posted', async ({ page }) => {
+test('All fleets: the peer has no chart, only its one-line note', async ({ page }) => {
   const errors = watchErrors(page);
   await openAll(page, 'Cycles');
   const peer = group(page, PEER);
-  await expect(peer.getByRole('region', { name: `Cycle ${cycleId}` })).toBeVisible();
+  await expect(peer).toContainText('its cycle records are on its own machine');
+  await expect(peer.getByRole('region', { name: `Cycle ${cycleId}` })).toHaveCount(0);
+  await expect(peer.getByRole('region', { name: 'Counts per cycle' })).toHaveCount(0);
   await expect(peer.getByRole('button')).toHaveCount(0);
   expect(errors).toEqual([]);
 });

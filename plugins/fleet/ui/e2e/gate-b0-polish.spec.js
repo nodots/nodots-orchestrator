@@ -25,14 +25,12 @@ import { test, expect } from '@playwright/test';
 const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const fixtureDir = join(uiDir, '..', 'tests', 'fixtures', 'ui');
 
-// The fixture's cycle records, newest first; the second with outcome alarm.
+// The fixture's cycle records, newest first.
 const cyclesDir = join(fixtureDir, 'fleet', 'state', 'cycles');
 const fixtureCycles = readdirSync(cyclesDir)
   .filter(n => n.endsWith('.json'))
   .map(n => JSON.parse(readFileSync(join(cyclesDir, n), 'utf8')))
   .sort((a, b) => b.cycleId.localeCompare(a.cycleId));
-const alarmCycles = fixtureCycles.filter(c => c.outcome === 'alarm');
-const SECOND_ALARM = alarmCycles[1].cycleId;
 
 // Worker a's session transcript (B0.10), and the Bash command it ran.
 const state = JSON.parse(readFileSync(join(fixtureDir, 'fleet', 'state', 'state.json'), 'utf8'));
@@ -193,7 +191,7 @@ for (const mode of ['light', 'dark']) {
       expect(errors).toEqual([]);
     });
 
-    test('Cycles: by the rail icon, five charts above the list; outcome alarm and the second record survive a reload with the rail', async ({ page }) => {
+    test('Cycles: by the rail icon, five charts and nothing else; the charts survive a reload with the rail', async ({ page }) => {
       const { errors } = watch(page);
       await page.goto(`${url}&view=board`);
       await expect(queued(page)).toBeVisible();
@@ -203,32 +201,22 @@ for (const mode of ['light', 'dark']) {
       await expect(page.getByRole('heading', { name: 'Cycles', level: 2 })).toBeVisible();
       await expectRail(page);
       const chart = page.getByRole('region', { name: 'Counts per cycle' });
-      const list = page.getByRole('list', { name: 'Cycle records' });
       await expect(chart.getByRole('figure')).toHaveCount(SERIES.length);
       for (const name of SERIES) {
         await expect(chart.getByRole('figure', { name }).getByTestId('point')).toHaveCount(fixtureCycles.length);
       }
-      await expect(list.getByRole('button')).toHaveCount(fixtureCycles.length);
-      const chartBox = await chart.boundingBox();
-      expect((await list.boundingBox()).y, 'the list is below the charts').toBeGreaterThanOrEqual(chartBox.y + chartBox.height);
+      await expect(page.getByRole('list', { name: 'Cycle records' })).toHaveCount(0);
+      await expect(page.getByLabel('Outcome')).toHaveCount(0);
       await noOrphans(page);
-
-      await page.getByLabel('Outcome').selectOption('alarm');
-      await expect(list.getByRole('button')).toHaveCount(alarmCycles.length);
-      await list.getByRole('button').nth(1).click();
-      await expect(list.getByRole('button', { name: SECOND_ALARM })).toHaveClass(/Mui-selected/);
-      expect(await hashParams(page)).toEqual({ view: 'cycles', nav: 'rail', outcome: 'alarm', cycle: SECOND_ALARM });
+      expect(await hashParams(page)).toEqual({ view: 'cycles', nav: 'rail' });
 
       await page.reload();
       await expect(page.getByRole('heading', { name: 'Cycles', level: 2 })).toBeVisible();
       await expectRail(page);
       await inMode(page, mode);
       await expect(chart.getByRole('figure')).toHaveCount(SERIES.length);
-      await expect(page.getByLabel('Outcome')).toHaveValue('alarm');
-      await expect(list.getByRole('button')).toHaveCount(alarmCycles.length);
-      await expect(list.getByRole('button', { name: SECOND_ALARM })).toHaveClass(/Mui-selected/);
-      await expect(page.getByRole('region', { name: `Cycle ${SECOND_ALARM}` })).toBeVisible();
-      expect(await hashParams(page)).toEqual({ view: 'cycles', nav: 'rail', outcome: 'alarm', cycle: SECOND_ALARM });
+      await expect(page.getByRole('list', { name: 'Cycle records' })).toHaveCount(0);
+      expect(await hashParams(page)).toEqual({ view: 'cycles', nav: 'rail' });
       await noOrphans(page);
       expect(errors).toEqual([]);
     });

@@ -183,13 +183,16 @@ test('4. Alarms: the open alarms, and the resolved ones under Resolved', async (
   expect(errors).toEqual([]);
 });
 
-test('5. Cycles: the five records, newest first', async ({ page }) => {
+test('5. Cycles: the five charts, one point per record, oldest first', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(url);
   await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Cycles' }).click();
-  const rows = page.getByRole('list', { name: 'Cycle records' }).getByRole('button');
-  await expect(rows).toHaveCount(expected.cycles.length);
-  for (const [i, id] of expected.cycles.entries()) await expect(rows.nth(i)).toHaveAccessibleName(id);
+  const chart = page.getByRole('region', { name: 'Counts per cycle' });
+  await expect(chart.getByRole('figure')).toHaveCount(5);
+  const points = chart.getByRole('figure', { name: 'Queued' }).getByTestId('point');
+  await expect(points).toHaveCount(expected.cycles.length);
+  for (const [i, id] of [...expected.cycles].reverse().entries()) await expect(points.nth(i).locator('title')).toContainText(`${id}:`);
+  await expect(page.getByRole('list', { name: 'Cycle records' })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

@@ -1,7 +1,7 @@
 // B0.9: the selections inside a view live in the URL fragment, against the
-// fixture fleet of U0.3 through the real fleet-ui server. On Cycles, the
-// outcome filter and the selected record survive a reload; on the Board, Not a
-// package shown survives a reload.
+// fixture fleet of U0.3 through the real fleet-ui server. An old Cycles link
+// with outcome and cycle opens the charts (A1.4); on the Board, Not a package
+// shown survives a reload.
 //
 // Like url-state.spec.js, this file starts its own e2e/server.js on a free
 // loopback port and reads the URL, session token in its fragment, from its
@@ -65,33 +65,23 @@ function watchErrors(page) {
 }
 
 const hashParams = page => page.evaluate(() => Object.fromEntries(new URLSearchParams(window.location.hash.slice(1))));
-const nav = page => page.getByRole('navigation', { name: 'Views' });
 
-// The fixture's records with outcome alarm, newest first
-// (tests/fixtures/ui/fleet/state/cycles/): the second is 0004.
+// An old link to Cycles (tests/fixtures/ui/fleet/state/cycles/): the second
+// alarm record is 0004. A1.4: the view has no filter or record to select.
 const SECOND_ALARM = '20261127T080000Z-0004';
 
-test('on Cycles with outcome alarm and the second record selected, a reload shows the same filter and record', async ({ page }) => {
+test('an old Cycles link with outcome and cycle in it opens the charts, with no error', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto(`${url}&view=board`);
-  await nav(page).getByRole('button', { name: 'Cycles' }).click();
-  const list = page.getByRole('list', { name: 'Cycle records' });
-  await expect(list.getByRole('button')).toHaveCount(5);
-
-  await page.getByLabel('Outcome').selectOption('alarm');
-  await expect(list.getByRole('button')).toHaveCount(4);
-  await list.getByRole('button').nth(1).click();
-  await expect(list.getByRole('button', { name: SECOND_ALARM })).toHaveClass(/Mui-selected/);
-  expect(await hashParams(page)).toEqual({ view: 'cycles', outcome: 'alarm', cycle: SECOND_ALARM });
+  await page.goto(`${url}&view=cycles&outcome=alarm&cycle=${SECOND_ALARM}`);
+  await expect(page.getByRole('heading', { name: 'Cycles', level: 2 })).toBeVisible();
+  const chart = page.getByRole('region', { name: 'Counts per cycle' });
+  await expect(chart.getByRole('figure')).toHaveCount(5);
+  await expect(page.getByRole('list', { name: 'Cycle records' })).toHaveCount(0);
+  await expect(page.getByLabel('Outcome')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: `Cycle ${SECOND_ALARM}` })).toHaveCount(0);
 
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Cycles', level: 2 })).toBeVisible();
-  await expect(list.getByRole('button')).toHaveCount(4);
-  await expect(page.getByLabel('Outcome')).toHaveValue('alarm');
-  await expect(list.getByRole('button', { name: SECOND_ALARM })).toHaveClass(/Mui-selected/);
-  await expect(list.getByRole('button').nth(0)).not.toHaveClass(/Mui-selected/);
-  await expect(page.getByRole('region', { name: `Cycle ${SECOND_ALARM}` })).toBeVisible();
-  expect(await hashParams(page)).toEqual({ view: 'cycles', outcome: 'alarm', cycle: SECOND_ALARM });
+  await expect(chart.getByRole('figure')).toHaveCount(5);
   expect(errors).toEqual([]);
 });
 

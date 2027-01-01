@@ -71,7 +71,16 @@ function watchErrors(page) {
 async function openCycles(page) {
   await page.goto(url);
   await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Cycles' }).click();
-  return page.getByRole('list', { name: 'Cycle records' });
+  await expect(page.getByRole('region', { name: 'Counts per cycle' })).toBeVisible();
+}
+
+// A1.4: the view is the charts; none of the removed parts is on the page.
+async function expectNoRecordUi(page) {
+  await expect(page.getByRole('list', { name: 'Cycle records' })).toHaveCount(0);
+  await expect(page.getByLabel('Outcome')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: /^Cycle \d/ })).toHaveCount(0);
+  // No button selects a record (the Merged tile, shared by every view, is not one).
+  for (const c of fixtureCycles) await expect(page.getByRole('button', { name: c.cycleId })).toHaveCount(0);
 }
 
 test('the fixture has the five cycle records this test expects', () => {
@@ -80,22 +89,9 @@ test('the fixture has the five cycle records this test expects', () => {
   ]);
 });
 
-test('the list shows the five cycle records newest first, with outcome and streak', async ({ page }) => {
+test('the chart has one point per record, and the page has no list, no filter and no record detail', async ({ page }) => {
   const errors = watchErrors(page);
-  const list = await openCycles(page);
-  const rows = list.getByRole('button');
-  await expect(rows).toHaveCount(fixtureCycles.length);
-  for (const [i, c] of fixtureCycles.entries()) {
-    const row = rows.nth(i);
-    await expect(row).toHaveAccessibleName(c.cycleId);
-    await expect(row).toContainText(`${c.outcome} · streak ${c.streak}`);
-  }
-  expect(errors).toEqual([]);
-});
-
-test('the chart has one point per record; the outcome filter narrows the list; the detail shows the selected record', async ({ page }) => {
-  const errors = watchErrors(page);
-  const list = await openCycles(page);
+  await openCycles(page);
   const chart = page.getByRole('region', { name: 'Counts per cycle' });
   for (const name of ['Merged', 'Awaiting review', 'Active', 'Blocked', 'Queued']) {
     await expect(chart.getByRole('figure', { name }).getByTestId('point')).toHaveCount(fixtureCycles.length);
@@ -106,18 +102,7 @@ test('the chart has one point per record; the outcome filter narrows the list; t
     await expect(blockedPoints.nth(i).locator('title')).toHaveText(`${c.cycleId}: 1`);
   }
 
-  // The newest record is selected: latched, with its alarms.
-  const newest = page.getByRole('region', { name: 'Cycle 20261128T080000Z-0005' });
-  await expect(newest.getByRole('region', { name: 'Latched' })).toContainText('3 consecutive cycles without movement');
-  await expect(newest.getByRole('region', { name: 'Alarms' })).toContainText('escalation-cap (#13)');
-  await expect(newest.getByRole('region', { name: 'Movement' })).toHaveCount(0);
-
-  await page.getByLabel('Outcome').selectOption('movement');
-  await expect(list.getByRole('button')).toHaveCount(1);
-  const first = page.getByRole('region', { name: 'Cycle 20261124T080000Z-0001' });
-  await expect(first.getByRole('region', { name: 'Movement' })).toContainText('P1.1 (#11): merged acme/api#101');
-  await expect(first.getByRole('region', { name: 'Counts' })).toContainText('WIP free 0/2');
-  await expect(first.getByRole('region', { name: 'Latched' })).toHaveCount(0);
+  await expectNoRecordUi(page);
   expect(errors).toEqual([]);
 });
 
@@ -136,7 +121,7 @@ async function figureBoxes(page) {
   return boxes;
 }
 
-test('at 1920 px the charts fill the content width, two to a row, above the filter, the list and the detail', async ({ page }) => {
+test('at 1920 px the charts fill the content width, two to a row', async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 1920, height: 1080 });
   const boxes = await figureBoxes(page);
@@ -153,13 +138,6 @@ test('at 1920 px the charts fill the content width, two to a row, above the filt
   expect(boxes[1].figure.y).toBe(boxes[0].figure.y);
   expect(boxes[3].figure.y).toBe(boxes[2].figure.y);
   expect(boxes[2].figure.y).toBeGreaterThan(boxes[0].figure.y);
-  // The grid sits above the outcome filter, the list and the detail.
-  const gridBottom = Math.max(...boxes.map(b => b.figure.y + b.figure.height));
-  for (const below of [
-    page.getByLabel('Outcome'),
-    page.getByRole('list', { name: 'Cycle records' }),
-    page.getByRole('region', { name: 'Cycle 20261128T080000Z-0005' }),
-  ]) expect((await below.boundingBox()).y).toBeGreaterThan(gridBottom);
   expect(errors).toEqual([]);
 });
 

@@ -4,9 +4,9 @@ import Board from '../src/views/Board.jsx';
 import Cycles from '../src/views/Cycles.jsx';
 
 // B0.9: the selections inside a view live in the URL fragment with B0.8's
-// module (src/urlState.js): the Cycles outcome filter (outcome) and selected
-// record (cycle), and the Board's Not a package toggle (other=1). In All
-// fleets, Cycles neither reads nor writes cycle or outcome.
+// module (src/urlState.js): the Board's Not a package toggle (other=1). The
+// Cycles view (A1.4) has no selection: an old link with outcome or cycle in it
+// opens the charts, and the view writes neither.
 
 const TOKEN = 'd'.repeat(64);
 
@@ -47,73 +47,43 @@ afterEach(() => {
 
 const params = () => Object.fromEntries(new URLSearchParams(window.location.hash.slice(1)));
 const setHash = hash => window.history.replaceState(null, '', hash);
-const rows = list => within(list).getAllByRole('button').map(b => b.getAttribute('aria-label'));
-const selectedRow = list => within(list).getAllByRole('button').filter(b => b.classList.contains('Mui-selected')).map(b => b.getAttribute('aria-label'));
 
 async function oneFleet() {
   render(<Cycles fleet={{ id: 'fleet' }} packages={{ packages: [] }} />);
-  return screen.findByRole('list', { name: 'Cycle records' });
+  return screen.findByRole('region', { name: 'Counts per cycle' });
 }
 
-test('Cycles: outcome and cycle in the URL open that filter and that record', async () => {
+test('Cycles: an old link with outcome and cycle opens the charts, with no error and no list, filter or detail', async () => {
   setHash('#view=cycles&outcome=alarm&cycle=20261126T080000Z-0003');
-  const list = await oneFleet();
-  expect(screen.getByLabelText('Outcome').value).toBe('alarm');
-  expect(rows(list)).toEqual(['20261128T080000Z-0005', '20261126T080000Z-0003']);
-  expect(selectedRow(list)).toEqual(['20261126T080000Z-0003']);
-  expect(screen.getByRole('region', { name: 'Cycle 20261126T080000Z-0003' })).toBeTruthy();
-});
-
-test('Cycles: a cycle not in the records and an unknown outcome fall back to the newest record and all, with no error', async () => {
-  setHash('#view=cycles&outcome=nonsense&cycle=20200101T000000Z-9999');
   const errors = vi.spyOn(console, 'error');
   const warnings = vi.spyOn(console, 'warn');
-  const list = await oneFleet();
-  expect(screen.getByLabelText('Outcome').value).toBe('all');
-  expect(rows(list)).toEqual(cycles.map(c => c.cycleId));
-  expect(selectedRow(list)).toEqual(['20261128T080000Z-0005']);
-  expect(screen.getByRole('region', { name: 'Cycle 20261128T080000Z-0005' })).toBeTruthy();
+  const chart = await oneFleet();
+  expect(within(chart).getAllByRole('figure')).toHaveLength(5);
+  // The charts do not follow the old link's filter: every record is a point.
+  for (const f of within(chart).getAllByRole('figure')) expect(within(f).getAllByTestId('point')).toHaveLength(cycles.length);
+  expect(screen.queryByLabelText('Outcome')).toBeNull();
+  expect(screen.queryByRole('list', { name: 'Cycle records' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Cycle 20261126T080000Z-0003' })).toBeNull();
+  // Read-only: the view writes nothing to the URL.
+  expect(params()).toEqual({ view: 'cycles', outcome: 'alarm', cycle: '20261126T080000Z-0003' });
   expect(errors).not.toHaveBeenCalled();
   expect(warnings).not.toHaveBeenCalled();
   errors.mockRestore();
   warnings.mockRestore();
 });
 
-test('Cycles: picking an outcome and a record writes outcome and cycle in place; all removes outcome', async () => {
-  setHash('#view=cycles&fleet=fleet');
-  const start = window.history.length;
-  const list = await oneFleet();
-  fireEvent.change(screen.getByLabelText('Outcome'), { target: { value: 'alarm' } });
-  expect(params()).toEqual({ view: 'cycles', fleet: 'fleet', outcome: 'alarm' });
-  fireEvent.click(within(list).getByRole('button', { name: '20261126T080000Z-0003' }));
-  expect(params()).toEqual({ view: 'cycles', fleet: 'fleet', outcome: 'alarm', cycle: '20261126T080000Z-0003' });
-  expect(selectedRow(list)).toEqual(['20261126T080000Z-0003']);
-  fireEvent.change(screen.getByLabelText('Outcome'), { target: { value: 'all' } });
-  expect(params()).toEqual({ view: 'cycles', fleet: 'fleet', cycle: '20261126T080000Z-0003' });
-  // replaceState: no new history entries.
-  expect(window.history.length).toBe(start);
-});
-
-test('Cycles in All fleets: changing a filter or a record writes no cycle or outcome, and the URL\'s are not read', async () => {
+test('Cycles in All fleets: the URL\'s outcome and cycle are not read, and each fleet shows its charts', async () => {
   setHash('#view=cycles&fleet=*&outcome=movement&cycle=20261126T080000Z-0003');
   const all = ['one', 'two'].map(id => ({ fleet: { id, peer: false, repo: 'acme/host', epic: 1 }, status: 'ok', data: { packages: [] } }));
   render(<Cycles all={all} />);
-  const lists = await screen.findAllByRole('list', { name: 'Cycle records' });
-  expect(lists).toHaveLength(2);
-  // Not read: each fleet shows all records, the newest selected.
-  for (const list of lists) {
-    expect(rows(list)).toEqual(cycles.map(c => c.cycleId));
-    expect(selectedRow(list)).toEqual(['20261128T080000Z-0005']);
+  const charts = await screen.findAllByRole('region', { name: 'Counts per cycle' });
+  expect(charts).toHaveLength(2);
+  for (const chart of charts) {
+    for (const f of within(chart).getAllByRole('figure')) expect(within(f).getAllByTestId('point')).toHaveLength(cycles.length);
   }
-  const group = screen.getByRole('region', { name: 'fleet one' });
-  fireEvent.change(within(group).getByLabelText('Outcome'), { target: { value: 'alarm' } });
-  fireEvent.click(within(group).getByRole('button', { name: '20261126T080000Z-0003' }));
-  // Written nowhere: the hash is as it was.
+  expect(screen.queryByLabelText('Outcome')).toBeNull();
+  expect(screen.queryAllByRole('list', { name: 'Cycle records' })).toEqual([]);
   expect(params()).toEqual({ view: 'cycles', fleet: '*', outcome: 'movement', cycle: '20261126T080000Z-0003' });
-  // The selection still works in the group, and only there.
-  expect(within(group).getByLabelText('Outcome').value).toBe('alarm');
-  expect(selectedRow(lists[0])).toEqual(['20261126T080000Z-0003']);
-  expect(selectedRow(lists[1])).toEqual(['20261128T080000Z-0005']);
 });
 
 test('Board: other=1 in the URL shows Not a package; the toggle writes and removes other in place', () => {
