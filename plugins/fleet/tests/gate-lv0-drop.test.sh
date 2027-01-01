@@ -173,7 +173,7 @@ assert_empty "$(cat "$GHLOG")" "B's gh log is empty after every read route, /api
 
 # --- 5a. every action route on B: 403, nothing runs ------------------------------------------------------
 ROUTES=$(node -e "const { loadRoutes } = require('$FLEET/src/ui/server'); for (const r of loadRoutes()) if (r.path.startsWith('/api/fleets/:id/') && r.method !== 'GET' && r.method !== 'HEAD') console.log(r.method + ' ' + r.path.slice('/api/fleets/:id/'.length));")
-assert_eq "14" "$(printf '%s\n' "$ROUTES" | grep -c .)" "the server has fourteen action routes under /api/fleets/:id/, trust, merge and rerun-checks included"
+assert_eq "15" "$(printf '%s\n' "$ROUTES" | grep -c .)" "the server has fifteen action routes under /api/fleets/:id/, trust, merge, rerun-checks and send-back included"
 while read -r method path; do
   [ -n "$method" ] || continue
   path=$(printf '%s' "$path" | sed -E 's#:[A-Za-z_]+#a#g')
