@@ -4,7 +4,6 @@ import App from '../src/App.jsx';
 import { ALL_FLEETS, fleetLabel } from '../src/components/FleetGroup.jsx';
 import { programGraph } from '../src/views/Dependencies.jsx';
 import { peerWorkers } from '../src/views/Workers.jsx';
-import { summaryLines } from '../src/views/Cycles.jsx';
 
 // The "All fleets" scope (U3.3): the picker's entry, the program graph's
 // lanes, and each view's rows grouped by fleet, a peer's with no button.
@@ -86,14 +85,6 @@ test('peerWorkers: the worker labels on a peer\'s packages, with their open pack
   expect(list.map(w => [w.id, w.open.map(p => p.id)])).toEqual([['a', []], ['b', ['Q54']]]);
 });
 
-test('summaryLines: a peer summary\'s alarms and launches', () => {
-  expect(summaryLines(summary)).toEqual([
-    { title: 'Alarms', lines: ['stale-pr (#54)'] },
-    { title: 'Launched', lines: ['Q54 (#54) → worker:b'] },
-  ]);
-  expect(summaryLines({ alarms: [], launched: [] })).toEqual([]);
-});
-
 // The Fleet picker is an MUI Select (G0.11): its entries are in a list it
 // opens. hidden: the page behind an open list is aria-hidden.
 const fleetOptions = () => within(screen.getByRole('listbox', { name: 'Fleet' })).getAllByRole('option');
@@ -169,9 +160,12 @@ test('All fleets: Workers, Alarms and Cycles group by fleet, and the peer group 
   expect(within(pa).queryAllByRole('button')).toEqual([]);
 
   fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Cycles' }));
-  expect(await within(await group('one')).findByRole('button', { name: 'C1' })).toBeTruthy();
+  expect(await within(await group('one')).findByRole('region', { name: 'Counts per cycle' })).toBeTruthy();
+  expect(within(await group('one')).queryByRole('list', { name: 'Cycle records' })).toBeNull();
   const pc = await group(peer.id);
-  expect(within(pc).getByRole('region', { name: 'Cycle C-peer' }).textContent).toContain('queued 1 · merged 1');
+  expect(pc.textContent).toContain('its cycle records are on its own machine');
+  expect(within(pc).queryByRole('region', { name: 'Cycle C-peer' })).toBeNull();
+  expect(within(pc).queryByRole('region', { name: 'Counts per cycle' })).toBeNull();
   expect(within(pc).queryAllByRole('button')).toEqual([]);
 });
 

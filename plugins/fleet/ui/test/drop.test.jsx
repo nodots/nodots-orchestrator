@@ -144,10 +144,11 @@ test('Board: a drop fleet reads its sessions, so a card shows its attempt', asyn
   expect(posts()).toEqual([]);
 });
 
-test('Cycles: a drop fleet lists its cycle records', async () => {
+test('Cycles: a drop fleet shows its snapshot\'s charts, with no record list', async () => {
   await open('Cycles');
-  const list = await screen.findByRole('list', { name: 'Cycle records' });
-  expect(within(list).getAllByRole('button').map(b => b.getAttribute('aria-label'))).toEqual(['C9', 'C8']);
+  const chart = await screen.findByRole('region', { name: 'Counts per cycle' });
+  for (const f of within(chart).getAllByRole('figure')) expect(within(f).getAllByTestId('point')).toHaveLength(2);
+  expect(screen.queryByRole('list', { name: 'Cycle records' })).toBeNull();
   expect(screen.getByText(/read-only from a snapshot its machine uploads/)).toBeTruthy();
   expect(posts()).toEqual([]);
 });

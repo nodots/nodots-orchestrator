@@ -213,15 +213,17 @@ test.describe('a fresh drop', () => {
     expect(errors).toEqual([]);
   });
 
-  test('All fleets, Cycles: the drop shows the cycle its own fleet ran, with no button', async ({ page }) => {
+  test('All fleets, Cycles: the drop charts the cycle its own fleet ran, with no button', async ({ page }) => {
     const errors = watchErrors(page);
     await openAll(page, ctx.url, 'Cycles');
     const drop = group(page, DROP);
     await expect(drop.getByRole('heading', { name: DROP_LABEL, exact: true, level: 3 })).toBeVisible();
-    await expect(drop.getByRole('region', { name: `Cycle ${shipped.cycleId}` })).toBeVisible();
-    // Its only buttons select a cycle record to read (views/Cycles.jsx); none is an action.
-    await expect(drop.getByRole('button')).toHaveText(shipped.snapshot.cycles.map(c => new RegExp(`^${c.cycleId}`)));
-    await expect(drop.getByRole('button', { name: ACTION })).toHaveCount(0);
+    const chart = drop.getByRole('region', { name: 'Counts per cycle' });
+    await expect(chart.getByRole('figure', { name: 'Queued' }).getByTestId('point')).toHaveCount(shipped.snapshot.cycles.length);
+    await expect(chart.locator('title').filter({ hasText: `${shipped.cycleId}:` }).first()).toBeAttached();
+    // The view is the charts: no record list, no detail, and no button at all.
+    await expect(drop.getByRole('list', { name: 'Cycle records' })).toHaveCount(0);
+    await expect(drop.getByRole('button')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
@@ -232,10 +234,8 @@ test.describe('a fresh drop', () => {
       await expect(group(page, DROP)).toBeVisible();
       await expect(group(page, LOCAL)).toBeVisible();
       await expect(group(page, DROP).getByRole('button', { name: ACTION }), view).toHaveCount(0);
-      // Cycles' record list is buttons that select a record to read; every other view has none.
-      const select = view === 'Cycles' ? shipped.snapshot.cycles.map(c => c.cycleId) : [];
-      await expect(group(page, DROP).getByRole('button'), view).toHaveCount(select.length);
-      for (const id of select) await expect(group(page, DROP).getByRole('button', { name: id, exact: true }), view).toBeVisible();
+      // No view has a button in the drop's group.
+      await expect(group(page, DROP).getByRole('button'), view).toHaveCount(0);
     }
     await openAll(page, ctx.url, 'Alarms');
     await expect(group(page, LOCAL).getByRole('button', { name: 'Resume' })).toBeVisible();

@@ -186,14 +186,15 @@ test('drop-lab: the badge says snapshot, and the Board shows the snapshot\'s pac
   expect(errors).toEqual([]);
 });
 
-test('drop-lab: Cycles lists the snapshot\'s cycles, with no action button', async ({ page }) => {
+test('drop-lab: Cycles charts the snapshot\'s cycles, with no action button', async ({ page }) => {
   const errors = watchErrors(page);
   await open(page, DROP, 'Cycles');
   const main = page.getByRole('main');
   await expect(main).toContainText('A drop fleet, read-only');
-  const records = main.getByRole('list', { name: 'Cycle records' }).getByRole('listitem');
-  await expect(records).toHaveText(snapshot.cycles.map(c => new RegExp(`^${c.cycleId}`)));
-  await expect(main.getByRole('region', { name: `Cycle ${snapshot.cycles[0].cycleId}` })).toBeVisible();
+  const chart = main.getByRole('region', { name: 'Counts per cycle' });
+  await expect(chart.getByRole('figure')).toHaveCount(5);
+  await expect(chart.getByRole('figure', { name: 'Queued' }).getByTestId('point')).toHaveCount(snapshot.cycles.length);
+  await expect(main.getByRole('list', { name: 'Cycle records' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: ACTION })).toHaveCount(0);
   expect(errors).toEqual([]);
 });

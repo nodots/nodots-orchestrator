@@ -211,12 +211,13 @@ test('All fleets: Cycles group by fleet, and the peer has no action button', asy
   await openAll(page, 'Cycles');
   const local = group(page, LOCAL);
   const peer = group(page, PEER);
-  await expect(local.getByRole('list', { name: 'Cycle records' }).getByRole('listitem')).toHaveCount(5);
+  const chart = local.getByRole('region', { name: 'Counts per cycle' });
+  await expect(chart.getByRole('figure', { name: 'Queued' }).getByTestId('point')).toHaveCount(5);
+  await expect(local.getByRole('list', { name: 'Cycle records' })).toHaveCount(0);
 
-  const summary = peer.getByRole('region', { name: 'Cycle 20261201T110000Z-bbb' });
-  await expect(summary).toBeVisible();
-  await expect(summary).toContainText('queued 1 · active 1 · merged 1');
-  await expect(summary).toContainText('Q1.4 (#54) → worker:b');
+  await expect(peer).toContainText('its cycle records are on its own machine');
+  await expect(peer.getByRole('region', { name: /^Cycle / })).toHaveCount(0);
+  await expect(peer.getByRole('region', { name: 'Counts per cycle' })).toHaveCount(0);
   await expect(peer.getByRole('button')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
