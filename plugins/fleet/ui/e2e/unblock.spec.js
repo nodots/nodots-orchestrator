@@ -42,6 +42,9 @@ async function decide(page, stepName, { option, note, plan }) {
   await expect(planList).toBeVisible();
   await expect(planList.getByRole('listitem')).toHaveText(plan);
   await wizard.getByRole('button', { name: 'Apply' }).click();
+  // Apply runs in the background (A1.0b): the wizard moves to the next open
+  // step at once, and the result is read on this one.
+  await wizard.getByRole('tab', { name: stepName, exact: true }).click();
   await expect(step.getByText(/^Applied: /)).toBeVisible({ timeout: 30_000 });
   return step;
 }

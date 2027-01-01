@@ -74,6 +74,8 @@ test('latched fleet at 1512x900: Apply in reach, unapplied steps confirmed and s
   await preview.click();
   await expect(latch.getByRole('list', { name: 'Plan' }).getByRole('listitem')).toHaveText([/^record: comment on acme\/host#1: latched decided/, 'resume: fleet resume --reason "N3.4 decided; work can move"']);
   await apply.click();
+  // Apply runs in the background: the wizard moves to the next open step, and the latch's result is read on its own.
+  await wizard.getByRole('tab', { name: 'latched', exact: true }).click();
   await expect(latch.getByText('Applied: record, resume.')).toBeVisible({ timeout: 30_000 });
   expect(state().latched).toBeNull();
   expect(state().resumes.at(-1).reason).toBe('N3.4 decided; work can move');

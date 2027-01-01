@@ -289,6 +289,56 @@ REASON=$(state 's.dispatches["P1.2"][1].reason')
 assert_contains "$REASON" "refused:P1.2: Do not allow: the worker does without (coordinator coordinator, $TODAY)" "F: the relaunch is told the refusal was not allowed"
 assert_contains "$REASON" "ask:P1.2-a: run the browser runner (coordinator coordinator, $TODAY)" "F: and the ask's answer"
 
+# --- H. A1.0b (#613): an answer carries its rules -----------------------------------------
+# refusalRule names the path of a refused file tool; ruleMatches reads it.
+RM() { node -e "const r = require('$SRC/reap.js'); const rule = r.refusalRule(process.argv[1], process.argv[2]); console.log(rule + ' ' + process.argv.slice(3).map(t => r.ruleMatches(rule, ...t.split('|'))).join(' '))" "$@"; }
+assert_eq 'Edit(//a/b.js) true false true' "$(RM Write /a/b.js 'Write|/a/b.js' 'Write|/a/c.js' 'Edit|/a/b.js')" "H: a refused Write of /a/b.js derives Edit(//a/b.js), which does not match /a/c.js"
+assert_eq 'Read(//a/b.js) true false' "$(RM Read /a/b.js 'Read|/a/b.js' 'Read|/a/c.js')" "H: a refused Read derives Read(//a/b.js)"
+assert_eq 'Write' "$(node -e "console.log(require('$SRC/reap.js').refusalRule('Write', 'rel/b.js'))")" "H: a refusal with no absolute path keeps the bare name"
+assert_eq 'Bash(ls -la *)' "$(node -e "console.log(require('$SRC/reap.js').refusalRule('Bash', 'ls -la'))")" "H: a Bash rule is as it was"
+# A path that is a pattern, holds a control character or a dot segment is not a rule for one file.
+for T in Write Read; do
+  for P in '/home/u/**' '/home/u/*.js' '/home/u/a?.js' '/home/u/[ab].js' '/home/u/{a,b}.js' '/home/u/!a.js' '/home/u/a\b.js' $'/home/u/a\nb.js' $'/home/u/a\tb.js' '/home/u/../x.js' '/home/u/./x.js' '/home/u/..'; do
+    assert_eq "$T" "$(node -e "console.log(require('$SRC/reap.js').refusalRule(process.argv[1], process.argv[2]))" "$T" "$P")" "H: a refused $T of $(printf '%q' "$P") keeps the bare tool name"
+  done
+  WANT='Edit(//home/u/my file.js)'; [ "$T" = Read ] && WANT='Read(//home/u/my file.js)'
+  assert_eq "$WANT" "$(node -e "console.log(require('$SRC/reap.js').refusalRule(process.argv[1], process.argv[2]))" "$T" '/home/u/my file.js')" "H: $T of a plain path with a space still gives its path rule"
+done
+assert_eq 'true true true false false' "$(node -e "const u = require('$SRC/unblock.js'); console.log(['Edit(//home/u/**)', 'Edit(//a/b?.js)', 'Edit(//a/[x].js)', 'Edit(//a/b.js)', 'Read(//a/**)'].map(r => u.writesFiles(r)).join(' '))")" "H: writesFiles is true for a recorded Edit rule holding a wildcard"
+RG() { node -e "const r = require('$SRC/reap.js'); console.log(r.ruleMatches(process.argv[1], 'Write', process.argv[2]) + ' ' + r.ruleMatches(process.argv[1], 'NotebookEdit', process.argv[2]))" "$@"; }
+assert_eq 'true true' "$(RG 'Edit(//a/**)' /a/x/y.js)" "H: Edit(//a/**) covers Write and NotebookEdit under /a"
+assert_eq 'false false' "$(RG 'Edit(//a/**)' /ab/y.js)" "H: and not a sibling directory"
+assert_eq 'true false' "$(node -e "const u = require('$SRC/unblock.js'); console.log(u.writesFiles('Write') + ' ' + u.writesFiles('Edit(//a/b.js)'))")" "H: a bare Write rule writes files; a rule naming one path does not"
+
+ask_fixture h || exit 1
+assert_eq '["Bash(docker compose *)"]' "$(item ask:P1.2-a 'i.allowable')" "H: the ask lists the rules of the package's unapproved refusals"
+BEFORE=$(snap)
+export CLAUDE_STUB_MODE_P1_2=silent; unset CLAUDE_STUB_DENY_P1_2
+OUT=$(fleet unblock apply --item ask:P1.2-a --option b --allow 'Bash(rm -rf *)' --apply 2>/dev/null); EXIT=$?
+assert_eq 64 "$EXIT" "H: --allow of a rule the refusals do not derive exits 64"
+OUT=$(fleet unblock apply --item refused:P1.2 --option package --allow 'Bash(docker compose *)' --apply 2>/dev/null); EXIT=$?
+assert_eq 64 "$EXIT" "H: --allow on an item that is not an ask exits 64"
+OUT=$(fleet unblock apply --item ask:P1.2-a --option b --allow 'Bash(docker compose *)' --allow 'Bash(rm -rf *)' --apply 2>/dev/null); EXIT=$?
+assert_eq 64 "$EXIT" "H: one rule not derived refuses the whole answer"
+assert_eq "$BEFORE" "$(snap)" "H: a refused --allow writes nothing"
+OUT=$(fleet unblock apply --item ask:P1.2-a --option b --allow 'Bash(docker compose *)' 2>/dev/null)
+assert_eq '["record","package-allow","unpark"]' "$(printf '%s' "$OUT" | js 'b.plan.map(s => s.step)')" "H: the plan has package-allow between record and unpark"
+OUT=$(fleet unblock apply --item ask:P1.2-a --option b --allow 'Bash(docker compose *)' --apply 2>/dev/null); EXIT=$?
+assert_eq '0|["record:true","package-allow:true","unpark:true"]' "$EXIT|$(printf '%s' "$OUT" | js 'b.ran.map(s => s.step + ":" + s.ok)')" "H: applied"
+assert_eq '1' "$(records 'Allowed for this package: Bash(docker compose *)')" "H: the record names the rules"
+assert_eq '{"P1.2":["Bash(docker compose *)"]}' "$(state 's.packageAllow')" "H: the rule is the package's"
+OUT=$(fleet cycle --apply --json 2>/dev/null)
+assert_eq '["P1.2 2"]' "$(printf '%s' "$OUT" | js 'b.launched.map(l => l.id + " " + l.attempt)')" "H: the cycle relaunches P1.2"
+wait_exit 5-2
+assert_contains "$(allowed P1.2 2)" 'Bash(docker compose *)' "H: the launch carries the rule"
+
+ask_fixture i || exit 1
+answer_ask I
+OUT=$(fleet cycle --apply --json 2>/dev/null)
+assert_eq '["P1.2 2"]' "$(printf '%s' "$OUT" | js 'b.launched.map(l => l.id + " " + l.attempt)')" "I: the cycle relaunches P1.2"
+wait_exit 5-2
+assert_eq 'Bash(gh pr list *)' "$(allowed P1.2 2)" "I: without --allow the launch carries no new rule"
+
 # --- G. the wizard's fixture is what the list gives -------------------------------------------
 # ui/test/fixtures/unblock-items-refused.json: P1.2's items when it is parked on
 # the open ask and was refused the ten commands of ten-commands.txt, one of them

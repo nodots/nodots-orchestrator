@@ -30,6 +30,21 @@
         "id": "P1.2-a",
         "parsed": true
       },
+      "allowable": [
+        "Bash(sed -i *)",
+        "Bash(npx playwright *)",
+        "Bash(npx vitest *)",
+        "Bash(node --test *)",
+        "Bash(git -C *)",
+        "Bash(find ui/src *)",
+        "Bash(curl -s *)",
+        "Bash(timeout 120 *)",
+        "Bash(lsof -i *)",
+        "Bash(kill -0 *)"
+      ],
+      "allowableWriters": [
+        "Bash(sed -i *)"
+      ],
       "question": "Which runner does the lane test use?",
       "recommendation": "recommend (b), the browser runner covers the page",
       "decideBy": "the next P1.2 dispatch",

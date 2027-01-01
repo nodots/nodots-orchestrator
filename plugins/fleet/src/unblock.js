@@ -347,6 +347,11 @@ const WRITERS = ['tee', 'cp', 'mv', 'rm', 'dd', 'truncate', 'install', 'ln', 'pa
 // `Bash(<first two words> *)` or `Bash(<word>)`) names one of WRITERS, by the
 // program's base name, or `sed` with an in-place flag as its second word.
 function writesFiles(rule) {
+  // A bare file tool allows every file (A1.0b); one naming a path does not.
+  if (/^\s*(?:Write|Edit|NotebookEdit)\s*$/.test(String(rule))) return true;
+  // An Edit rule whose path holds a pattern character covers many files.
+  const e = /^\s*Edit\((.*)\)\s*$/s.exec(String(rule));
+  if (e) return /[*?[\]{}!\\\x00-\x1f\x7f]/.test(e[1]) || e[1].split('/').some(seg => seg === '.' || seg === '..');
   const m = /^Bash\(\s*(\S+)(?:\s+(\S+))?/.exec(String(rule).trim());
   if (!m) return false;
   const program = m[1].replace(/[:)].*$/, '').replace(/^.*\//, '');
@@ -452,6 +457,8 @@ function list(cfg, { store, tracker, state: given = null }) {
     // A refusal no rule approves: one item asking for the exact rules (F0.9),
     // listed after the package's asks (A0.5b).
     const asked = refusalsOf(cfg, state, s).filter(x => !x.approved);
+    // The rules an ask's answer may carry (--allow): those of the unapproved refusals.
+    const allowable = [...new Set(asked.map(x => x.rule))];
     let refusedItem = null;
     if (asked.length) {
       const rules = [...new Set(asked.map(x => x.rule))];
@@ -496,6 +503,8 @@ function list(cfg, { store, tracker, state: given = null }) {
       items.push({
         ...base, id, decisionId, blocker,
         ask: { id: a.id, parsed: a.parsed, ...(a.parsed ? {} : { reason: a.reason }) },
+        allowable,
+        allowableWriters: allowable.filter(writesFiles),
         question: a.parsed ? a.question : null,
         recommendation: a.parsed ? a.recommendation : null,
         decideBy: a.parsed ? a.decideBy : null,
@@ -619,8 +628,19 @@ function unparkDetail(gitBin, file) {
 // is who decided in place of "coordinator <login>" (POLICY_DECIDER), and the
 // record line ends at the option label: the note is then the resume reason only.
 // The plan's by is who decided, as the record line and the journal name them.
-function plan(cfg, item, key, note, { tracker, now = () => Date.now(), by = null }) {
-  const o = item.options.find(x => x.key === key);
+function plan(cfg, item, key, note, { tracker, now = () => Date.now(), by = null, allow = [] }) {
+  const o0 = item.options.find(x => x.key === key);
+  // allow: rules the answer grants the package (--allow), an ask's only, each
+  // one derived from the package's unapproved refusals. A package-allow step
+  // follows the record.
+  const rules = [...new Set(allow)];
+  if (rules.length) {
+    if (!item.ask) throw usageError(`--allow is for an ask item; ${item.id} is not one`);
+    const bad = rules.filter(r => !(item.allowable || []).includes(r));
+    if (bad.length) throw usageError(`--allow ${bad.join(', ')}: not derived from ${item.package}'s unapproved refusals; its rules are ${(item.allowable || []).join(', ') || 'none'}`);
+  }
+  const at = o0 ? o0.steps.findIndex(st => st.kind === 'record') + 1 : 0;
+  const o = o0 && rules.length ? { ...o0, steps: [...o0.steps.slice(0, at), { kind: 'package-allow', rules }, ...o0.steps.slice(at)] } : o0;
   if (!o) throw usageError(`${item.id} has no option ${JSON.stringify(key)}; its options are ${item.options.map(x => x.key).join(', ') || 'none'}${item.goto ? `; decide ${item.goto} instead` : ''}`);
   const text = typeof note === 'string' ? note.trim() : '';
   if (o.noteRequired && !text) throw usageError(`option ${key} of ${item.id} needs a --note: ${o.freeText ? 'the decision itself' : 'the reason is recorded'}`);
@@ -629,7 +649,7 @@ function plan(cfg, item, key, note, { tracker, now = () => Date.now(), by = null
   const date = new Date(now()).toISOString().slice(0, 10);
   const label = o.freeText ? 'free-text decision' : o.label;
   const decider = by || `coordinator ${me.login}`;
-  const body = `${item.decisionId} decided (${decider}, ${date}): ${label.replace(/[.\s]+$/, '')}.${text && !by ? ` ${text}` : ''}`;
+  const body = `${item.decisionId} decided (${decider}, ${date}): ${label.replace(/[.\s]+$/, '')}.${rules.length ? ` Allowed for this package: ${rules.join(', ')}.` : ''}${text && !by ? ` ${text}` : ''}`;
   const steps = o.steps.map(s => {
     if (s.kind === 'record') return { kind: 'record', repo: cfg.repo, issue: cfg.epic, body, detail: `comment on ${cfg.repo}#${cfg.epic}: ${body}` };
     if (s.kind === 'unpark') return { kind: 'unpark', path: item.blocker.path, detail: unparkDetail(cfg.bins.git, item.blocker.path) };
@@ -799,7 +819,7 @@ function applyJournaled(cfg, item, p, { state, tracker, configFile, note, cycleI
 // apply(cfg, { item, option, note, apply, configFile }, { store, tracker }) -> { exit, summary, report }
 // Under --apply the answer is journaled (applyJournaled); report.journalError
 // is set when a journal write threw, and the exit is what it would have been.
-function apply(cfg, { item: id, option: key, note, apply: doApply = false, configFile }, { store, tracker, now }) {
+function apply(cfg, { item: id, option: key, note, allow = [], apply: doApply = false, configFile }, { store, tracker, now }) {
   const report = { item: id, option: key, dryRun: !doApply };
   const done = (exit, summary) => ({ exit, summary, report });
   let items;
@@ -808,7 +828,7 @@ function apply(cfg, { item: id, option: key, note, apply: doApply = false, confi
   const item = items.find(i => i.id === id);
   if (!item) { report.error = `no blocked item ${id}; the items are ${items.map(i => i.id).join(', ') || 'none'}`; return done(EXIT.failed, report.error); }
   let p;
-  try { p = plan(cfg, item, key, note, { tracker, now }); }
+  try { p = plan(cfg, item, key, note, { tracker, now, allow }); }
   catch (e) {
     if (e.code === 'EUSAGE') { report.error = e.message; return done(EXIT.usage, e.message); }
     if (e.code === 'EREAD') { report.error = e.message; return done(EXIT.internal, e.message); }
