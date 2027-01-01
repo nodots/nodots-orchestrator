@@ -12,6 +12,9 @@
 #      live worker, a review or lab outstanding, a bad issue or head
 #   C. a second action while one runs is a 409; each run is one line in
 #      ui-actions.jsonl and a refusal logs none
+#   E. the PR is read fresh (isCrossRepository, headRefOid): a fork's PR, a failed
+#      read, a read that is not JSON, no isCrossRepository and a moved head are
+#      each refused for both routes, with no write
 #   D. a Gitea PR is a 409 that names the forge, and gh is not called
 # A peer's 403 for both routes is counted in gate-u3-fleets and gate-lv0-drop.
 set -uo pipefail
@@ -64,17 +67,24 @@ const rows = [
   [60, 'G1.12 Many runs', 'cell:awaiting-review', 412, '[READY]: G1.12', 'OPEN', false, null, red],
   [61, 'G1.13 Not ready', 'cell:active', 413, '[WIP]: G1.13', 'OPEN', false, null, green],
   [62, 'G1.14 Unparseable runs', 'cell:awaiting-review', 414, '[READY]: G1.14', 'OPEN', false, null, red],
+  // Green PRs the fresh read refuses (A1.1b): a fork's, a read that fails, one that is not JSON, one with no isCrossRepository, a head that moved.
+  [63, 'G1.15 From a fork', 'cell:awaiting-review', 415, '[READY]: G1.15', 'OPEN', false, null, green, { isCrossRepository: true }],
+  [64, 'G1.16 Read fails', 'cell:awaiting-review', 416, '[READY]: G1.16', 'OPEN', false, null, green, { viewFail: true }],
+  [65, 'G1.17 Read is not JSON', 'cell:awaiting-review', 417, '[READY]: G1.17', 'OPEN', false, null, green, { viewRaw: 'not json at all' }],
+  [66, 'G1.18 No isCrossRepository', 'cell:awaiting-review', 418, '[READY]: G1.18', 'OPEN', false, null, green, { isCrossRepository: null }],
+  [67, 'G1.19 Head moved', 'cell:awaiting-review', 419, '[READY]: G1.19', 'OPEN', false, null, green, { freshHeadRefOid: 'f'.repeat(40) }],
 ];
 const head = n => String(n).padStart(2, '0').repeat(20);
 const issues = [{ number: 1, title: 'Fixture epic: PR actions', state: 'OPEN', labels: ['epic'], body: 'The epic. It has no Part of line, so it is not a package.' }];
 const prs = [];
-rows.forEach(([n, title, label, pn, ptitle, state, draft, base, checks], i) => {
+rows.forEach(([n, title, label, pn, ptitle, state, draft, base, checks, extra], i) => {
   const branch = `feat/g1-${i + 1}`;
   const scope = JSON.stringify({ feature: `g1-${i + 1}`, branch, allowedPaths: ['src/**'], dependsOn: [], execution: { model: 'default', pattern: 'solo' } });
   issues.push({ number: n, title, state: 'OPEN', labels: ['agent-ready', label, 'worker:b'],
     body: `**Part of** #1 · **Phase 1 · Actions** · **Repo:** \`acme/web\`\n\n### SCOPE.json\n\`\`\`json\n${scope}\n\`\`\`\n` });
   const pr = { number: pn, title: ptitle, body: `Closes acme/host#${n}`, state, headRefName: branch, headRefOid: head(n), isDraft: draft, url: `https://example.invalid/acme/web/pull/${pn}`, commits: checks };
   if (base) pr.baseRefName = base;
+  Object.assign(pr, extra);
   prs.push(pr);
 });
 // The runs of PR 412's head: sixty, a third of them red in each of four ways.
@@ -83,7 +93,8 @@ const conclusions = ['success', 'failure', 'success', 'timed_out', 'success', 'c
 const runs = Array.from({ length: 60 }, (_, i) => ({ databaseId: 7000 + i, conclusion: conclusions[i % conclusions.length], name: `workflow number ${i} with a long enough name to fill the output` }));
 fs.writeFileSync(issuesFile, JSON.stringify(issues, null, 2));
 fs.writeFileSync(prsFile, JSON.stringify(prs, null, 2));
-fs.writeFileSync(runsFile, JSON.stringify({ [head(60)]: runs, [head(62)]: 'Showing 3 of 3 runs, which is not JSON', [head(52)]: [{ databaseId: 8001, conclusion: 'failure', name: 'only run' }] }, null, 2));
+fs.writeFileSync(runsFile, JSON.stringify({ [head(60)]: runs, [head(62)]: 'Showing 3 of 3 runs, which is not JSON', [head(52)]: [{ databaseId: 8001, conclusion: 'failure', name: 'only run' }],
+  ...Object.fromEntries([63, 64, 65, 66, 67].map(n => [head(n), [{ databaseId: 9000 + n, conclusion: 'failure', name: 'a failed run' }]])) }, null, 2));
 fs.writeFileSync(`${runsFile}.expected`, JSON.stringify({ chars: JSON.stringify(runs).length, failed: runs.filter(r => r.conclusion !== 'success').length, firstFailed: runs.find(r => r.conclusion !== 'success').databaseId }));
 JS
 printf '[]\n' > "$FX/gh-root/acme__api/prs.json"
@@ -167,6 +178,16 @@ assert_eq "400" "$(status "$r")" "B: merge with no body is a 400"
 assert_eq "0" "$(lines "$WRITES")" "B: no refusal wrote anything"
 assert_eq "0" "$(lines "$LOG")" "B: no refusal is in ui-actions.jsonl"
 assert_eq "0" "$(grep -c '"merge"\|"rerun"' "$CALLS")" "B: no gh pr merge and no gh run rerun was called by a refusal"
+
+# --- E. the fresh read of the PR: a fork is refused -------------------------------------------------------
+for action in merge rerun-checks; do
+  refused "$action" 63 "$(head_of 63)" 409 "from a fork" "E: a green fork PR, $action"
+  refused "$action" 64 "$(head_of 64)" 502 "could not be read" "E: a failed read, $action"
+  refused "$action" 65 "$(head_of 65)" 502 "not JSON" "E: a read that is not JSON, $action"
+  refused "$action" 66 "$(head_of 66)" 409 "from a fork" "E: no isCrossRepository, $action"
+  refused "$action" 67 "$(head_of 67)" 409 "moved since you looked" "E: a head that moved at the fresh read, $action"
+done
+assert_eq "0" "$(lines "$WRITES")" "E: no refusal wrote"
 
 # --- A. the merge ------------------------------------------------------------------------------------
 r=$(post "$A/merge" "{\"issue\":51,\"head\":\"$H51\"}")

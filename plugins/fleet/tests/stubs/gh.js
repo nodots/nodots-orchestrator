@@ -169,6 +169,17 @@ if (a === 'pr' && b === 'view') {
   const p = rd('prs.json', []).find(x => x.number === n && (!x.repo || x.repo === repo));
   if (!p) { process.stderr.write(`GraphQL: Could not resolve to a PullRequest with the number of ${n}. (repository.pullRequest)\n`); process.exit(1); }
   fs.appendFileSync(path.join(DIR, 'reads.log'), `view ${repo} ${n}\n`);
+  // A read that asks for isCrossRepository (the fork check of the PR actions) is
+  // answered with it: false unless the PR says otherwise. A PR with
+  // isCrossRepository null answers without the field, viewFail fails the read,
+  // viewRaw prints that string, freshHeadRefOid is the head that read reports.
+  if (/isCrossRepository/.test(flag('--json') || '')) {
+    if (p.viewFail) { process.stderr.write('gh: HTTP 502: Bad Gateway (viewFail)\n'); process.exit(1); }
+    if (typeof p.viewRaw === 'string') { out(p.viewRaw); process.exit(0); }
+    const v = { headRefOid: p.freshHeadRefOid || p.headRefOid };
+    if (p.isCrossRepository !== null) v.isCrossRepository = p.isCrossRepository === undefined ? false : p.isCrossRepository;
+    out(v); process.exit(0);
+  }
   out({ number: p.number, state: p.state, baseRefName: p.baseRefName || 'main', headRefOid: p.headRefOid, mergeable: p.mergeable || 'UNKNOWN', mergeCommit: p.mergeCommit || null });
   process.exit(0);
 }

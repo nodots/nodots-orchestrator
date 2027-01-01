@@ -18,7 +18,10 @@
 //        failed workflow run of the head. The whole of `gh run list` output is
 //        parsed; output that is not JSON is a 502.
 //
-// A Gitea PR is a 409 naming the forge. A peer is a 403 (actions.js). The only
+// Both read the PR fresh first (`gh pr view --json isCrossRepository,headRefOid`)
+// and answer 409 naming the fork unless isCrossRepository is exactly false, and
+// 409 when its head is not the body's; a read that fails or is not JSON is a 502.
+// A Gitea PR is a 409 naming the forge, before any such read. A peer is a 403 (actions.js). The only
 // values from the request that reach a command are the issue number and the
 // head, both checked.
 const { spawn } = require('child_process');
@@ -88,6 +91,20 @@ function refuseGitea(fleet, pr, action) {
   if (isGitea(fleet, pr.repo)) throw httpError(409, `${pr.repo} is on Gitea; ${action} there`);
 }
 
+// The PR, read fresh, is the package's own and at the head the operator saw. A
+// package row's PR is matched by head branch name alone, and a fork's PR carries
+// the same name: only an isCrossRepository of exactly false passes. A read that
+// fails or is not JSON is a 502.
+async function refuseFork(fleet, pr, head, action) {
+  const r = await gh(fleet, ['pr', 'view', String(pr.number), '--repo', pr.repo, '--json', 'isCrossRepository,headRefOid']);
+  if (r.exit !== 0) throw httpError(502, `${pr.repo}#${pr.number} could not be read: ${(r.stderrTail.trim() || `gh exited ${r.exit}`)}; nothing was done`);
+  let v;
+  try { v = JSON.parse(r.stdout); } catch (e) { throw httpError(502, `gh pr view for ${pr.repo}#${pr.number} answered not JSON (${r.stdout.length} characters): ${e.message}; nothing was done`); }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw httpError(502, `gh pr view for ${pr.repo}#${pr.number} answered JSON that is not an object; nothing was done`);
+  if (v.isCrossRepository !== false) throw httpError(409, `${pr.repo}#${pr.number} is from a fork (isCrossRepository is ${JSON.stringify(v.isCrossRepository)}), not a branch of ${pr.repo}; it is not the package's PR, so it is not ${action} from here`);
+  if (v.headRefOid !== head) throw httpError(409, `${pr.repo}#${pr.number} is at ${short(v.headRefOid)}, not ${short(head)}; it moved since you looked, so nothing was done`);
+}
+
 // Whether a worker is live on the package: a session record that is alive.
 function liveWorker(fleet, issue) {
   const s = model.sessions(fleet).sessions.find(x => x.issue === issue);
@@ -105,6 +122,7 @@ module.exports = [
       const p = await packageOf(fleet, issue);
       const pr = seenPr(p, head, 'merge');
       refuseGitea(fleet, pr, 'merge it');
+      await refuseFork(fleet, pr, head, 'merged');
       const why = [];
       if (!pr.ready) why.push(pr.isDraft ? 'it is a draft' : 'its title does not start [READY]:');
       if (!pr.ci) why.push('no check result is known for its head');
@@ -134,6 +152,7 @@ module.exports = [
       const p = await packageOf(fleet, issue);
       const pr = seenPr(p, head, 'rerun checks on');
       refuseGitea(fleet, pr, 'rerun its checks');
+      await refuseFork(fleet, pr, head, 'rerun');
       return runExclusive(fleet, 'rerun-checks', async () => {
         const list = await gh(fleet, ['run', 'list', '--repo', pr.repo, '--commit', head, '--json', 'databaseId,conclusion,name', '--limit', '1000']);
         if (list.exit !== 0) return strip(list);
