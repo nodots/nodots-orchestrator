@@ -68,7 +68,7 @@ test('runAction posts to the action route with a JSON body', async () => {
 });
 
 test('runAction refuses an action U2.1 has no route for, and sends nothing', async () => {
-  await expect(runAction('one', 'merge', {})).rejects.toThrow('no action route "merge"');
+  await expect(runAction('one', 'delete-all', {})).rejects.toThrow('no action route "delete-all"');
   expect(posts()).toHaveLength(0);
 });
 

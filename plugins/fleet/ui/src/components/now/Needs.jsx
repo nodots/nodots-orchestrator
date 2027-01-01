@@ -5,6 +5,7 @@ import Chip from '@mui/material/Chip';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
+import ActionButton from '../actions/ActionButton.jsx';
 import { FleetDot } from '../FleetGroup.jsx';
 import { optionText } from '../unblock/UnblockWizard.jsx';
 import { localTime, relativeTime } from '../../time.js';
@@ -34,12 +35,28 @@ import { localTime, relativeTime } from '../../time.js';
 //   decide          its question and its options as buttons, the recommended
 //                   one first and marked
 //   latched         one button, which opens the wizard at the latch
-//   ci-red, merge, checks-unknown
-//                   a link to the PR; their buttons come in Phase 1 (A1.3)
-//   stalled         a button to the Workers view of its fleet
-//   blocker-unread  the text of the file
-// A read-only item (a peer's or a drop fleet's) has no button: its options are
-// text, with the machine it is decided on.
+//   merge           Merge (recommended) and Open PR
+//   ci-red          Send back to worker (recommended) and Rerun failed checks;
+//                   once sent back, `sent back, waits for the next cycle`
+//                   until the PR's head or the package's session changes
+//   stalled         Run cycle and Open worker
+//   blocker-unread  the text of the file, and Open worker (no Run cycle: a cycle
+//                   would relaunch a worker over a file nobody read)
+//   checks-unknown  a link to the PR
+// Every item with a PR keeps the link to it. Each button but the links goes
+// through a confirm dialog (components/actions/ActionButton.jsx).
+// A read-only item (a peer's or a drop fleet's), and a PR on Gitea, has no
+// button: its options are text, with the machine it is decided on.
+//
+//   sessions, configs  like packages, per fleet: the session marks that tell a
+//                      sent-back item from a worker's new attempt, and the
+//                      forges of the config (a Gitea PR has no button)
+//   sentBack           { <item key>: { head, session } } the items sent back
+//   onSettled          called with (item, action, { result } | { error }) when
+//                      the dialog of an action is closed after a run; the view
+//                      reads the packages again, fresh
+//   onBusy             called with true and false as an action dialog opens and
+//                      closes
 //
 // `Nothing needs you` is said only when there is no item, no fleet with a
 // failed read and no kept read. A fleet with a failed read is named with its
@@ -169,7 +186,95 @@ function UnreadBlocker({ item, blockers }) {
   );
 }
 
-function Item({ item, fleet, row, blockers, now, onDecide, onOpenWorkers }) {
+export const SENT_BACK = 'sent back, waits for the next cycle';
+
+// What a session of the package looks like now: changes when a worker is
+// launched (a new attempt) or the session moves on. '' for none.
+export function sessionMark(sessions, issue) {
+  const s = Array.isArray(sessions) ? sessions.find(x => x && x.issue === issue) : null;
+  return s ? `${s.id}:${s.attempt}:${s.status}` : '';
+}
+
+// Whether a fleet's forge is Gitea, as its config file names it. Not known is
+// not Gitea: the merge route itself refuses a Gitea PR with the reason.
+const isGitea = (config, repo) => {
+  const forges = config && config.raw && config.raw.forges;
+  const f = forges && Object.prototype.hasOwnProperty.call(forges, repo) ? forges[repo] : null;
+  return Boolean(f && f.type === 'gitea');
+};
+
+// Whether the item was sent back and nothing has changed since: the head and
+// the session are those it was sent back at.
+function isSent(sentBack, item, sessions) {
+  const mark = sentBack && sentBack[item.key];
+  if (!mark || !item.pr) return false;
+  return mark.head === item.pr.head && mark.session === sessionMark(sessions && sessions.sessions, item.issue);
+}
+
+const HEAD = /^[0-9a-f]{40}$/;
+const checksText = ci => (ci ? `${ci.state} (${ci.pass} pass, ${ci.fail} fail, ${ci.pending} pending)` : 'not known');
+const stampText = stamp => (!stamp ? 'no VERIFIED stamp' : stamp.current ? `VERIFIED stamp current (${stamp.suite})` : 'the VERIFIED stamp names an older commit');
+
+// What the merge dialog names: the PR, its head, its checks and its stamp.
+function MergeDetail({ pr, stamp }) {
+  return (
+    <Box component="dl" aria-label="Pull request" sx={{ m: 0, mt: 1, display: 'grid', gridTemplateColumns: 'max-content 1fr', columnGap: 2, rowGap: 0.5, overflowWrap: 'anywhere' }}>
+      <Typography component="dt" variant="body2" color="text.secondary">Pull request</Typography>
+      <Typography component="dd" variant="body2" sx={{ m: 0 }}>{`${pr.repo}#${pr.number}`}</Typography>
+      <Typography component="dt" variant="body2" color="text.secondary">Head</Typography>
+      <Typography component="dd" variant="body2" sx={{ m: 0 }}>{pr.head}</Typography>
+      <Typography component="dt" variant="body2" color="text.secondary">Checks</Typography>
+      <Typography component="dd" variant="body2" sx={{ m: 0 }}>{checksText(pr.ci)}</Typography>
+      <Typography component="dt" variant="body2" color="text.secondary">Stamp</Typography>
+      <Typography component="dd" variant="body2" sx={{ m: 0 }}>{stampText(stamp)}</Typography>
+    </Box>
+  );
+}
+
+// The buttons that clear an item (A1.3), or null when it has none: a peer's or
+// a drop fleet's item, a Gitea PR, or a PR with no head has links and no button.
+// The recommended one is first and contained.
+function Actions({ item, fleet, row, config, sent, onSettled, onBusy, onOpenWorkers }) {
+  if (item.readOnly || !fleet || fleet.peer || fleet.drop) return null;
+  const pr = item.pr;
+  const openWorker = typeof onOpenWorkers === 'function'
+    ? <Button size="small" variant={item.kind === 'blocker-unread' ? 'contained' : 'outlined'} onClick={() => onOpenWorkers(item.fleet)}>Open worker</Button>
+    : null;
+  const group = buttons => <Stack role="group" aria-label={`Actions of ${item.package ?? `issue ${item.issue}`}`} direction="row" sx={{ flexWrap: 'wrap', gap: 1, alignItems: 'flex-start' }}>{buttons}</Stack>;
+  const settled = action => answer => onSettled(item, action, answer);
+
+  if (item.kind === 'stalled') {
+    return group(
+      <>
+        <ActionButton fleetId={item.fleet} action="cycle" onSettled={settled('cycle')} onBusy={onBusy} buttonProps={{ size: 'small', variant: 'contained' }} />
+        {openWorker}
+      </>,
+    );
+  }
+  if (item.kind === 'blocker-unread') return openWorker ? group(openWorker) : null;
+
+  if ((item.kind !== 'merge' && item.kind !== 'ci-red') || !pr || typeof pr.head !== 'string' || !HEAD.test(pr.head) || !Number.isSafeInteger(item.issue)) return null;
+  if (isGitea(config, pr.repo)) return null;
+  const common = { fleetId: item.fleet, issue: item.issue, head: pr.head, subject: `${pr.repo}#${pr.number}`, onBusy };
+  if (item.kind === 'merge') {
+    const url = httpUrl(pr.url);
+    return group(
+      <>
+        <ActionButton {...common} onSettled={settled('merge')} action="merge" detail={<MergeDetail pr={pr} stamp={row && row.stamp} />} buttonProps={{ size: 'small', variant: 'contained' }} />
+        {url !== null && <Button size="small" variant="outlined" component="a" href={url} target="_blank" rel="noreferrer">Open PR</Button>}
+      </>,
+    );
+  }
+  if (sent) return <Typography variant="body2" color="text.secondary" data-part="sent-back">{SENT_BACK}</Typography>;
+  return group(
+    <>
+      <ActionButton {...common} onSettled={settled('send-back')} action="send-back" buttonProps={{ size: 'small', variant: 'contained' }} />
+      <ActionButton {...common} onSettled={settled('rerun-checks')} action="rerun-checks" buttonProps={{ size: 'small', variant: 'outlined' }} />
+    </>,
+  );
+}
+
+function Item({ item, fleet, row, config, sent, blockers, now, onDecide, onSettled, onBusy, onOpenWorkers }) {
   const pkg = packageText(item);
   const at = arose(item, row);
   const ago = relativeTime(at, now);
@@ -178,13 +283,10 @@ function Item({ item, fleet, row, blockers, now, onDecide, onOpenWorkers }) {
   const hasIssue = item.issue !== null && item.issue !== undefined;
 
   let action = null;
+  const actions = item.item ? null : <Actions item={item} fleet={fleet} row={row} config={config} sent={sent} onSettled={onSettled} onBusy={onBusy} onOpenWorkers={onOpenWorkers} />;
   if (item.item) action = <Decision item={item} fleet={fleet} onDecide={onDecide} />;
-  else if (item.kind === 'blocker-unread') action = <UnreadBlocker item={item} blockers={blockers} />;
-  else if (item.kind === 'stalled') {
-    action = typeof onOpenWorkers === 'function' && !item.readOnly
-      ? <Box><Button size="small" variant="outlined" onClick={() => onOpenWorkers(item.fleet)}>{`Open the Workers view of ${item.fleet}`}</Button></Box>
-      : null;
-  }
+  else if (item.kind === 'blocker-unread') action = <><UnreadBlocker item={item} blockers={blockers} />{actions}</>;
+  else action = actions;
 
   return (
     <Box
@@ -218,7 +320,7 @@ function Item({ item, fleet, row, blockers, now, onDecide, onOpenWorkers }) {
   );
 }
 
-export default function Needs({ items, unread, stale = false, fleets, packages, blockers, now, onDecide, onOpenWorkers, headingId }) {
+export default function Needs({ items, unread, stale = false, fleets, packages, sessions, configs, sentBack, blockers, now, onDecide, onSettled, onBusy, onOpenWorkers, headingId }) {
   if (typeof now !== 'number' || !Number.isFinite(now)) throw new TypeError(`Needs: now must be a time in milliseconds, got ${JSON.stringify(now)}`);
   if (!Array.isArray(items) || !Array.isArray(unread)) throw new TypeError('Needs: items and unread must be what ui/src/attention.js gives');
   const fleetOf = id => (Array.isArray(fleets) ? fleets.find(f => f && f.id === id) : null) || null;
@@ -241,9 +343,13 @@ export default function Needs({ items, unread, stale = false, fleets, packages, 
               item={item}
               fleet={fleetOf(item.fleet)}
               row={rowOf(packages, item)}
+              config={own(configs, item.fleet)}
+              sent={isSent(sentBack, item, own(sessions, item.fleet))}
               blockers={blockers}
               now={now}
               onDecide={onDecide}
+              onSettled={onSettled || (() => {})}
+              onBusy={onBusy}
               onOpenWorkers={onOpenWorkers}
             />
           ))}

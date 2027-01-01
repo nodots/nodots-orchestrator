@@ -73,7 +73,9 @@ export function send(method, path, body) {
 }
 
 // The fleet commands the UI runs, one route each (U2.1, src/ui/routes/actions.js).
-export const ACTIONS = ['dry-run', 'cycle', 'resume', 'close-check', 'close', 'reopen'];
+// merge, rerun-checks and send-back are the Now view's PR actions (A1.1, A1.2):
+// their body is { issue, head }, and send-back's adds { note }.
+export const ACTIONS = ['dry-run', 'cycle', 'resume', 'close-check', 'close', 'reopen', 'merge', 'rerun-checks', 'send-back'];
 
 // runAction(fleetId, action, body) -> the run's result:
 // { args, exit, signal, timedOut, truncated, cycleId?, report, stdoutTail, stderrTail, logError? }.
