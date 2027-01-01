@@ -43,7 +43,11 @@
 //   decide          every other inbox item. A `held` item is dropped while its
 //                   row's depsMerged is false: a package that waits for
 //                   another needs nobody yet.
-//   blocker-unread  a BLOCKER.md fleet does not recognize (recognized: false)
+//   blocker-unread  a BLOCKER.md fleet does not recognize (recognized: false),
+//                   unless its row is known and merged (merged, or status
+//                   cell:merged) or not OPEN: the file is then old, gives no
+//                   item and does not claim the issue. With no row the file is
+//                   all that is known, and it is an item.
 //   ci-red          an open ready PR, ci.fail > 0, no live session
 //   merge           an open ready PR, ci.state SUCCESS with no fail and no
 //                   pending, no live session, status neither
@@ -184,8 +188,11 @@ function fleetItems(fleet, { inboxItems, rows, sessions, config, blockers, now }
   if (sessions !== null && blockers !== null) {
     for (const b of blockers) {
       if (!b || b.recognized !== false || claimed.has(b.issue)) continue;
+      const known = byIssue.get(b.issue);
+      // A merged or closed package needs nobody for a file it left behind.
+      if (known && (known.merged === true || known.status === 'cell:merged' || known.state !== 'OPEN')) continue;
       claimed.add(b.issue);
-      const row = byIssue.get(b.issue) || { issue: b.issue, id: b.package ?? null, title: null, pr: null, lastActivity: null };
+      const row = known || { issue: b.issue, id: b.package ?? null, title: null, pr: null, lastActivity: null };
       ofRow('blocker-unread', row, `BLOCKER.md is not in a form fleet recognizes: ${b.path}`, { pr: null });
     }
   }

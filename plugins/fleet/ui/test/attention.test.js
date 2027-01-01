@@ -115,6 +115,16 @@ test('blocker-unread: a BLOCKER.md fleet does not recognize; a recognized one gi
   expect(kinds(one({ rows, files: [{ ...unread, recognized: true }] }))).toEqual([]);
 });
 
+test('blocker-unread: none for a merged package, open issue or closed; kept for an open unmerged one and for no row', () => {
+  const unread = { issue: 1, package: 'P1', path: '/w/BLOCKER.md', recognized: false, text: 'no header' };
+  const files = [unread];
+  expect(kinds(one({ rows: [row({ state: 'OPEN', merged: true })], files }))).toEqual([]);
+  expect(kinds(one({ rows: [row({ state: 'OPEN', status: 'cell:merged' })], files }))).toEqual([]);
+  expect(kinds(one({ rows: [row({ state: 'CLOSED' })], files }))).toEqual([]);
+  expect(kinds(one({ rows: [row({ state: 'OPEN', merged: false })], files }))).toEqual(['blocker-unread']);
+  expect(kinds(one({ rows: [], files }))).toEqual(['blocker-unread']);
+});
+
 test('ci-red: an open ready PR with a failed check and no live session', () => {
   const rows = [row({ pr: pr(RED) })];
   const [i] = attention(one({ rows, live: [session()] })).items;
