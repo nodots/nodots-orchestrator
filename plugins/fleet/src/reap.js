@@ -108,7 +108,8 @@ function ruleMatches(rule, tool, command) {
 // `//` form). A path that is not absolute keeps the bare tool name.
 function refusalRule(tool, command) {
   const file = String(command == null ? '' : command).trim();
-  if ((FILE_WRITERS.includes(tool) || tool === 'Read') && file.startsWith('/') && !/[()\0]/.test(file)) {
+  if ((FILE_WRITERS.includes(tool) || tool === 'Read') && file.startsWith('/') && !/[()\0*?[\]{}!\\\x00-\x1f\x7f]/.test(file)
+    && !file.split('/').some(seg => seg === '.' || seg === '..')) {
     return `${FILE_WRITERS.includes(tool) ? 'Edit' : 'Read'}(/${file})`;
   }
   if (tool !== 'Bash') return tool;

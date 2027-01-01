@@ -296,6 +296,15 @@ assert_eq 'Edit(//a/b.js) true false true' "$(RM Write /a/b.js 'Write|/a/b.js' '
 assert_eq 'Read(//a/b.js) true false' "$(RM Read /a/b.js 'Read|/a/b.js' 'Read|/a/c.js')" "H: a refused Read derives Read(//a/b.js)"
 assert_eq 'Write' "$(node -e "console.log(require('$SRC/reap.js').refusalRule('Write', 'rel/b.js'))")" "H: a refusal with no absolute path keeps the bare name"
 assert_eq 'Bash(ls -la *)' "$(node -e "console.log(require('$SRC/reap.js').refusalRule('Bash', 'ls -la'))")" "H: a Bash rule is as it was"
+# A path that is a pattern, holds a control character or a dot segment is not a rule for one file.
+for T in Write Read; do
+  for P in '/home/u/**' '/home/u/*.js' '/home/u/a?.js' '/home/u/[ab].js' '/home/u/{a,b}.js' '/home/u/!a.js' '/home/u/a\b.js' $'/home/u/a\nb.js' $'/home/u/a\tb.js' '/home/u/../x.js' '/home/u/./x.js' '/home/u/..'; do
+    assert_eq "$T" "$(node -e "console.log(require('$SRC/reap.js').refusalRule(process.argv[1], process.argv[2]))" "$T" "$P")" "H: a refused $T of $(printf '%q' "$P") keeps the bare tool name"
+  done
+  WANT='Edit(//home/u/my file.js)'; [ "$T" = Read ] && WANT='Read(//home/u/my file.js)'
+  assert_eq "$WANT" "$(node -e "console.log(require('$SRC/reap.js').refusalRule(process.argv[1], process.argv[2]))" "$T" '/home/u/my file.js')" "H: $T of a plain path with a space still gives its path rule"
+done
+assert_eq 'true true true false false' "$(node -e "const u = require('$SRC/unblock.js'); console.log(['Edit(//home/u/**)', 'Edit(//a/b?.js)', 'Edit(//a/[x].js)', 'Edit(//a/b.js)', 'Read(//a/**)'].map(r => u.writesFiles(r)).join(' '))")" "H: writesFiles is true for a recorded Edit rule holding a wildcard"
 RG() { node -e "const r = require('$SRC/reap.js'); console.log(r.ruleMatches(process.argv[1], 'Write', process.argv[2]) + ' ' + r.ruleMatches(process.argv[1], 'NotebookEdit', process.argv[2]))" "$@"; }
 assert_eq 'true true' "$(RG 'Edit(//a/**)' /a/x/y.js)" "H: Edit(//a/**) covers Write and NotebookEdit under /a"
 assert_eq 'false false' "$(RG 'Edit(//a/**)' /ab/y.js)" "H: and not a sibling directory"

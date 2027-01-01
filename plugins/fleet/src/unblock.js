@@ -349,6 +349,9 @@ const WRITERS = ['tee', 'cp', 'mv', 'rm', 'dd', 'truncate', 'install', 'ln', 'pa
 function writesFiles(rule) {
   // A bare file tool allows every file (A1.0b); one naming a path does not.
   if (/^\s*(?:Write|Edit|NotebookEdit)\s*$/.test(String(rule))) return true;
+  // An Edit rule whose path holds a pattern character covers many files.
+  const e = /^\s*Edit\((.*)\)\s*$/s.exec(String(rule));
+  if (e) return /[*?[\]{}!\\\x00-\x1f\x7f]/.test(e[1]) || e[1].split('/').some(seg => seg === '.' || seg === '..');
   const m = /^Bash\(\s*(\S+)(?:\s+(\S+))?/.exec(String(rule).trim());
   if (!m) return false;
   const program = m[1].replace(/[:)].*$/, '').replace(/^.*\//, '');
