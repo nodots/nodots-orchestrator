@@ -25,7 +25,7 @@
  *                                                       bin/fleet-ui.js as given (fleet ui --help)
  *   fleet unblock list [--json]                         the blocked items (parked asks, decision alarms, held
  *                                                       packages), each with its options and the recommended one
- *   fleet unblock apply --item <id> --option <key> [--note <text>] [--apply]
+ *   fleet unblock apply --item <id> --option <key> [--note <text>] [--allow <rule>]... [--apply]
  *                                                       the plan of one decision; dry run unless --apply
  *   fleet journal [--json] [--limit <n>] [--issue <n>] [--since <iso>]
  *                                                       the journal (<stateDir>/events.jsonl), oldest first, one
@@ -65,7 +65,7 @@ function parse(argv) {
     if (a.startsWith('--')) {
       const k = a.slice(2);
       const next = argv[i + 1];
-      if (['config', 'reason', 'issue', 'interval', 'target', 'out', 'host', 'item', 'option', 'note', 'limit', 'since'].includes(k)) { out.flags[k] = next; i++; if (k === 'config') out.configs.push(next); }
+      if (['config', 'reason', 'issue', 'interval', 'target', 'out', 'host', 'item', 'option', 'note', 'limit', 'since', 'allow'].includes(k)) { if (k === 'allow') (out.flags.allow = out.flags.allow || []).push(next); else out.flags[k] = next; i++; if (k === 'config') out.configs.push(next); }
       else out.flags[k] = true;
     } else out._.push(a);
   }
@@ -393,12 +393,13 @@ function main() {
     // src/unblock.js. An unknown flag is refused, never ignored: a mistyped
     // --apply would otherwise be a silent dry run.
     const sub = pos[1];
-    const allowed = sub === 'list' ? ['json', 'config'] : ['item', 'option', 'note', 'apply', 'config'];
+    const allowed = sub === 'list' ? ['json', 'config'] : ['item', 'option', 'note', 'allow', 'apply', 'config'];
     const unknown = Object.keys(flags).filter(k => !allowed.includes(k));
     const str = k => typeof flags[k] === 'string' && flags[k].trim() !== '' && !flags[k].includes('\0');
-    const USAGE = 'fleet unblock: usage: fleet unblock list [--json] | fleet unblock apply --item <id> --option <key> [--note <text>] [--apply]';
+    const USAGE = 'fleet unblock: usage: fleet unblock list [--json] | fleet unblock apply --item <id> --option <key> [--note <text>] [--allow <rule>]... [--apply]';
     if (unknown.length) process.stderr.write(`fleet unblock: unknown option ${unknown.map(k => `--${k}`).join(', ')}\n`);
-    const badApply = sub === 'apply' && (!str('item') || !str('option') || ('note' in flags && (typeof flags.note !== 'string' || flags.note.includes('\0'))));
+    const allowOk =!('allow' in flags) || (sub === 'apply' && Array.isArray(flags.allow) && flags.allow.every(r => typeof r === 'string' && r.trim() !== '' && !r.includes('\0') && !r.startsWith('--')));
+    const badApply = sub === 'apply' && (!allowOk || !str('item') || !str('option') || ('note' in flags && (typeof flags.note !== 'string' || flags.note.includes('\0'))));
     if (unknown.length || !['list', 'apply'].includes(sub) || pos.length !== 2 || badApply) { process.stderr.write(`${USAGE}\n`); process.exit(EXIT.usage); }
     const cfg = config(flags);
     const unblock = require('../src/unblock');
@@ -419,7 +420,7 @@ function main() {
       process.exit(EXIT.ok);
     }
     const file = path.resolve(flags.config || process.env.FLEET_CONFIG || 'fleet.config.json');
-    const r = unblock.apply(cfg, { item: flags.item, option: flags.option, note: flags.note, apply: Boolean(flags.apply), configFile: file }, deps);
+    const r = unblock.apply(cfg, { item: flags.item, option: flags.option, note: flags.note, allow: flags.allow || [], apply: Boolean(flags.apply), configFile: file }, deps);
     process.stdout.write(JSON.stringify(r.report, null, 2) + '\n');
     process.stderr.write(`fleet unblock: ${r.summary}\n`);
     process.exit(r.exit);

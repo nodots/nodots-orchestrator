@@ -312,8 +312,16 @@ R=$(post /api/fleets/fleet/unblock/apply '{"item":"held:6","option":"ready","not
 assert_eq 200 "$(printf '%s' "$R" | tail -n 1)" "POST apply: 200"
 assert_eq '["record","label"]|0' "$(printf '%s' "$R" | sed '$d' | js 'JSON.stringify(b.report.ran.map(s => s.step)) + "|" + b.exit')" "POST apply: the steps ran"
 assert_contains "$(writes)" "edit 6 +agent-ready" "POST apply: agent-ready added"
-assert_eq '["unblock-preview","unblock-apply"]' "$(node -e "console.log(JSON.stringify(require('fs').readFileSync('$FX/state/ui-actions.jsonl', 'utf8').trim().split('\n').map(l => JSON.parse(l).action)))")" "preview and apply are logged by the action runner"
-assert_contains "$(node -e "console.log(JSON.stringify(require('fs').readFileSync('$FX/state/ui-actions.jsonl', 'utf8').trim().split('\n').map(l => JSON.parse(l).args)[1]))")" '"--apply"' "the apply's argv carries --apply"
+assert_eq '["unblock-apply"]' "$(node -e "console.log(JSON.stringify(require('fs').readFileSync('$FX/state/ui-actions.jsonl', 'utf8').trim().split('\n').map(l => JSON.parse(l).action)))")" "apply is logged by the action runner; a preview, a dry run, takes no slot and is not"
+assert_contains "$(node -e "console.log(JSON.stringify(require('fs').readFileSync('$FX/state/ui-actions.jsonl', 'utf8').trim().split('\n').map(l => JSON.parse(l).args)[0]))")" '"--apply"' "the apply's argv carries --apply"
+for bad in '"allow":"x"' '"allow":[1]' '"allow":[""]' '"allow":["--apply"]'; do
+  R=$(post /api/fleets/fleet/unblock/apply "{\"item\":\"held:6\",\"option\":\"ready\",$bad}")
+  assert_eq 400 "$(printf '%s' "$R" | tail -n 1)" "POST apply with $bad: 400"
+done
+: > "$FX/gh/writes.log"
+R=$(post /api/fleets/fleet/unblock/apply '{"item":"alarm:escalation-cap#5","option":"hold","allow":["Bash(rm -rf *)"]}')
+assert_eq '200|64' "$(printf '%s' "$R" | tail -n 1)|$(printf '%s' "$R" | sed '$d' | js 'b.exit')" "POST apply with an allow on an item that is not an ask: the command's exit 64"
+assert_empty "$(writes)" "POST apply with a refused allow writes nothing"
 R=$(post /api/fleets/fleet/unblock/apply '{"item":"held:6"}')
 assert_eq 400 "$(printf '%s' "$R" | tail -n 1)" "POST apply without an option: 400"
 : > "$FX/gh/writes.log"

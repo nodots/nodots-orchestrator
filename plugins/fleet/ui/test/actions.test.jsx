@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import App from '../src/App.jsx';
 import Alarms from '../src/views/Alarms.jsx';
 import { runAction } from '../src/api.js';
@@ -136,12 +136,83 @@ test('a run with no report shows its exit code and stderr tail', async () => {
 });
 
 test('a refused action (409) shows the server\'s message', async () => {
-  actionAnswer = () => json(409, { error: 'fleet one: resume is running (started 2026-12-01T00:00:00.000Z); one action at a time' });
+  // A 409 that names no running action is an error; one that names it is waited for (below).
+  actionAnswer = () => json(409, { error: 'fleet one is closed' });
   await loadedApp();
   fireEvent.click(screen.getByRole('button', { name: 'Run cycle' }));
   const dialog = await screen.findByRole('dialog', { name: 'Run cycle' });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Run cycle' }));
-  expect(await within(dialog).findByText('POST /api/fleets/one/actions/cycle: 409 fleet one: resume is running (started 2026-12-01T00:00:00.000Z); one action at a time')).toBeTruthy();
+  expect(await within(dialog).findByText('POST /api/fleets/one/actions/cycle: 409 fleet one is closed')).toBeTruthy();
+  expect(posts()).toHaveLength(1);
+});
+
+// A1.0b: Run cycle waits for a cycle that runs, as an unblock apply does.
+const LOCK_TEXT = 'cycle 4242@host started 2026-12-31T10:00:00.000Z';
+const lockedCycle = () => json(200, { ...cycleResult, exit: 79, report: null, stderrTail: `fleet cycle: ${LOCK_TEXT} still holds the lock\n` });
+const advance = ms => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+async function openCycle(label = 'Run cycle') {
+  await loadedApp();
+  fireEvent.click(screen.getByRole('button', { name: label }));
+  const dialog = await screen.findByRole('dialog', { name: label });
+  fireEvent.click(within(dialog).getByRole('button', { name: label }));
+  return dialog;
+}
+
+test('a cycle that exits 79 twice and then 0 is sent three times, says what it waits for, and ends with its result', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const replies = [lockedCycle, lockedCycle, () => json(200, cycleResult)];
+    actionAnswer = () => replies.shift()();
+    const dialog = await openCycle();
+    expect(await within(dialog).findByText(new RegExp(`^Waiting for ${LOCK_TEXT} to end`))).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(within(dialog).getByText(/waited 0:0\d/)).toBeTruthy();
+    expect(posts()).toHaveLength(1);
+    await advance(5000);
+    expect(posts()).toHaveLength(2);
+    await advance(5000);
+    expect(await within(dialog).findByRole('region', { name: 'Result' })).toBeTruthy();
+    expect(posts()).toHaveLength(3);
+    await advance(30000);
+    expect(posts()).toHaveLength(3);
+  } finally { vi.useRealTimers(); }
+});
+
+test('a 409 that names a running action is waited for too', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const replies = [() => json(409, { error: 'fleet one: resume is running (started 2026-12-31T10:00:00.000Z); one action at a time' }), () => json(200, cycleResult)];
+    actionAnswer = () => replies.shift()();
+    const dialog = await openCycle();
+    expect(await within(dialog).findByText(/^Waiting for resume \(started 2026-12-31T10:00:00.000Z\) to end/)).toBeTruthy();
+    await advance(5000);
+    expect(await within(dialog).findByRole('region', { name: 'Result' })).toBeTruthy();
+    expect(posts()).toHaveLength(2);
+  } finally { vi.useRealTimers(); }
+});
+
+test('Cancel stops the wait of a cycle: nothing more is sent', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    actionAnswer = lockedCycle;
+    const dialog = await openCycle();
+    await within(dialog).findByText(new RegExp(`^Waiting for ${LOCK_TEXT}`));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await advance(30000);
+    expect(posts()).toHaveLength(1);
+  } finally { vi.useRealTimers(); }
+});
+
+test('a dry run that meets a cycle is sent once, and shows the answer', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    actionAnswer = lockedCycle;
+    const dialog = await openCycle('Dry run');
+    const result = await within(dialog).findByRole('region', { name: 'Result' });
+    expect(within(result).getByText('Exit code 79')).toBeTruthy();
+    await advance(30000);
+    expect(posts()).toHaveLength(1);
+  } finally { vi.useRealTimers(); }
 });
 
 test('a finished action reloads the fleet\'s packages', async () => {

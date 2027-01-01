@@ -72,12 +72,27 @@ function prFor(session, pulls) {
 // space and more (so `Bash(ps *)` does not match `psql`); `Bash(<exact>)`
 // matches that command only. Used by F0.9 to decide whether a rule approves a
 // refused command.
+//
+// A path rule (A1.0b) is `Edit(//<path>)` or `Read(//<path>)`: the `//` is
+// Claude Code's absolute form, a leading slash of the path itself after the
+// rule's own. One that ends `/**` covers everything under that directory. An
+// `Edit(...)` rule covers Write and NotebookEdit; a bare tool name matches as
+// above.
+const FILE_WRITERS = ['Write', 'Edit', 'NotebookEdit'];
 function ruleMatches(rule, tool, command) {
   const m = /^([A-Za-z_][\w-]*)(?:\(([\s\S]*)\))?$/.exec(String(rule).trim());
-  if (!m || m[1] !== tool) return false;
+  if (!m) return false;
+  const covers = m[1] === tool || (m[1] === 'Edit' && FILE_WRITERS.includes(tool));
+  if (!covers) return false;
   if (m[2] === undefined) return true;
   const cmd = String(command == null ? '' : command).trim();
   const spec = m[2].trim();
+  if (m[1] === 'Edit' || m[1] === 'Read') {
+    if (!spec.startsWith('//')) return cmd === spec;
+    const abs = spec.slice(1);
+    if (abs.endsWith('/**')) { const dir = abs.slice(0, -3); return cmd.startsWith(`${dir}/`); }
+    return cmd === abs;
+  }
   const prefix = spec.endsWith(':*') ? spec.slice(0, -2) : spec.endsWith(' *') ? spec.slice(0, -2) : null;
   if (prefix === null) return cmd === spec;
   const p = prefix.trim();
@@ -87,7 +102,15 @@ function ruleMatches(rule, tool, command) {
 // The narrowest prefix rule that would have allowed a refused use:
 // `Bash(<first two words> *)`, `Bash(<word>)` for a one-word command, and the
 // bare tool name for any other tool.
+//
+// A refused Write, Edit or NotebookEdit gives `Edit(/<path>)`, a refused Read
+// `Read(/<path>)`, where the path is absolute (its own leading slash makes the
+// `//` form). A path that is not absolute keeps the bare tool name.
 function refusalRule(tool, command) {
+  const file = String(command == null ? '' : command).trim();
+  if ((FILE_WRITERS.includes(tool) || tool === 'Read') && file.startsWith('/') && !/[()\0]/.test(file)) {
+    return `${FILE_WRITERS.includes(tool) ? 'Edit' : 'Read'}(/${file})`;
+  }
   if (tool !== 'Bash') return tool;
   const words = String(command == null ? '' : command).trim().split(/\s+/).filter(Boolean);
   return words.length <= 1 ? `Bash(${words[0] || ''})` : `Bash(${words.slice(0, 2).join(' ')} *)`;

@@ -78,6 +78,8 @@ test('VN3-1: the hold previews the record alone; under a held lock Apply is clic
   const applies = () => fleet.calls().filter(c => c.includes('--apply'));
   await expect(apply).toBeEnabled();
   await apply.click();
+  // Apply runs in the background: the wizard moves to the next open step; this spec watches the ask.
+  await wizard.getByRole('tab', { name: 'VN3-1', exact: true }).click();
   await expect(ask.getByText(`Waiting for ${holder} to end`)).toBeVisible({ timeout: 30_000 });
   await expect(ask.getByRole('button', { name: 'Cancel' })).toBeVisible();
   await expect(apply).toBeDisabled();
