@@ -160,13 +160,13 @@ test('All fleets: Workers, Alarms and Cycles group by fleet, and the peer group 
   expect(within(pa).queryAllByRole('button')).toEqual([]);
 
   fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Cycles' }));
-  expect(await within(await group('one')).findByRole('region', { name: 'Counts per cycle' })).toBeTruthy();
-  expect(within(await group('one')).queryByRole('list', { name: 'Cycle records' })).toBeNull();
-  const pc = await group(peer.id);
-  expect(pc.textContent).toContain('its cycle records are on its own machine');
-  expect(within(pc).queryByRole('region', { name: 'Cycle C-peer' })).toBeNull();
-  expect(within(pc).queryByRole('region', { name: 'Counts per cycle' })).toBeNull();
-  expect(within(pc).queryAllByRole('button')).toEqual([]);
+  // Cycles: one set of charts over the fleets, not a group per fleet; the peer is named, not charted.
+  const charts = await screen.findAllByRole('region', { name: 'Counts per cycle' });
+  expect(charts).toHaveLength(1);
+  expect(screen.queryByRole('region', { name: 'fleet one' })).toBeNull();
+  expect(screen.queryByRole('list', { name: 'Cycle records' })).toBeNull();
+  expect(screen.getByText(new RegExp(`not in the charts: ${peer.id}`))).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Cycle C-peer' })).toBeNull();
 });
 
 test('All fleets: Config switches between fleets, and the peer\'s is read-only', async () => {

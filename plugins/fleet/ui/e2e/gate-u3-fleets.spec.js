@@ -141,24 +141,28 @@ test('All fleets: two lanes, and the cross-program edge from the epic line', asy
   expect(errors).toEqual([]);
 });
 
-test('All fleets: the peer has no chart, only its one-line note', async ({ page }) => {
+test('All fleets: the peer is not in the charts, and the page says so', async ({ page }) => {
   const errors = watchErrors(page);
   await openAll(page, 'Cycles');
-  const peer = group(page, PEER);
-  await expect(peer).toContainText('its cycle records are on its own machine');
-  await expect(peer.getByRole('region', { name: `Cycle ${cycleId}` })).toHaveCount(0);
-  await expect(peer.getByRole('region', { name: 'Counts per cycle' })).toHaveCount(0);
-  await expect(peer.getByRole('button')).toHaveCount(0);
+  await expect(page.getByText(`not in the charts: ${PEER}`)).toBeVisible();
+  await expect(page.getByRole('region', { name: `Cycle ${cycleId}` })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Counts per cycle' })).toHaveCount(1);
+  await expect(page.getByRole('region', { name: `fleet ${PEER}`, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Counts per cycle' }).getByRole('button')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
 test('All fleets: the peer has no action button in any view', async ({ page }) => {
   const errors = watchErrors(page);
-  for (const view of ['Workers', 'Alarms', 'Cycles']) {
+  for (const view of ['Workers', 'Alarms']) {
     await openAll(page, view);
     await expect(group(page, LOCAL)).toBeVisible();
     await expect(group(page, PEER).getByRole('button')).toHaveCount(0);
   }
+  // Cycles is one set of charts, not a group per fleet: no button at all.
+  await openAll(page, 'Cycles');
+  await expect(page.getByRole('region', { name: 'Counts per cycle' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Counts per cycle' }).getByRole('button')).toHaveCount(0);
   // A goto to the same URL changes only its hash, so the page keeps All fleets: pick each fleet.
   const bar = page.getByRole('banner');
   await pickFleet(page, LOCAL);

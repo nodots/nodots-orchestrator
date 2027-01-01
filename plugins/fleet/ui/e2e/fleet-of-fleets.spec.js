@@ -206,19 +206,19 @@ test('All fleets: Alarms group by fleet, and the peer has no action button', asy
   expect(errors).toEqual([]);
 });
 
-test('All fleets: Cycles group by fleet, and the peer has no action button', async ({ page }) => {
+test('All fleets: Cycles is one set of charts over the fleets, and the peer is named, not charted', async ({ page }) => {
   const errors = watchErrors(page);
   await openAll(page, 'Cycles');
-  const local = group(page, LOCAL);
-  const peer = group(page, PEER);
-  const chart = local.getByRole('region', { name: 'Counts per cycle' });
+  // One set of charts: the local fleet's five records, the peer adds none.
+  const chart = page.getByRole('region', { name: 'Counts per cycle' });
+  await expect(chart).toHaveCount(1);
   await expect(chart.getByRole('figure', { name: 'Queued' }).getByTestId('point')).toHaveCount(5);
-  await expect(local.getByRole('list', { name: 'Cycle records' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: `fleet ${LOCAL}`, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Cycle records' })).toHaveCount(0);
 
-  await expect(peer).toContainText('its cycle records are on its own machine');
-  await expect(peer.getByRole('region', { name: /^Cycle / })).toHaveCount(0);
-  await expect(peer.getByRole('region', { name: 'Counts per cycle' })).toHaveCount(0);
-  await expect(peer.getByRole('button')).toHaveCount(0);
+  await expect(page.getByText(`not in the charts: ${PEER}`)).toBeVisible();
+  await expect(page.getByRole('region', { name: /^Cycle / })).toHaveCount(0);
+  await expect(chart.getByRole('button')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

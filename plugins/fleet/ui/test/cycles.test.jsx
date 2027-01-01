@@ -124,3 +124,70 @@ test('a fleet with no cycle records says so, with no chart', async () => {
   expect(await screen.findByText('no cycle records yet')).toBeTruthy();
   expect(screen.queryAllByRole('figure')).toEqual([]);
 });
+
+// All fleets (A1.5): one set of charts, each point the sum over fleets.
+const entry = (id, over = {}) => ({ fleet: { id, peer: false, repo: 'acme/host', epic: 1 }, status: 'ok', data: { packages: [] }, ...over });
+const rec = (cycleId, at, counts) => record({ cycleId, at, counts: { open: 0, ...counts } });
+// Newest first, per fleet. Time order: one-1, two-1, one-2, two-2.
+const byFleet = {
+  one: [
+    rec('one-2', '2026-12-02T08:00:00.000Z', { queued: 5, active: 1, merged: 2, awaitingReview: 0, blocked: 0 }),
+    rec('one-1', '2026-12-01T08:00:00.000Z', { queued: 4, active: 2, merged: 1, awaitingReview: 0, blocked: 0 }),
+  ],
+  two: [
+    rec('two-2', '2026-12-03T08:00:00.000Z', { queued: 7, active: 1, merged: 3, awaitingReview: 0, blocked: 0 }),
+    rec('two-1', '2026-12-01T12:00:00.000Z', { queued: 10, active: 3, merged: 0, awaitingReview: 0, blocked: 0 }),
+  ],
+};
+const titles = fig => within(fig).getAllByTestId('point').map(p => p.querySelector('title').textContent);
+
+test('All fleets: one set of charts, each point the sum of each fleet\'s newest counts at that time', async () => {
+  fetchMock.mockImplementation(async (path) => {
+    const m = /^\/api\/fleets\/([^/]+)\/cycles$/.exec(path);
+    return m && byFleet[m[1]] ? new Response(JSON.stringify({ cycles: byFleet[m[1]] }), { status: 200 }) : new Response('{}', { status: 404 });
+  });
+  render(<Cycles all={[entry('one'), entry('two')]} />);
+  const chart = await screen.findByRole('region', { name: 'Counts per cycle' });
+  expect(screen.getAllByRole('region', { name: 'Counts per cycle' })).toHaveLength(1);
+  const figs = within(chart).getAllByRole('figure');
+  expect(figs.map(f => f.getAttribute('aria-label'))).toEqual(['Merged', 'Awaiting review', 'Active', 'Blocked', 'Queued']);
+  // one-1 alone; two joins at two-1; one-2 replaces one-1; two-2 replaces two-1.
+  expect(titles(figs[4])).toEqual(['one one-1, total: 4', 'two two-1, total: 14', 'one one-2, total: 15', 'two two-2, total: 12']);
+  expect(titles(figs[2])).toEqual(['one one-1, total: 2', 'two two-1, total: 5', 'one one-2, total: 4', 'two two-2, total: 2']);
+  expect(titles(figs[0])).toEqual(['one one-1, total: 1', 'two two-1, total: 1', 'one one-2, total: 2', 'two two-2, total: 5']);
+  expect(screen.getByTestId('charts-scope').textContent).toBe('Total over one, two.');
+});
+
+test('All fleets: one fleet\'s read fails; its error is shown and the charts cover the other', async () => {
+  fetchMock.mockImplementation(async (path) => (path === '/api/fleets/one/cycles'
+    ? new Response(JSON.stringify({ cycles: byFleet.one }), { status: 200 })
+    : new Response(JSON.stringify({ error: 'cycle record x is not JSON' }), { status: 500 })));
+  render(<Cycles all={[entry('one'), entry('two')]} />);
+  expect(await screen.findByText('fleet two: GET /api/fleets/two/cycles: 500 cycle record x is not JSON')).toBeTruthy();
+  const chart = screen.getByRole('region', { name: 'Counts per cycle' });
+  expect(titles(within(chart).getByRole('figure', { name: 'Queued' }))).toEqual(['one one-1, total: 4', 'one one-2, total: 5']);
+  expect(screen.getByTestId('charts-scope').textContent).toBe('Total over one. Left out: two (unreadable).');
+});
+
+test('All fleets: two fleets with the same cycle id are two points', async () => {
+  const same = id => [rec('C-1', id === 'one' ? '2026-12-01T08:00:00.000Z' : '2026-12-01T09:00:00.000Z', { queued: id === 'one' ? 1 : 2, active: 0, merged: 0, awaitingReview: 0, blocked: 0 })];
+  fetchMock.mockImplementation(async path => new Response(JSON.stringify({ cycles: same(/fleets\/(\w+)\//.exec(path)[1]) }), { status: 200 }));
+  render(<Cycles all={[entry('one'), entry('two')]} />);
+  const chart = await screen.findByRole('region', { name: 'Counts per cycle' });
+  expect(titles(within(chart).getByRole('figure', { name: 'Queued' }))).toEqual(['one C-1, total: 1', 'two C-1, total: 3']);
+});
+
+test('All fleets: a record with no count adds nothing, never 0; a peer is named and not read', async () => {
+  fetchMock.mockImplementation(async (path) => {
+    const m = /^\/api\/fleets\/([^/]+)\/cycles$/.exec(path);
+    if (m[1] === 'one') return new Response(JSON.stringify({ cycles: [record({ cycleId: 'n', at: '2026-12-02T00:00:00.000Z', counts: {} })] }), { status: 200 });
+    return new Response(JSON.stringify({ cycles: byFleet.two }), { status: 200 });
+  });
+  const peer = entry('gh', { fleet: { id: 'gh', peer: true, repo: 'acme/x', epic: 2 } });
+  render(<Cycles all={[entry('one'), entry('two'), peer]} />);
+  const chart = await screen.findByRole('region', { name: 'Counts per cycle' });
+  expect(titles(within(chart).getByRole('figure', { name: 'Queued' }))).toEqual(['two two-1, total: 10', 'one n, total: 10', 'two two-2, total: 7']);
+  expect(fetchMock.mock.calls.map(c => c[0])).not.toContain('/api/fleets/gh/cycles');
+  expect(screen.getByText(/has no cycle records here, so it is not in the charts: gh/)).toBeTruthy();
+  expect(screen.getByTestId('charts-scope').textContent).toBe('Total over one, two. Left out: gh (a peer).');
+});
