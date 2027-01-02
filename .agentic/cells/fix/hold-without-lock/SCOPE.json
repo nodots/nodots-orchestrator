@@ -1,0 +1,44 @@
+{
+  "feature": "hold-without-lock",
+  "project": "nodots-orchestrator",
+  "branch": "fix/hold-without-lock",
+  "baseBranch": "development",
+  "allowedPaths": [
+    "plugins/fleet/src/unblock.js",
+    "plugins/fleet/src/journal.js",
+    "plugins/fleet/ui/src/components/unblock/UnblockWizard.jsx",
+    "plugins/fleet/ui/test/unblock-wizard.test.jsx",
+    "plugins/fleet/ui/e2e/unblock*.js",
+    "plugins/fleet/tests/**"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/store.js",
+    "plugins/fleet/src/cycle.js",
+    "plugins/fleet/ui/src/views/**",
+    "plugins/fleet/ui/package.json",
+    "plugins/fleet/ui/package-lock.json",
+    "plugins/fleet/ui/dist/**",
+    "plugins/fleet/src/ui/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/README.md",
+    "plugins/fleet/CONFIG.md",
+    "plugins/fleet/skills/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**",
+    "RELEASE-NOTES.md"
+  ],
+  "dependsOn": [],
+  "estimatedScope": "holds skip the lock",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test",
+    "window": "default",
+    "agents": []
+  }
+}
