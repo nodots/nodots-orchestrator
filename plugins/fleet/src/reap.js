@@ -127,13 +127,13 @@ function refusalCommand(input) {
   return null;
 }
 
-// readRefused(logPath, fromByte) -> [{ tool, command, rule }] | null
+// lastResult(logPath, fromByte) -> the run's `result` event | null
 // The session log holds claude's JSON (one object, or stream-json events one
 // per line) mixed with its stderr and fleet's own lines, and a same-attempt
 // relaunch appends to it; so only the bytes from fromByte are read, and the
 // last line there that parses as a `result` event is the one used. null when
-// this run wrote no such line (a crash, a kill): nothing to record.
-function readRefused(logPath, fromByte = 0) {
+// this run wrote no such line (a crash, a kill).
+function lastResult(logPath, fromByte = 0) {
   let buf;
   try { buf = fs.readFileSync(logPath); } catch { return null; }
   const lines = buf.subarray(Math.min(fromByte, buf.length)).toString('utf8').split('\n');
@@ -145,6 +145,27 @@ function readRefused(logPath, fromByte = 0) {
     try { ev = JSON.parse(t); } catch { continue; }
     if (ev && ev.type === 'result') result = ev;
   }
+  return result;
+}
+
+// authFailure(result) -> the CLI's message | null
+// A run that could not authenticate is the host's fault, not the package's
+// (#165): an API error on the first turn that cost nothing, and that the
+// status (401, 403) or the message says is about authentication. The message
+// alone is not enough, since a worker may write about a login; the first three
+// alone are not either, since a prompt the API refuses looks the same.
+const AUTH_TEXT = /authenticat|oauth|api key|\/login|not logged in/i;
+function authFailure(result) {
+  if (!result || result.is_error !== true || result.terminal_reason !== 'api_error') return null;
+  if (result.total_cost_usd !== 0 || !(result.num_turns <= 1)) return null;
+  const text = typeof result.result === 'string' ? result.result.replace(/\s+/g, ' ').trim() : '';
+  if (![401, 403].includes(Number(result.api_error_status)) && !AUTH_TEXT.test(text)) return null;
+  return (text || `API error ${result.api_error_status}`).slice(0, 300);
+}
+
+// refusedIn(result) -> [{ tool, command, rule }] | null: what the run's
+// permission rules refused; null without a result.
+function refusedIn(result) {
   if (!result) return null;
   const out = [];
   const seen = new Set();
@@ -159,10 +180,13 @@ function readRefused(logPath, fromByte = 0) {
   return out;
 }
 
+function readRefused(logPath, fromByte = 0) { return refusedIn(lastResult(logPath, fromByte)); }
+
 // classify(session, facts) -> { outcome, detail, next }
-//   outcome: pr | parked | stopped | escalate | relaunch | vanished
+//   outcome: pr | parked | stopped | escalate | relaunch | vanished | auth
 //   next:    'escalate' | 'relaunch' | null
-// Pure: facts = { exitCode, blocker, pr, logEmpty, livedMs, lastWriteMs, logBytes }
+// Pure: facts = { exitCode, blocker, pr, logEmpty, livedMs, lastWriteMs, logBytes, auth }
+//   auth:        authFailure's message, or null
 //   livedMs:     launch to now, the most the process can have lived
 //   lastWriteMs: launch to its last log write, the least it lived (0 if none)
 //   logBytes:    what this run wrote to the log
@@ -181,6 +205,10 @@ function readRefused(logPath, fromByte = 0) {
 // file. The stop removed agent-ready, so the cycle holds the relaunch until a
 // coordinator puts the label back. A PR or a BLOCKER.md the worker left first
 // still wins.
+//
+// auth: the worker's CLI could not authenticate. A relaunch at the same attempt
+// and tier, not an escalation; the cycle latches the fleet on it, so the
+// relaunch waits for `fleet resume`.
 //
 // parked with a PR: a worker that opened its PR and then committed a
 // BLOCKER.md with a known Kind is parked, so `fleet unblock list` (which reads
@@ -224,6 +252,7 @@ function classify(session, facts) {
   if (session.status === 'launching' || (facts.logEmpty && facts.exitCode === null)) {
     return { outcome: 'relaunch', detail: 'process never ran (crash before or at spawn)', next: 'relaunch', reason: 'crash-before-run' };
   }
+  if (facts.auth && !session.killedAt) return { outcome: 'auth', detail: `the worker could not authenticate: ${facts.auth}`, next: 'relaunch', reason: 'worker-auth' };
   if (facts.exitCode === 0) return { outcome: 'escalate', detail: 'exit 0 with no PR and no BLOCKER.md', next: 'escalate', reason: 'silent' };
   if (facts.exitCode === 143 || session.killedAt) return { outcome: 'escalate', detail: `killed on timeout (exit ${facts.exitCode})`, next: 'escalate', reason: 'timeout' };
   return { outcome: 'escalate', detail: `exit ${facts.exitCode === null ? 'unknown' : facts.exitCode} with no PR and no BLOCKER.md`, next: 'escalate', reason: `exit:${facts.exitCode === null ? 'unknown' : facts.exitCode}` };
@@ -313,9 +342,13 @@ function reap(cfg, state, pulls, now = Date.now(), blockerOnBranch = null) {
     // A same-attempt relaunch appends to the same log, so this run's bytes are
     // the size now less the size when this attempt last vanished.
     const prior = ((state.vanished || {})[session.id] || []).filter(v => v.attempt === session.attempt && v.logPath === session.logPath).pop();
-    const runBytes = Math.max(0, logSize - (prior ? prior.logSize : 0));
+    // The launch records the size it started at; a record without one is from
+    // an earlier release.
+    const from = Math.max(prior ? prior.logSize : 0, session.logStart || 0);
+    const runBytes = Math.max(0, logSize - from);
     // What the run's permission rules refused (F0.8), from this run's bytes only.
-    const refused = log ? readRefused(session.logPath, prior ? prior.logSize : 0) : null;
+    const result = log ? lastResult(session.logPath, from) : null;
+    const refused = refusedIn(result);
     if (refused) session.refused = refused;
     const facts = {
       exitCode: readExit(session.exitPath),
@@ -325,6 +358,7 @@ function reap(cfg, state, pulls, now = Date.now(), blockerOnBranch = null) {
       livedMs: now - started,
       lastWriteMs: runBytes > 0 ? log.mtimeMs - started : 0,
       logBytes: runBytes,
+      auth: authFailure(result),
     };
     const c = classify(session, facts);
     // Two vanishings of one package inside sessionTimeoutMinutes hold it: a
@@ -346,10 +380,10 @@ function reap(cfg, state, pulls, now = Date.now(), blockerOnBranch = null) {
     session.outcome = c.outcome;
     session.exitCode = facts.exitCode;
     session.endedAt = new Date(now).toISOString();
-    reaped.push({ issue: session.issue, id: session.id, attempt: session.attempt, tier: session.tier, ...c });
+    reaped.push({ issue: session.issue, id: session.id, attempt: session.attempt, tier: session.tier, ...c, ...(c.outcome === 'auth' ? { logPath: session.logPath, failedAt: new Date(log.mtimeMs).toISOString() } : {}) });
     if (c.next) requests.push({ session, next: c.next, reason: c.reason });
   }
   return { live, reaped, requests };
 }
 
-module.exports = { reap, classify, blockerFor, blockerCandidates, prFor, readExit, groupAlive, ruleMatches, refusalRule, readRefused, KINDS };
+module.exports = { reap, classify, blockerFor, blockerCandidates, prFor, readExit, groupAlive, ruleMatches, refusalRule, readRefused, authFailure, KINDS };

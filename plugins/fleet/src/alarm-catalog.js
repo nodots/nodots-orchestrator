@@ -28,7 +28,7 @@
  *                        answers a generic fix entry with known: false.
  */
 
-const HALT = new Set(['latched', 'verify-not-reverted', 'config-invalid', 'fleet-closed']);
+const HALT = new Set(['latched', 'verify-not-reverted', 'worker-auth', 'config-invalid', 'fleet-closed']);
 const DECISION = new Set(['escalation-cap', 'blocker-overdue', 'label-foreign-actor']);
 
 // Not the operator's to answer: NOT_NOTICED in src/notify.js without latched.
@@ -50,7 +50,7 @@ const HOLD = new Set([
 
 // Raised with no issue: the alarm is about the fleet or a target, not a package.
 const FLEET_SCOPED = new Set([
-  'latched', 'fleet-closed', 'config-invalid', 'locked', 'login-failed', 'no-movement',
+  'latched', 'fleet-closed', 'config-invalid', 'worker-auth', 'locked', 'login-failed', 'no-movement',
   'sync-failed', 'sync-label-write-failed', 'assign-failed', 'assign-label-write-failed',
   'issues-failed', 'pulls-failed', 'ready-list-failed', 'ready-label-write-failed',
   'epic-edit-failed', 'report-post-failed',
@@ -122,7 +122,7 @@ for (const stage of ['base-ref', 'branch-exists', 'clone', 'commit', 'fetch', 'l
 
 const ENTRIES = {
   'latched': fix(
-    'Consecutive cycles without movement reached the limit (three by default), or a verifier run left the lab unreverted. The runtime stops starting cycles.',
+    'Consecutive cycles without movement reached the limit (three by default), a verifier run left the lab unreverted, or a worker could not authenticate. The runtime stops starting cycles.',
     'Read the last reports, then fleet resume --reason "<what you concluded>".'),
   'fleet-closed': fix(
     'The fleet is closed: fleet close ran, or its epic issue is closed. The cycle ran nothing and exits 80; a daemon stops cycling the config.',
@@ -130,6 +130,9 @@ const ENTRIES = {
   'verify-not-reverted': fix(
     'A verifier run finished without reverting the lab, so the lab may still hold that PR\'s change. The fleet is latched: nothing launches or verifies.',
     'Restore the lab, then fleet resume --reason "<what you restored>".'),
+  'worker-auth': fix(
+    'A worker\'s claude CLI could not authenticate on the host the detail names, so no launch there can work. The fleet is latched: nothing launches. The package keeps its tier and its maxEscalations budget.',
+    'Log the CLI back in on that host (claude auth login), then fleet resume --reason "<what you did>"; the package is relaunched.'),
   'config-invalid': fix(
     'A target\'s .claude/standards.json has a review policy and fleet.config.json has no reviewers, or fleet\'s own login is not in coordinators. Nothing ran after the sync, and the cycle exits 64.',
     'Add a reviewer to fleet.config.json, or add fleet\'s login to coordinators (or run fleet as a coordinator account), as the detail names.'),

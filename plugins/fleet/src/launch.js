@@ -631,11 +631,19 @@ function launch(cfg, tracker, store, req, persist) {
   const prompt = buildPrompt(cfg, { issue: req.issue, id: req.id, sc: req.sc, workerId: req.workerId, target, attempt, reason: req.reason, handoffPresent, worktree: prep.worktree, standards: worktreeStandards });
   const args = buildArgs(cfg, { prompt, tier: req.tier, sessionId, terminal: cfg.workerTerminal, target, packageAllow: req.packageAllow });
 
+  // A relaunch at the same attempt appends to that attempt's log and would be
+  // judged by its exit file: record where this run's log starts, and take the
+  // earlier run's exit file away.
+  const logPath = store.logPath(req.issue.number, attempt);
+  const exitPath = store.exitPath(req.issue.number, attempt);
+  const logStart = fs.existsSync(logPath) ? fs.statSync(logPath).size : 0;
+  fs.rmSync(exitPath, { force: true });
+
   const record = {
     issue: req.issue.number, id: req.id, worker: req.workerId, mode, target: target.repo,
     branch: req.sc.branch, worktree: prep.worktree, attempt, tier: req.tier || 'default',
     sessionId, pid: null, procStart: null, ci: ciRecord, standards,
-    logPath: store.logPath(req.issue.number, attempt), exitPath: store.exitPath(req.issue.number, attempt),
+    logPath, exitPath, logStart,
     startedAt: new Date().toISOString(), launchHeadSha: prep.headSha,
     issueHash: crypto.createHash('sha256').update(`${req.issue.title}\n${req.issue.body || ''}`).digest('hex'),
     status: 'launching', outcome: null, termSentAt: null,
