@@ -16,7 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { run, spawnDetached, spawnTmux, processStart } = require('./exec');
+const { run, fetchOrigin, spawnDetached, spawnTmux, processStart } = require('./exec');
 const { defaultColor } = require('./palette');
 const scope = require('./scope');
 const trust = require('./trust');
@@ -445,7 +445,7 @@ function prepareWorktree(cfg, tracker, { target, id, sc, identity }) {
   const as = commitAs(who);
   const commit = (args, cwd) => run(git, ['-C', cwd, ...as.args, 'commit', ...args], { timeoutMs: 120000, env: as.env });
 
-  const f = g(['fetch', 'origin', '--prune']);
+  const f = fetchOrigin(g);
   if (f.status !== 0) return { ok: false, stage: 'fetch', error: f.error || f.stderr.trim() };
 
   const exists = tracker.remoteBranchExists(target.localPath, sc.branch);
