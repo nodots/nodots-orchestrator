@@ -108,46 +108,76 @@ test('the chart has one point per record, and the page has no list, no filter an
 
 const SERIES_NAMES = ['Merged', 'Awaiting review', 'Active', 'Blocked', 'Queued'];
 
-// The chart figures' boxes, in series order, once the view has its records.
-async function figureBoxes(page) {
+// The cards' boxes, in series order, once the view has its records.
+async function cardBoxes(page) {
   await openCycles(page);
   const chart = page.getByRole('region', { name: 'Counts per cycle' });
   await expect(chart.getByRole('figure')).toHaveCount(SERIES_NAMES.length);
   const boxes = [];
-  for (const name of SERIES_NAMES) {
-    const figure = chart.getByRole('figure', { name });
-    boxes.push({ figure: await figure.boundingBox(), baseline: await figure.getByTestId('baseline').boundingBox() });
-  }
+  for (const name of SERIES_NAMES) boxes.push(await chart.getByRole('figure', { name }).boundingBox());
   return boxes;
 }
 
-test('at 1920 px the charts fill the content width, two to a row', async ({ page }) => {
+const rows = boxes => [...new Set(boxes.map(b => Math.round(b.y)))].length;
+
+test('at 1440 px the five cards share one row and each is at most 140 px high', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.setViewportSize({ width: 1920, height: 1080 });
-  const boxes = await figureBoxes(page);
-  const mainWidth = await page.locator('main').evaluate(el => {
-    const cs = el.ownerDocument.defaultView.getComputedStyle(el);
-    return el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-  });
-  for (const { figure, baseline } of boxes) {
-    expect(figure.width).toBeGreaterThanOrEqual(0.45 * mainWidth);
-    expect(figure.height).toBeGreaterThanOrEqual(200);
-    expect(baseline.width).toBeGreaterThanOrEqual(0.9 * figure.width);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const boxes = await cardBoxes(page);
+  expect(rows(boxes)).toBe(1);
+  for (const b of boxes) {
+    expect(b.height).toBeLessThanOrEqual(140);
+    expect(b.height).toBeGreaterThanOrEqual(100);
   }
-  // Two per row: the first two share a top, the next two share a lower one.
-  expect(boxes[1].figure.y).toBe(boxes[0].figure.y);
-  expect(boxes[3].figure.y).toBe(boxes[2].figure.y);
-  expect(boxes[2].figure.y).toBeGreaterThan(boxes[0].figure.y);
+  for (let i = 1; i < boxes.length; i++) expect(boxes[i].x).toBeGreaterThanOrEqual(boxes[i - 1].x + boxes[i - 1].width + 15);
   expect(errors).toEqual([]);
 });
 
-test('at 1000 px each chart has its own row', async ({ page }) => {
+test('each card shows its newest count; the fixture records carry Blocked 1', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openCycles(page);
+  const chart = page.getByRole('region', { name: 'Counts per cycle' });
+  await expect(chart.getByRole('figure', { name: 'Blocked' }).getByTestId('count')).toHaveText('1');
+  for (const name of SERIES_NAMES) await expect(chart.getByRole('figure', { name }).getByTestId('label')).toHaveText(name);
+});
+
+test('hovering a card and focusing it with the keyboard both show the record\'s count, cycle and time', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openCycles(page);
+  const card = page.getByRole('region', { name: 'Counts per cycle' }).getByRole('figure', { name: 'Blocked' });
+  const newest = fixtureCycles[0];
+  await card.hover();
+  await expect(card.getByTestId('readout')).toContainText(' · ');
+  await expect(card.getByTestId('marker')).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(card.getByTestId('readout')).toHaveCount(0);
+  await card.focus();
+  await expect(card.getByTestId('readout')).toHaveText(`1 · ${newest.cycleId} · ${newest.at.slice(0, 10)} ${newest.at.slice(11, 16)} UTC`);
+  await page.keyboard.press('ArrowLeft');
+  await expect(card.getByTestId('readout')).toContainText(fixtureCycles[1].cycleId);
+});
+
+test('at 1000 px the cards are three to a row, at 700 px two, and under 600 px one', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  const three = await cardBoxes(page);
+  expect(three[1].y).toBe(three[0].y);
+  expect(three[2].y).toBe(three[0].y);
+  expect(three[3].y).toBeGreaterThan(three[0].y);
+  expect(three[3].y).toBe(three[4].y);
+  await page.setViewportSize({ width: 700, height: 900 });
+  const two = await cardBoxes(page);
+  expect(two[1].y).toBe(two[0].y);
+  expect(two[2].y).toBeGreaterThan(two[0].y);
+  await page.setViewportSize({ width: 500, height: 900 });
+  const one = await cardBoxes(page);
+  for (let i = 1; i < one.length; i++) expect(one[i].y).toBeGreaterThan(one[i - 1].y);
+});
+
+test('at 390 px there is no horizontal scroll', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.setViewportSize({ width: 1000, height: 1080 });
-  const boxes = await figureBoxes(page);
-  for (const [i, { figure }] of boxes.entries()) {
-    expect(figure.height).toBeGreaterThanOrEqual(200);
-    if (i > 0) expect(figure.y).toBeGreaterThanOrEqual(boxes[i - 1].figure.y + boxes[i - 1].figure.height);
-  }
+  await page.setViewportSize({ width: 390, height: 800 });
+  await cardBoxes(page);
+  const { scroll, client } = await page.locator('html').evaluate(el => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+  expect(scroll).toBeLessThanOrEqual(client);
   expect(errors).toEqual([]);
 });
