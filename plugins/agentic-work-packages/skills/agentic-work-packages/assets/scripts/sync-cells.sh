@@ -408,7 +408,9 @@ for (const issue of issues) {
 
   // Search only the package's own repo when it names one.
   const inScope = x => !declared || x.repo === undefined || x.repo === declared;
-  const prPool = prs.filter(inScope);
+  // A PR closed unmerged is not the package's: a closed one on the branch would
+  // otherwise hold the package from a fresh launch (#265).
+  const prPool = prs.filter(p => inScope(p) && String(p.state).toUpperCase() !== 'CLOSED');
   const brPool = branches.filter(inScope);
 
   const scoped = scopeBranch(issue.body);

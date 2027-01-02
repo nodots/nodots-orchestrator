@@ -9,7 +9,7 @@ description: Drive a fleet of autonomous worker agents against an agentic-work-p
 `fleet cycle` is one pass of the coordinator cycle in `coordination.md`:
 
 ```
-sync → promote → assign → reap → verify → review → rework → merge → ready → launch → report
+sync → promote → assign → reap → verify → review → rework → red CI → merge → ready → launch → report
 ```
 
 It writes to the tracker `cell:queued` on promotion, the `worker:<id>` labels
@@ -284,6 +284,11 @@ Every cycle ends in exactly one outcome (the cycle contract):
   - `escalation-cap`: a package failed `maxEscalations` times. Read its log
     under `<stateDir>/logs/`, decide whether to split it, widen the plan, or
     re-cut it as a new package. The runtime holds it until you act.
+    `fleet release <issue> --reason "<text>" --apply` takes the closed session
+    record away and the next cycle launches the package again.
+  - `ci-redispatch-failed`: a required check failed on a PR that passed its
+    review, and no session record is on this machine, so no worker was sent
+    back. Fix the check on the PR, or tell the worker that owns it.
   - `blocker-overdue`: a parked `BLOCKER.md` carries a date that has passed.
   - `verify-not-reverted`: a verifier run finished without reverting the lab,
     so the lab may still hold that PR's change. The fleet is **latched**:

@@ -248,6 +248,9 @@ const ENTRIES = {
   'review-redispatch-failed': fix(
     'A failed PR\'s worker could not be re-dispatched (no session record on this machine). The detail names which.',
     'Fix the cause in the detail.'),
+  'ci-redispatch-failed': fix(
+    'A required check failed on a PR that passed its review, and there is no session record on this machine, so no worker was sent back. Raised once per head.',
+    'Fix the check on the PR, or tell the worker that owns it.'),
   'review-pr-missing': fix(
     'The PR is past the page limit.',
     'Raise FLEET_PAGE_LIMIT.'),

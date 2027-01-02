@@ -509,6 +509,12 @@ chmod +x "$STUB/gh"
 OUT=$(GH_BIN="$STUB/gh" bash "$SCRIPT" --repo example/host 2>/dev/null)
 assert_contains "$(printf '%s' "$OUT" | grep -E '^#91 ' || true)" "cell:awaiting-lab" "the collector derives awaiting-lab for an open [VERIFY] PR"
 
+# A PR closed unmerged is not the package's PR (#265): its branch is judged as if
+# the PR were never opened, and a later PR on the branch is the one that counts.
+sed -i -e 's/"state": "OPEN",$/"state": "CLOSED",/' -e 's/\[VERIFY\]: W1.1/[READY]: W1.1/' "$STUB/gh"
+OUT=$(GH_BIN="$STUB/gh" bash "$SCRIPT" --repo example/host 2>/dev/null)
+assert_contains "$(printf '%s' "$OUT" | grep -E '^#91 ' || true)" "branch feat/w1-1 exists, no PR" "the collector ignores a PR closed unmerged"
+
 # --- a truncated collection must fail loudly, never derive from partial state
 # Deriving labels from half a backlog is worse than not running: a package
 # whose PR is beyond the cut looks branch-only and gets downgraded.

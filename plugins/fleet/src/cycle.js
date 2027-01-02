@@ -37,6 +37,7 @@ const report = require('./report');
 const verifyMod = require('./verify');
 const reviewMod = require('./review');
 const reworkMod = require('./rework');
+const redCiMod = require('./red-ci');
 const mergeMod = require('./merge');
 const provenance = require('./provenance');
 const progress = require('./progress');
@@ -746,6 +747,13 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
       reaped.requests.push(...rw.requests);
     }
 
+    // 4c'''. red CI: a PR that passed its review and whose required checks then
+    // failed sends its worker back with the failure (src/red-ci.js).
+    if (only === null && !vr.latched) {
+      const rc = redCiMod.stage({ cfg, state, apply, tracker, pulls, pullsFailed, sync: syncTrusted, alarm, r, pending: reaped.requests });
+      reaped.requests.push(...rc.requests);
+    }
+
     // 4d. merge: each autoMerge target's PRs that meet the merge condition go
     // into its integration branch; a protected base is refused. Not when the
     // verify stage latched the fleet.
@@ -818,9 +826,9 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
         dispatchable += 1;
         continue;
       }
-      // A verification or review failure sends the worker back at the same
+      // A verification, review or CI failure sends the worker back at the same
       // tier; it counts toward maxEscalations like any other re-dispatch.
-      if (q.next === 'verify-failed' || q.next === 'review-failed') {
+      if (q.next === 'verify-failed' || q.next === 'review-failed' || q.next === 'ci-failed') {
         // The progress check, before the escalation cap: a reviewer's failure
         // whose reworks stop converging is held for a person. A person's own
         // REWORK (src/rework.js) is their decision and is not second-guessed.

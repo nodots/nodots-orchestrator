@@ -11,6 +11,8 @@
  *   fleet resume --reason <text>                        clear the stop latch
  *   fleet doctor [--json]                               effective config and the layer of each setting, binaries, plugin, labels, contract, worker files, worktreesDir, identity, base ref, broad allow rules, label provenance
  *   fleet stop <issue> [--apply] [--reason <text>]      stop one worker and hold its package; dry run unless --apply
+ *   fleet release <issue> --reason <text> [--apply]     take a closed session record away, so the next cycle may launch
+ *                                                       the package again; dry run unless --apply
  *   fleet close [--apply] [--force --reason <text>]    sync, then close the epic and end the fleet; dry run unless --apply
  *   fleet reopen --reason <text>                        reopen a closed fleet's epic; the cycle runs again
  *   fleet daemon --config <a.json> [--config <b.json> ...] [--interval <minutes>]
@@ -38,7 +40,7 @@
  *                                                       tmux command); 65 detached worker, 66 not alive
  *
  * Config: --config, else FLEET_CONFIG, else ./fleet.config.json.
- * Exit codes: 0 ok · 1 a label write failed, a claim refused, or a stop's tracker write failed ·
+ * Exit codes: 0 ok · 1 a label write failed, a claim or a release refused, or a stop's tracker write failed ·
  * 64 usage · 69 missing binary · 70 internal · 75 collection truncated · 78 latched ·
  * 79 another cycle holds the lock · 80 the fleet is closed
  */
@@ -524,6 +526,22 @@ function main() {
     const r = require('../src/stop').stop(cfg, { issue: n, apply: Boolean(flags.apply), reason: flags.reason }, { store: new Store(cfg.stateDir), tracker: new Tracker(cfg.bins, cfg.forges) });
     process.stdout.write(JSON.stringify(r.report, null, 2) + '\n');
     process.stderr.write(`fleet stop: ${r.summary}\n`);
+    process.exit(r.exit);
+  }
+
+  if (cmd === 'release') {
+    // src/release.js. An unknown flag is refused, never ignored.
+    const unknown = Object.keys(flags).filter(k => !['apply', 'reason', 'config'].includes(k));
+    if (unknown.length) process.stderr.write(`fleet release: unknown option ${unknown.map(k => `--${k}`).join(', ')}\n`);
+    const reasonOk = typeof flags.reason === 'string' && flags.reason.trim() && !flags.reason.includes('\0');
+    if (unknown.length || !reasonOk || !/^[1-9]\d*$/.test(String(pos[1] || '')) || pos.length !== 2) {
+      process.stderr.write('fleet release: usage: fleet release <issue> --reason <text> [--apply]; the reason is recorded\n');
+      process.exit(EXIT.usage);
+    }
+    const cfg = config(flags);
+    const r = require('../src/release').release(cfg, { issue: Number(pos[1]), apply: Boolean(flags.apply), reason: flags.reason }, { store: new Store(cfg.stateDir), tracker: new Tracker(cfg.bins, cfg.forges) });
+    process.stdout.write(JSON.stringify(r.report, null, 2) + '\n');
+    process.stderr.write(`fleet release: ${r.summary}\n`);
     process.exit(r.exit);
   }
 

@@ -190,7 +190,12 @@ if (a === 'pr' && b === 'checks') {
   const n = Number(argv[2]);
   const repo = flag('--repo');
   fs.appendFileSync(path.join(DIR, 'reads.log'), `checks ${repo} ${n}\n`);
-  const list = rd('checks.json', {})[`${repo}#${n}`];
+  let list = rd('checks.json', {})[`${repo}#${n}`];
+  // --required: the checks with required: true; gh fails when there are none.
+  if (list && argv.includes('--required')) {
+    list = list.filter(c => c.required);
+    if (!list.length) { process.stderr.write(`no required checks reported on the '${n}' branch\n`); process.exit(1); }
+  }
   const prs = rd('prs.json', []);
   const p = prs.find(x => x.number === n && (!x.repo || x.repo === repo));
   if (p && p.pushAfterChecks) { p.headRefOid = p.pushAfterChecks; delete p.pushAfterChecks; wr('prs.json', prs); }
@@ -253,6 +258,12 @@ if (a === 'run' && b === 'list') {
   const text = typeof v === 'string' ? v : JSON.stringify((v || []).slice(0, Number(flag('--limit') || 20)));
   process.stdout.write(text, () => process.exit(0));
   return;
+}
+// `run view <id> --json jobs`: the jobs of jobs.json {"<id>": [{databaseId, steps}]}.
+if (a === 'run' && b === 'view') {
+  const jobs = rd('jobs.json', {})[argv[2]];
+  if (!jobs) { process.stderr.write(`gh: HTTP 404: run ${argv[2]} (jobs.json)\n`); process.exit(1); }
+  out({ jobs }); process.exit(0);
 }
 if (a === 'run' && b === 'rerun') {
   const id = Number(argv[2]);
