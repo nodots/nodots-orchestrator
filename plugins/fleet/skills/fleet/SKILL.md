@@ -289,6 +289,12 @@ Every cycle ends in exactly one outcome (the cycle contract):
     so the lab may still hold that PR's change. The fleet is **latched**:
     nothing launches or verifies. Restore the lab, then
     `fleet resume --reason "<what you restored>"`.
+  - `worker-auth`: a worker's `claude` CLI could not authenticate on the host
+    the detail names. The fleet is **latched**: nothing launches. The package
+    is not escalated and the attempt does not count toward `maxEscalations`.
+    Log the CLI back in on that host (`claude auth login`), then
+    `fleet resume --reason "<what you did>"`; the package is relaunched at the
+    same attempt and tier.
   - `verify-unreachable`: the verifier did not answer. The in-flight record is
     kept and read again next cycle; start the runner on its configured port.
   - `verify-refused`: the verifier answered 409 for a reason other than a run

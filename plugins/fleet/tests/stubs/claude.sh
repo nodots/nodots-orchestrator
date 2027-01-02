@@ -9,6 +9,7 @@
 #            on the branch, push, and set that PR's headRefOid in the gh stub
 #   silent   print a result and exit 0 with nothing to show
 #   fail     exit 3
+#   auth     print the result of a logged-out CLI, exit 1
 #   blocker  write BLOCKER.md with a known Kind, exit 0
 #   sleep    stay alive for CLAUDE_STUB_SLEEP seconds (default 20)
 # CLAUDE_STUB_DENY_<PACKAGE> adds refused commands to the result (see result()).
@@ -78,6 +79,9 @@ case "$MODE" in
     result "updated PR"; exit 0 ;;
   silent) result "did nothing"; exit 0 ;;
   fail) echo "boom" >&2; exit 3 ;;
+  auth)    # the result of a CLI that is logged out (#165)
+    echo '{"type":"result","subtype":"success","is_error":true,"terminal_reason":"api_error","api_error_status":null,"num_turns":1,"total_cost_usd":0,"result":"Failed to authenticate: OAuth session expired and could not be refreshed"}'
+    exit 1 ;;
   blocker)
     printf '# Blocker: %s\n\n- **Bucket:** scope\n- **Kind:** `human-decision`\n- **Reference:** #%s\n- **One-line ask:** widen the lane or split the package\n' "$PKG" "${FLEET_ISSUE-}" > BLOCKER.md
     result "blocked"; exit 0 ;;

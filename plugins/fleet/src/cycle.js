@@ -24,6 +24,7 @@
  */
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { Store } = require('./store');
@@ -632,6 +633,20 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
       }
     }
 
+    // A worker that could not authenticate is a fault of this host (#165):
+    // every launch would fail the same way, so the fleet latches, and each such
+    // package is relaunched at the same attempt after `fleet resume`. A failure
+    // older than the last resume is one the operator has already answered: a
+    // worker that failed while the fleet was latched is reaped only now.
+    const resumedAt = Math.max(0, ...(state.resumes || []).map(x => Date.parse(x.at) || 0));
+    const authFailed = reaped.reaped.filter(x => x.outcome === 'auth' && Date.parse(x.failedAt) > resumedAt);
+    if (authFailed.length) {
+      const first = authFailed[0];
+      const why = `on ${os.hostname()}, ${authFailed.map(x => `${x.id} (#${x.issue})`).join(', ')}: ${first.detail}`;
+      alarm('worker-auth', `${why}; log ${first.logPath}; nothing launches until \`fleet resume --reason <text>\``);
+      if (apply) state.latched = { at, streak: state.streak, reason: `worker-auth: ${why}` };
+    }
+
     // FLEET_ONLY_ISSUE narrows `fleet launch <issue>` to one package without a
     // second launch path. It launches only, so it runs no verify stage.
     const only = process.env.FLEET_ONLY_ISSUE ? Number(process.env.FLEET_ONLY_ISSUE) : null;
@@ -852,9 +867,11 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
     }
 
     // A lab the verify stage found unreverted latched the fleet: nothing
-    // launches. Re-dispatches are kept for retry after `fleet resume`.
-    if (vr.latched) {
-      for (const q of requests) if (q.from) { q.from.status = 'retry'; q.from.retry = { next: q.next, reason: q.reason, why: 'latched: verify-not-reverted' }; }
+    // launches. Nor does anything after a worker that could not authenticate.
+    // Re-dispatches are kept for retry after `fleet resume`.
+    if (vr.latched || authFailed.length) {
+      const why = `latched: ${vr.latched ? 'verify-not-reverted' : 'worker-auth'}`;
+      for (const q of requests) if (q.from) { q.from.status = 'retry'; q.from.retry = { next: q.next, reason: q.reason, why }; }
       requests.length = 0;
       dispatchable = 0;
     }
@@ -908,9 +925,10 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
     // refused PR, a record that cannot be stamped, a reviewer that wrote,
     // timed out or gave no verdict). A stale result is not one: the PR waits again.
     // A refused protected merge is one too: a PR aimed at a protected branch.
+    // So is a worker that could not authenticate: the fleet is latched on it.
     // So is a package held for its label provenance, or by the progress
     // check: a person has to look.
-    const VERIFY_FAULT = /^((verify|review)-(?!stale$)|merge-protected-refused$|label-(foreign-actor|actors-failed)$|no-progress$|progress-(check|write)-failed$)/;
+    const VERIFY_FAULT = /^((verify|review)-(?!stale$)|worker-auth$|merge-protected-refused$|label-(foreign-actor|actors-failed)$|no-progress$|progress-(check|write)-failed$)/;
     if (r.alarms.some(a => VERIFY_FAULT.test(a.code))) r.outcome = 'alarm';
     else if (r.alarms.some(a => FAULT.test(a.code)) && r.movement.length === 0) r.outcome = 'alarm';
     else if (r.movement.length) r.outcome = 'movement';
@@ -956,9 +974,10 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
     // is in it. Only a cycle that ran every stage clears: a `fleet launch`
     // cycle skips refused, verify, review, rework and merge, and a cycle the
     // verify stage latched skips review, rework and merge, so neither
-    // evaluated the alarms of those stages.
+    // evaluated the alarms of those stages. A cycle latched on worker-auth
+    // skips the launches.
     const packageOf = n => { const i = epicIssues.find(x => x.number === n); return (i && scope.packageId(i.title)) || null; };
-    if (journalOpen(only === null && !vr.latched, packageOf)) store.save(state);
+    if (journalOpen(only === null && !vr.latched && !authFailed.length, packageOf)) store.save(state);
 
     // 7. report
     if (apply) {

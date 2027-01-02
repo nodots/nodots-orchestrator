@@ -74,7 +74,11 @@ fleet cycle --apply
   timeout is not vanished; it escalates as `timeout`. A second vanishing of the
   same package within `sessionTimeoutMinutes` holds it with
   `worker-vanished-repeat` and launches nothing; like `escalation-cap`, the
-  hold stays until the coordinator acts.
+  hold stays until the coordinator acts. A worker whose CLI could not
+  authenticate (its result is an API error on the first turn, at no cost, about
+  authentication) is reaped as `auth`: alarm `worker-auth` names the host, the
+  fleet is **latched**, and after `fleet resume --reason <text>` the package is
+  relaunched at the same attempt and tier, with no escalation counted.
 - **verify** runs for each target with `verify`, after reap and before launch,
   and keeps one verifier run in flight per target (`src/verify.js`):
   - A run recorded in `state.json` (`verify.<repo>.inFlight`) is read with
