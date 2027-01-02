@@ -1,0 +1,44 @@
+{
+  "feature": "cycles-compact",
+  "project": "nodots-orchestrator",
+  "branch": "feat/cycles-compact",
+  "baseBranch": "development",
+  "allowedPaths": [
+    "plugins/fleet/ui/src/views/Cycles.jsx",
+    "plugins/fleet/ui/src/components/cycles/**",
+    "plugins/fleet/ui/test/cycles*.test.jsx",
+    "plugins/fleet/ui/test/cycles*.test.js",
+    "plugins/fleet/ui/e2e/cycles.spec.js"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/**",
+    "plugins/fleet/tests/**",
+    "plugins/fleet/ui/src/components/unblock/**",
+    "plugins/fleet/ui/src/App.jsx",
+    "plugins/fleet/ui/package.json",
+    "plugins/fleet/ui/package-lock.json",
+    "plugins/fleet/ui/dist/**",
+    "plugins/fleet/src/ui/**",
+    "plugins/fleet/bin/**",
+    "plugins/fleet/README.md",
+    "plugins/fleet/CONFIG.md",
+    "plugins/fleet/skills/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".claude-plugin/**",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**",
+    "RELEASE-NOTES.md"
+  ],
+  "dependsOn": [],
+  "estimatedScope": "five stat cards in place of five charts",
+  "execution": {
+    "model": "default",
+    "pattern": "implement+test",
+    "window": "default",
+    "agents": []
+  }
+}
