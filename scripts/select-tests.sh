@@ -21,6 +21,10 @@
 #   plugins/fleet/ui/**              ui
 #   plugins/fleet/src/ui/**, plugins/fleet/bin/fleet-ui.js
 #                                    ui and fleet tests
+#   plugins/fleet/src/<name>.js      ui and fleet tests, for each module a file in
+#                                    src/ui/ requires directly, and alarm-catalog.js,
+#                                    which unblock.js builds its items from
+#                                    (select-tests.test.sh compares the list)
 #   plugins/fleet/**                 fleet tests
 #   plugins/agentic-work-packages/** agentic-work-packages tests and fleet tests
 #                                    (fleet's tests load the plugin's hooks)
@@ -72,6 +76,11 @@ while IFS= read -r p; do
     evals/*) out+=(evals) ;;
     plugins/fleet/ui/*) out+=(ui) ;;
     plugins/fleet/src/ui/* | plugins/fleet/bin/fleet-ui.js) out+=(ui); fleet ;;
+    plugins/fleet/src/alarm-catalog.js | plugins/fleet/src/config.js | plugins/fleet/src/exec.js | \
+      plugins/fleet/src/journal.js | plugins/fleet/src/launch.js | plugins/fleet/src/palette.js | \
+      plugins/fleet/src/reap.js | plugins/fleet/src/scope.js | plugins/fleet/src/snapshot.js | \
+      plugins/fleet/src/store.js | plugins/fleet/src/tracker.js | plugins/fleet/src/trust.js | \
+      plugins/fleet/src/unblock.js) out+=(ui); fleet ;;
     plugins/fleet/*) fleet ;;
     plugins/agentic-work-packages/*) awp; fleet ;;
     scripts/tests/*) ;;

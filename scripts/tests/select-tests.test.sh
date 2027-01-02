@@ -31,6 +31,28 @@ assert_eq "ui" "$(sel plugins/fleet/ui/src/views/Workers.jsx)" "fleet ui runs th
 OUT=$(sel plugins/fleet/src/ui/routes/config.js)
 assert_contains "$OUT" "ui" "the ui server runs the ui stage"
 assert_eq "$FLEET_N" "$(printf '%s\n' "$OUT" | grep -c '^test plugins/fleet/tests/')" "and every fleet test"
+# A server module the UI loads runs the ui stage too (#580).
+OUT=$(sel plugins/fleet/src/unblock.js)
+assert_eq "ui" "$(printf '%s\n' "$OUT" | grep -x ui)" "unblock.js, which the ui server loads, runs the ui stage"
+assert_eq "$FLEET_N" "$(printf '%s\n' "$OUT" | grep -c '^test plugins/fleet/tests/')" "and every fleet test"
+assert_eq "ui" "$(sel plugins/fleet/src/alarm-catalog.js | grep -x ui)" "alarm-catalog.js, which unblock.js builds its items from, runs the ui stage"
+assert_empty "$(sel plugins/fleet/src/notify.js | grep -x ui)" "a module the ui server does not load does not run the ui stage"
+# Every module of plugins/fleet/src/ that a file in src/ui/ requires directly.
+UI_LOADS=$(node -e '
+  const fs = require("fs"), path = require("path"), src = path.resolve(process.argv[1]), ui = path.join(src, "ui");
+  const out = new Set();
+  for (const f of fs.readdirSync(ui, { recursive: true })) {
+    if (!f.endsWith(".js")) continue;
+    const file = path.join(ui, f);
+    for (const m of fs.readFileSync(file, "utf8").matchAll(/require\(\s*["\x27](\.[^"\x27]+)["\x27]\s*\)/g)) {
+      const to = path.resolve(path.dirname(file), m[1].replace(/\.js$/, "") + ".js");
+      if (path.dirname(to) === src) out.add(path.basename(to));
+    }
+  }
+  console.log([...out].sort().join("\n"));' "$ROOT/plugins/fleet/src")
+assert_contains "$UI_LOADS" "unblock.js" "the scan of src/ui/ finds the modules it requires"
+MISSED=$(for m in $UI_LOADS; do sel "plugins/fleet/src/$m" | grep -qx ui || echo "$m"; done)
+assert_empty "$MISSED" "every module src/ui/ requires runs the ui stage"
 OUT=$(sel plugins/agentic-work-packages/hooks/enforce-scope.cjs)
 assert_eq "$((AWP_N + FLEET_N))" "$(printf '%s\n' "$OUT" | grep -c '^test ')" "a plugin hook runs the plugin's and fleet's tests"
 OUT=$(sel "$ASSETS/worker-contract.md")
