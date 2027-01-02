@@ -13,7 +13,10 @@
  *           PR view, PR checks, issue comments, an issue's timeline (who
  *           applied each label), the last activity on issues and PRs (one
  *           GraphQL query per ACTIVITY_PER_QUERY numbers), the login gh runs as
- *   writes: add/remove one label, post one comment, post one PR comment on a
+ *           (with each author's login), the comments of several issues or PRs
+ *           in one GraphQL query per batch,
+ *   writes: add/remove one label, post one comment, edit one issue comment
+ *           (the worker status record, src/worker-status.js), post one PR comment on a
  *           target repo, edit one PR title (the verify stage's retitle), add or
  *           remove one PR label (the ready stage's ready-for-review), merge
  *           one PR at a given head (the merge stage), edit the epic's body
@@ -227,7 +230,7 @@ function timelineEvents(text) {
 // Gitea (forges[repo].type), each goes to forge/gitea.js instead of gh.
 const REPO_METHODS = ['listIssues', 'viewIssue', 'listPulls', 'listOpenPullsForReview', 'addPrLabel', 'removePrLabel',
   'listComments', 'labelActors', 'addLabel', 'removeLabel', 'comment', 'prComment', 'editPrTitle', 'viewPull',
-  'prChecks', 'mergePr', 'ciStatus', 'closeIssue', 'reopenIssue', 'editIssueBody'];
+  'prChecks', 'mergePr', 'ciStatus', 'closeIssue', 'reopenIssue', 'editIssueBody', 'editComment'];
 
 class Tracker {
   // forges: { <repo>: { type, url, bases } } from the config (forge/config.js);
@@ -242,6 +245,9 @@ class Tracker {
         const g = this.giteaFor(repo);
         if (!g) return github(repo, ...args);
         if (g.error) return { ok: false, error: g.error, issues: [], pulls: [], comments: [] };
+        // A method the Gitea client does not have yet (editComment before
+        // D0.2) is a refusal, not a TypeError thrown into the caller.
+        if (typeof g[m] !== 'function') return { ok: false, error: `${m} is not supported on Gitea (${repo}) yet`, issues: [], pulls: [], comments: [] };
         return m === 'listIssues' ? g.listIssues(repo, { ...(args[0] || {}), limit: PAGE_LIMIT }) : g[m](repo, ...args);
       };
     }
@@ -308,21 +314,38 @@ class Tracker {
     return r.status === 0 ? { ok: true } : { ok: false, error: r.error || r.stderr.trim() || `gh exited ${r.status}` };
   }
 
+  // Each comment as { id, body, created_at, login }: login is the author's,
+  // null for a deleted account. The projection is the one peers.js asks for.
   listComments(repo, number) {
     // --paginate emits one result per page; one JSON value per line survives that.
-    const r = run(this.gh, ['api', `repos/${repo}/issues/${number}/comments`, '--paginate', '--jq', '.[] | {id, body, created_at} | @json']);
+    const r = run(this.gh, ['api', `repos/${repo}/issues/${number}/comments`, '--paginate', '--jq', '.[] | {id, body, created_at, login: .user.login} | @json']);
     if (r.status !== 0) return { ok: false, error: r.error || r.stderr.trim(), comments: [] };
     const all = [];
     for (const line of r.stdout.split('\n')) { if (!line.trim()) continue; try { all.push(JSON.parse(line)); } catch { /* skip */ } }
     return { ok: true, comments: all };
   }
 
-  // The comments of several PRs of <repo>, as listComments gives each:
+  // The comments of several PRs of <repo>:
   // { ok, comments: { <number>: [{ id, body, created_at }] } }. On GitHub, one
   // GraphQL query per COMMENT_PRS_PER_QUERY PRs, the numbers GraphQL variables;
   // a PR with more than COMMENTS_PER_PR comments is read again in full by
   // listComments. On Gitea, listComments for each.
   listCommentsMany(repo, numbers) {
+    return this.commentsMany(repo, numbers, 'pullRequest');
+  }
+
+  // The comments of several issues of <repo>, each with its author's login:
+  // { ok, comments: { <number>: [{ id, body, created_at, login }] } }, as
+  // listCommentsMany reads PRs' (the worker status reader, D1.1). On Gitea,
+  // listComments for each.
+  listIssueCommentsMany(repo, numbers) {
+    return this.commentsMany(repo, numbers, 'issue');
+  }
+
+  // kind: 'pullRequest' (rows without login, as listCommentsMany has always
+  // given) or 'issue' (rows with login).
+  commentsMany(repo, numbers, kind) {
+    const withLogin = kind === 'issue';
     const list = [...new Set(numbers)];
     const comments = {};
     const one = n => {
@@ -336,10 +359,11 @@ class Tracker {
       return { ok: true, comments };
     }
     const [owner, name] = String(repo).split('/');
+    const node = withLogin ? 'databaseId body createdAt author{login}' : 'databaseId body createdAt';
     for (let at = 0; at < list.length; at += COMMENT_PRS_PER_QUERY) {
       const batch = list.slice(at, at + COMMENT_PRS_PER_QUERY);
       const vars = batch.map((_, i) => `$n${i}:Int!`).join(',');
-      const fields = batch.map((_, i) => `c${i}:pullRequest(number:$n${i}){comments(first:${COMMENTS_PER_PR}){pageInfo{hasNextPage} nodes{databaseId body createdAt}}}`).join(' ');
+      const fields = batch.map((_, i) => `c${i}:${kind}(number:$n${i}){comments(first:${COMMENTS_PER_PR}){pageInfo{hasNextPage} nodes{${node}}}}`).join(' ');
       const query = `query($owner:String!,$name:String!,${vars}){repository(owner:$owner,name:$name){${fields}}}`;
       const r = runJson(this.gh, ['api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`,
         ...batch.flatMap((n, i) => ['-F', `n${i}=${n}`])]);
@@ -348,8 +372,14 @@ class Tracker {
       for (let i = 0; i < batch.length; i++) {
         const f = repoAnswer[`c${i}`];
         if (!f || !f.comments || !Array.isArray(f.comments.nodes)) return { ok: false, error: `comment query for ${repo}: no answer for #${batch[i]}`, comments: {} };
-        if (f.comments.pageInfo && f.comments.pageInfo.hasNextPage) { const e = one(batch[i]); if (e) return e; continue; }
-        comments[batch[i]] = f.comments.nodes.map(c => ({ id: c.databaseId, body: c.body, created_at: c.createdAt }));
+        if (f.comments.pageInfo && f.comments.pageInfo.hasNextPage) {
+          const e = one(batch[i]); if (e) return e;
+          if (!withLogin) comments[batch[i]] = comments[batch[i]].map(({ id, body, created_at }) => ({ id, body, created_at }));
+          continue;
+        }
+        comments[batch[i]] = f.comments.nodes.map(c => (withLogin
+          ? { id: c.databaseId, body: c.body, created_at: c.createdAt, login: c.author && typeof c.author.login === 'string' ? c.author.login : null }
+          : { id: c.databaseId, body: c.body, created_at: c.createdAt }));
       }
     }
     return { ok: true, comments };
@@ -424,9 +454,23 @@ class Tracker {
     return r.status === 0 ? { ok: true } : { ok: false, error: r.error || r.stderr.trim() };
   }
 
+  // { ok, url, id }: id is the new comment's, read from the #issuecomment-<id>
+  // URL gh prints; null when the URL carries none.
   comment(repo, number, body) {
     const r = run(this.gh, ['issue', 'comment', String(number), '--repo', repo, '--body-file', '-'], { input: body });
-    return r.status === 0 ? { ok: true, url: r.stdout.trim() } : { ok: false, error: r.error || r.stderr.trim() };
+    if (r.status !== 0) return { ok: false, error: r.error || r.stderr.trim() };
+    const url = r.stdout.trim();
+    const m = /#issuecomment-(\d+)\s*$/.exec(url);
+    return { ok: true, url, id: m ? Number(m[1]) : null };
+  }
+
+  // Replace one issue comment's body (the worker status record, D-D2). The
+  // body goes on stdin; the id must be a number, so nothing else reaches the
+  // path. { ok, id } or { ok: false, error }.
+  editComment(repo, id, body) {
+    if (!/^\d+$/.test(String(id))) return { ok: false, error: `comment id [${id}] is not a number` };
+    const r = run(this.gh, ['api', '-X', 'PATCH', `repos/${repo}/issues/comments/${id}`, '-F', 'body=@-'], { input: body });
+    return r.status === 0 ? { ok: true, id: Number(id) } : { ok: false, error: r.error || r.stderr.trim() || `gh exited ${r.status}` };
   }
 
   // The body write (T-D1): the cycle's epic stage only, on the epic only, with

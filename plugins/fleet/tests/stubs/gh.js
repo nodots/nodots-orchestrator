@@ -7,8 +7,10 @@
 //                 a PR's baseRefName, absent, reads as main. A PR may carry `commits`
 //                 ({nodes:[{commit:{statusCheckRollup}}]}), which the PRs-by-head
 //                 query answers when it asks for statusCheckRollup
-//   comments.json {"<repo>#<number>": [{id, body, created_at}]}, keyed by the repo the
-//                 comment was written to (`issue comment` and `pr comment` alike)
+//   comments.json {"<repo>#<number>": [{id, body, created_at, login}]}, keyed by the repo
+//                 the comment was written to (`issue comment` and `pr comment` alike); a
+//                 new comment's id is a counter and its login FLEET_STUB_LOGIN's. `api -X
+//                 PATCH repos/<r>/issues/comments/<id>` edits one, logging "edit-comment <r> <id>"
 //   ci.json       {workflows:[{name,state}], runs:[{created_at}], fail:bool} for the
 //                 Actions endpoints; absent means one active workflow and a run just now
 //   writes.log    one line per write: "edit <n> +label -label" / "comment <repo> <n>" /
@@ -32,7 +34,8 @@
 //   views.json    {"<n>": count}: how many times `issue view <n>` ran; no other read counts
 //   race.json     {"<n>": {after, body}}: once `issue view <n>` has run <after> times,
 //                 the stored body of <n> becomes <body> (a person's edit between reads)
-//   fail.json     {"edit-body": true}: `issue edit --body-file` fails and writes nothing
+//   fail.json     {"edit-body": true}: `issue edit --body-file` fails and writes nothing;
+//                 "comment" and "edit-comment" fail a new comment and a comment edit
 //   activity.json {"<n>": {createdAt?, nodes: [...]}} for the last-activity query (see below)
 // `issue list --label <l>` lists only the issues carrying <l>. `api graphql`
 // answers the PRs-by-head query from prs.json (see below).
@@ -123,15 +126,20 @@ if (a === 'issue' && b === 'edit') {
   log(`edit ${n} ${flags('--add-label').map(l => '+' + l).join(' ')} ${flags('--remove-label').map(l => '-' + l).join(' ')}`.trim());
   process.exit(0);
 }
+// A new comment's id is one more than the largest in comments.json (a counter,
+// never the clock), its login FLEET_STUB_LOGIN's. The URL printed ends
+// #issuecomment-<id>, as gh's does. fail.json {"comment": true} fails it.
 if ((a === 'issue' || a === 'pr') && b === 'comment') {
   const n = Number(argv[2]);
   const repo = flag('--repo');
   const body = fs.readFileSync(0, 'utf8');
+  if (rd('fail.json', {}).comment) { process.stderr.write('gh: HTTP 502: Bad Gateway (fail.json)\n'); process.exit(1); }
   const all = rd('comments.json', {});
   const key = `${repo}#${n}`;
-  all[key] = [...(all[key] || []), { id: Date.now(), body, created_at: new Date().toISOString() }];
+  const id = Object.values(all).flat().reduce((m, c) => Math.max(m, Number(c && c.id) || 0), 0) + 1;
+  all[key] = [...(all[key] || []), { id, body, created_at: new Date().toISOString(), login: LOGIN }];
   wr('comments.json', all); log(`comment ${repo} ${n}`);
-  out(`https://example.invalid/${n}#c\n`); process.exit(0);
+  out(`https://example.invalid/${n}#issuecomment-${id}\n`); process.exit(0);
 }
 // `pr edit --add-label/--remove-label` without --title edits the PR's labels in
 // prs.json and logs "pr-label <n> +l -l". A PR with labelFail fails the edit.
@@ -316,15 +324,22 @@ if (a === 'api' && b === 'graphql') {
   // The PR-comments query (tracker.js listCommentsMany): each -F n<i>=<number>
   // is alias c<i>, that PR's comments from comments.json. Logged to reads.log
   // as "comments-many <repo> <n>,<n>,...".
-  if (/pullRequest\(number:/.test(vars.query || '')) {
+  // The issue-comments query (tracker.js listIssueCommentsMany) is the same
+  // with issue(number:) and author{login}, logged as "issue-comments-many
+  // <repo> <n>,...". A comment with no login has author null, as a deleted
+  // account's has.
+  const issueForm = /c\d+:issue\(number:/.test(vars.query || '');
+  if (issueForm || /pullRequest\(number:/.test(vars.query || '')) {
     const nums = {};
     for (const v of flags('-F')) { const i = v.indexOf('='); nums[v.slice(0, i)] = Number(v.slice(i + 1)); }
     const all = rd('comments.json', {});
-    fs.appendFileSync(path.join(DIR, 'reads.log'), `comments-many ${repo} ${Object.values(nums).join(',')}\n`);
+    fs.appendFileSync(path.join(DIR, 'reads.log'), `${issueForm ? 'issue-comments-many' : 'comments-many'} ${repo} ${Object.values(nums).join(',')}\n`);
+    const author = /author\{login\}/.test(vars.query);
     const repository = {};
     for (const k of Object.keys(nums)) {
       const list = all[`${repo}#${nums[k]}`] || [];
-      repository[`c${k.slice(1)}`] = { comments: { pageInfo: { hasNextPage: false }, nodes: list.map(c => ({ databaseId: c.id, body: c.body, createdAt: c.created_at })) } };
+      repository[`c${k.slice(1)}`] = { comments: { pageInfo: { hasNextPage: false }, nodes: list.map(c => ({ databaseId: c.id, body: c.body, createdAt: c.created_at,
+        ...(author ? { author: c.login ? { login: c.login } : null } : {}) })) } };
     }
     out({ data: { repository } }); process.exit(0);
   }
@@ -341,6 +356,24 @@ if (a === 'api' && b === 'graphql') {
     repository[`p${k.slice(1)}`] = { pageInfo: { hasNextPage: false }, nodes: prs.filter(p => p.headRefName === vars[k]) };
   }
   out({ data: { repository } }); process.exit(0);
+}
+// `api -X PATCH repos/<r>/issues/comments/<id> -F body=@-`: the body on stdin
+// replaces that comment's, in the repo it was written to; logs
+// "edit-comment <repo> <id>". An id not in <repo> is a 404; fail.json
+// {"edit-comment": true} fails it and writes nothing.
+if (a === 'api' && flag('-X') === 'PATCH') {
+  const ep = argv.slice(1).find((x, i, all) => !x.startsWith('-') && !['-X', '-F', '-f', '--jq'].includes(all[i - 1]));
+  const m = /^repos\/(.+?)\/issues\/comments\/(\d+)$/.exec(ep || '');
+  if (!m) { process.stderr.write(`gh stub: unhandled PATCH ${ep}\n`); process.exit(1); }
+  if (flag('-F') !== 'body=@-') { process.stderr.write('gh stub: a comment edit reads its body from stdin only (-F body=@-)\n'); process.exit(2); }
+  const body = fs.readFileSync(0, 'utf8');
+  if (rd('fail.json', {})['edit-comment']) { process.stderr.write('gh: HTTP 502: Bad Gateway (fail.json)\n'); process.exit(1); }
+  const all = rd('comments.json', {});
+  const c = Object.entries(all).filter(([k]) => k.startsWith(`${m[1]}#`)).flatMap(([, list]) => list).find(x => x && String(x.id) === m[2]);
+  if (!c) { process.stderr.write('gh: Not Found (HTTP 404)\n'); process.exit(1); }
+  c.body = body;
+  wr('comments.json', all); log(`edit-comment ${m[1]} ${m[2]}`);
+  out({ id: c.id, body: c.body }); process.exit(0);
 }
 if (a === 'api') {
   const ep = b;
@@ -390,8 +423,11 @@ if (a === 'api') {
     const all = rd('comments.json', {});
     const list = all[`${m[1]}#${Number(m[2])}`] || [];
     // One JSON value per line, as --paginate --jq '... | @json' prints.
+    // A projection that names login (.user.login) gets each comment's login,
+    // null for a comment stored with none.
     const jq = flag('--jq') || '';
-    const rows = /\.body/.test(jq) && !/id/.test(jq) ? list.map(c => c.body) : list.map(c => ({ id: c.id, body: c.body, created_at: c.created_at }));
+    const rows = /\.body/.test(jq) && !/id/.test(jq) ? list.map(c => c.body)
+      : list.map(c => ({ id: c.id, body: c.body, created_at: c.created_at, ...(/login/.test(jq) ? { login: c.login || null } : {}) }));
     out(rows.map(v => JSON.stringify(v)).join('\n') + (rows.length ? '\n' : ''));
     process.exit(0);
   }
