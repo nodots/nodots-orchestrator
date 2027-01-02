@@ -222,13 +222,21 @@ function latchItem(latched, complete = null) {
   };
 }
 
-// completeOf(packages) -> { merged: <n> } | null: the epic has at least one
-// package and every one carries cell:merged. A closed issue without the label
-// is not merged.
+// completeOf(packages) -> { merged: <n> } | null: at least one package is
+// cell:merged and none is left. A package is left when it is open and not
+// cell:merged, or carries another cell:* label. A closed issue with no cell:*
+// label is not left (`fleet close` does not count it: sync-cells.sh reads
+// labeled packages only). n counts the cell:merged packages.
 function completeOf(packages) {
-  const all = [...packages.values()];
-  if (!all.length || !all.every(p => p.issue.labels.includes('cell:merged'))) return null;
-  return { merged: all.length };
+  let merged = 0;
+  for (const p of packages.values()) {
+    const labels = p.issue.labels;
+    const isMerged = labels.includes('cell:merged');
+    if (isMerged) merged += 1;
+    const other = labels.some(l => l.startsWith('cell:') && l !== 'cell:merged');
+    if (other || (!isMerged && String(p.issue.state).toUpperCase() === 'OPEN')) return null;
+  }
+  return merged > 0 ? { merged } : null;
 }
 
 // An option whose text asks for a lane change: its plan carries a manual step.

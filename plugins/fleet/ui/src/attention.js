@@ -162,9 +162,13 @@ function rowKind(row, { fleet, sessions, config, now }) {
 // words of latchItem (src/unblock.js), which test/attention.test.js holds equal.
 // Any other latch item is returned as it is.
 function finishedLatch(it, rows, peer) {
-  if (!peer || it.source !== 'latch' || it.complete || !it.latch || rows.length === 0) return it;
-  if (!rows.every(r => r.merged === true || r.status === 'cell:merged')) return it;
-  const n = rows.length;
+  if (!peer || it.source !== 'latch' || it.complete || !it.latch) return it;
+  // The server's rule (completeOf in src/unblock.js) on the rows' state and
+  // status (the first cell:* label): one is cell:merged, none is left.
+  const isLeft = r => (r.status !== null && r.status !== undefined && r.status !== 'cell:merged') || (r.status !== 'cell:merged' && r.state === 'OPEN');
+  if (rows.some(isLeft)) return it;
+  const n = rows.filter(r => r.status === 'cell:merged').length;
+  if (n === 0) return it;
   const since = `since ${it.latch.at || 'an unknown time'}`;
   return {
     ...it,

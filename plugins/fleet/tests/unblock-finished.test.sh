@@ -76,14 +76,38 @@ OUT=$(fleet unblock list --json 2>/dev/null)
 assert_eq 'resume|undefined' "$(printf '%s' "$OUT" | js 'b.items[0].recommended + "|" + b.items[0].complete')" "A: one package not merged: resume, no complete"
 assert_not_contains "$(printf '%s' "$OUT" | js 'b.items[0].question')" "finished" "A: one package not merged: the question is as before"
 
+# A closed package with no cell:* label is not left (fleet close does not count it,
+# sync-cells.sh reads labeled packages only); the count leaves it out.
+# unlabel <issue> <state> <labels-json> -- set an issue's state and labels.
+relabel() {
+  node -e "
+    const fs = require('fs'); const f = '$FX/gh/issues.json'; const a = JSON.parse(fs.readFileSync(f, 'utf8'));
+    const i = a.find(x => x.number === $1); i.state = '$2'; i.labels = $3; fs.writeFileSync(f, JSON.stringify(a));"
+}
 fixture a3 || exit 1
 latch
 merge_labels 4 5 6 7
-node -e "
-  const fs = require('fs'); const f = '$FX/gh/issues.json'; const a = JSON.parse(fs.readFileSync(f, 'utf8'));
-  const i = a.find(x => x.number === 7); i.labels = i.labels.filter(l => l !== 'cell:merged'); fs.writeFileSync(f, JSON.stringify(a));"
+relabel 7 CLOSED '[]'
 OUT=$(fleet unblock list --json 2>/dev/null)
-assert_eq 'resume|undefined' "$(printf '%s' "$OUT" | js 'b.items[0].recommended + "|" + b.items[0].complete')" "A: a closed issue without cell:merged is not merged"
+assert_eq '{"merged":3}|stay' "$(printf '%s' "$OUT" | js 'JSON.stringify(b.items[0].complete) + "|" + b.items[0].recommended')" "A: a closed package with no cell:* label is not left, and is not counted"
+assert_contains "$(printf '%s' "$OUT" | js 'b.items[0].question')" "All 3 packages are merged" "A: the question counts the cell:merged packages only"
+
+fixture a4 || exit 1
+latch
+merge_labels 4 5 6 7
+relabel 7 OPEN '[]'
+assert_eq 'resume|undefined' "$(fleet unblock list --json 2>/dev/null | js 'b.items[0].recommended + "|" + b.items[0].complete')" "A: the same package open with no cell:* label is left"
+
+fixture a5 || exit 1
+latch
+merge_labels 4 5 6 7
+relabel 7 CLOSED '["cell:active"]'
+assert_eq 'resume|undefined' "$(fleet unblock list --json 2>/dev/null | js 'b.items[0].recommended + "|" + b.items[0].complete')" "A: the same package closed with cell:active is left"
+
+fixture a6 || exit 1
+latch
+relabel 4 CLOSED '[]'; relabel 5 CLOSED '[]'; relabel 6 CLOSED '[]'; relabel 7 CLOSED '[]'
+assert_eq 'resume|undefined' "$(fleet unblock list --json 2>/dev/null | js 'b.items[0].recommended + "|" + b.items[0].complete')" "A: no package cell:merged: not finished"
 
 # --- B. a merged package is never an item --------------------------------------------------------
 fixture b || exit 1
