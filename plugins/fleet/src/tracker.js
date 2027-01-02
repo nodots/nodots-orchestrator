@@ -468,12 +468,22 @@ class Tracker {
   // The checks on a PR's head. gh exits 1 on a failed check and 8 on a pending
   // one with the JSON still printed, so the JSON is read whatever the status;
   // no JSON (no checks reported, or an error) is { ok:false }.
-  prChecks(repo, number) {
-    const r = run(this.gh, ['pr', 'checks', String(number), '--repo', repo, '--json', 'name,state,bucket']);
+  // required: only the checks the base branch requires; none is an error too.
+  prChecks(repo, number, { required = false } = {}) {
+    const r = run(this.gh, ['pr', 'checks', String(number), '--repo', repo, '--json', 'name,state,bucket,link', ...(required ? ['--required'] : [])]);
     let json = null;
     if (!r.error && [0, 1, 8].includes(r.status)) { try { json = JSON.parse(r.stdout); } catch { /* not JSON */ } }
     if (!Array.isArray(json)) return { ok: false, error: r.stderr.trim() || r.error || `gh exited ${r.status}` };
     return { ok: true, checks: json };
+  }
+
+  // The name of the first failed step of one job of a workflow run, or null when
+  // it cannot be read.
+  failedStep(repo, runId, jobId) {
+    const r = runJson(this.gh, ['run', 'view', String(runId), '--repo', repo, '--json', 'jobs']);
+    const job = r.json && Array.isArray(r.json.jobs) ? r.json.jobs.find(j => String(j.databaseId) === String(jobId)) : null;
+    const step = job && Array.isArray(job.steps) ? job.steps.find(x => x.conclusion === 'failure') : null;
+    return step ? step.name : null;
   }
 
   // A merge commit of <n>, only if its head is still <headSha>: a push after

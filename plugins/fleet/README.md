@@ -5,7 +5,7 @@ pass:
 
 ```
 fleet cycle --apply
-  lock → sync-cells.sh --apply → promote → assign-cells.sh --apply → reap → verify → review → rework → merge → ready → launch → epic → report → unlock
+  lock → sync-cells.sh --apply → promote → assign-cells.sh --apply → reap → verify → review → rework → red CI → merge → ready → launch → epic → report → unlock
 ```
 
 - **sync** derives every `cell:*` label from branches, PRs and `BLOCKER.md`
@@ -130,6 +130,13 @@ fleet cycle --apply
   converging loses `agent-ready` and is held for a person instead of sent back.
 - **rework** sends a worker back on a person's `REWORK:` marker; see
   [Rework requested by a person](#rework-requested-by-a-person).
+- **red CI** (`src/red-ci.js`) sends a worker back, at the same tier, when a
+  required check fails at the head of its `[READY]:` PR, with a `VERIFIED`
+  stamp or without, and no required check is pending (on a branch with none required, every check
+  counts; the stamp check never does). The reason is `ci-failed: <check> failed
+  at <head> (run <id>, step <name>); fix it on PR #<n>`. Once per head, and it
+  counts toward `maxEscalations`. With no session record on this machine it
+  raises `ci-redispatch-failed`. The Review section notes `ci-rework`.
 - **merge** runs only for a target with `autoMerge`; see
   [The merge stage](#the-merge-stage).
 - **ready**, after merge and before launch, only with `readyForReview: true`
@@ -1181,6 +1188,18 @@ epic whatever its cell label, and needs no `reviewers` config.
   post a marker.
 
 A dry run records nothing and notes `would-rework`.
+
+### Releasing a closed session
+
+A package with a closed session record is not launched again by itself: a PR
+closed unmerged, `escalation-cap` and `worker-vanished-repeat` all leave one.
+Once the cause is settled, for a PR by closing it and re-cutting the lane in the
+issue, `fleet release <issue> --reason "<text>" --apply` takes the record away
+and keeps it, with the reason, in `state.releases`. The next cycle launches the
+package as its next attempt, in the worktree it left, on a lane re-cut from the
+issue. It is refused for a session that is not closed, a package without
+`agent-ready`, and one with an open or merged PR. The dispatch history stays, so
+a failure after a release from `escalation-cap` meets the cap again.
 
 ## Approval enforcement
 
