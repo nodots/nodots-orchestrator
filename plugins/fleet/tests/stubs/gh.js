@@ -281,6 +281,10 @@ if (a === 'api' && b === 'graphql') {
   // number absent has no events. activity.json of "fail" fails the call. Logged
   // to reads.log as "activity <repo> <n>,<n>,...".
   if (/timelineItems\(/.test(vars.query || '')) {
+    // GitHub refuses a query that defines a fragment it does not use.
+    for (const m of vars.query.matchAll(/fragment (\w+) on /g)) {
+      if (!vars.query.includes(`...${m[1]}}`)) { process.stderr.write(`gh: Fragment ${m[1]} was defined, but not used\n`); process.exit(1); }
+    }
     const nums = {};
     for (const v of flags('-F')) { const i = v.indexOf('='); nums[v.slice(0, i)] = Number(v.slice(i + 1)); }
     fs.appendFileSync(path.join(DIR, 'reads.log'), `activity ${repo} ${Object.values(nums).join(',')}\n`);

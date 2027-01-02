@@ -117,8 +117,13 @@ function activityQuery(items) {
   const fields = items.map((it, i) => (it.kind === 'pr'
     ? `a${i}:issueOrPullRequest(number:$n${i}){...on PullRequest{number createdAt timelineItems(last:${ACTIVITY_LAST},itemTypes:[${PR_ITEMS.join(',')}]){nodes{...P}}}}`
     : `a${i}:issueOrPullRequest(number:$n${i}){...on Issue{number timelineItems(last:${ACTIVITY_LAST},itemTypes:[${ISSUE_ITEMS.join(',')}]){nodes{...I}}}}`)).join(' ');
-  return `query($owner:String!,$name:String!,${vars}){repository(owner:$owner,name:$name){${fields}}} `
-    + `fragment I on IssueTimelineItems{${ACTIVITY_NODE}} fragment P on PullRequestTimelineItems{${ACTIVITY_PR_NODE}}`;
+  // Only the fragments the batch uses: GitHub refuses a query that defines
+  // another, and a target's batch may hold PRs alone.
+  const fragments = [
+    items.some(it => it.kind !== 'pr') ? ` fragment I on IssueTimelineItems{${ACTIVITY_NODE}}` : '',
+    items.some(it => it.kind === 'pr') ? ` fragment P on PullRequestTimelineItems{${ACTIVITY_PR_NODE}}` : '',
+  ].join('');
+  return `query($owner:String!,$name:String!,${vars}){repository(owner:$owner,name:$name){${fields}}}${fragments}`;
 }
 
 // A time as ISO 8601 UTC to the second (2026-11-20T13:00:00Z), or null.

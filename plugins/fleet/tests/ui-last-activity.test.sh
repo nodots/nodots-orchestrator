@@ -55,6 +55,14 @@ assert_eq "true" "$(printf '%s' "$PK" | js 'b.packages.every(p => p.state !== "O
 assert_eq "3" "$(grep -c 'timelineItems' "$CALLS")" "B: one activity call per repo (acme/host, acme/api, acme/web)"
 assert_eq "3" "$(grep 'timelineItems' "$CALLS" | grep -c '"-F","n0=')" "B: the numbers are GraphQL variables (-F n<i>=), not query text"
 
+# A repo asked for its issues alone, or its PRs alone (a target that is not the
+# host repo): the query defines no fragment it does not use, which GitHub refuses.
+ONE=$(GH_STUB_ROOT="$GH_STUB_ROOT" node -e "
+const { Tracker } = require('$FLEET/src/tracker');
+const t = new Tracker({ gh: process.env.GH_BIN });
+for (const q of [{ pulls: [101] }, { issues: [1] }, { pulls: [101], issues: [1] }]) { const r = t.lastActivityMany('acme/api', q); console.log(r.ok ? 'ok' : r.error); }" 2>&1)
+assert_eq "ok ok ok" "$(echo $ONE)" "B: PRs alone, issues alone and both are answered"
+
 # 120 packages in acme/host, read through readLocal with the same wrapper.
 BIG="$TMP/big"; bash "$FIX/setup.sh" "$BIG" "$$" > /dev/null 2>&1
 node - "$BIG/gh-root/acme__host/issues.json" <<'JS'
