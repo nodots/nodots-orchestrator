@@ -33,7 +33,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { run, spawnDetached, isAlive, signal } = require('./exec');
+const { run, fetchOrigin, spawnDetached, isAlive, signal } = require('./exec');
 const scope = require('./scope');
 const { baseRef, baseBranch } = require('./launch');
 
@@ -91,7 +91,7 @@ function prepare(cfg, target, wt, sha) {
   const g = args => run(cfg.bins.git, ['-C', target.localPath, ...args], { timeoutMs: 120000 });
   const why = r => r.error || r.stderr.trim() || `exit ${r.status}`;
   if (!fs.existsSync(target.localPath)) return { ok: false, error: `no clone at ${target.localPath}` };
-  const f = g(['fetch', 'origin', '--prune']);
+  const f = fetchOrigin(g);
   if (f.status !== 0) return { ok: false, error: `git fetch origin in ${target.localPath}: ${why(f)}` };
   if (g(['cat-file', '-e', `${sha}^{commit}`]).status !== 0) {
     const s = g(['fetch', 'origin', sha]);
@@ -371,4 +371,4 @@ function stage({ cfg, state, apply, tracker, pulls, pullsFailed = new Set(), syn
   return out;
 }
 
-module.exports = { stage, inFlightCount, parseVerdict, findingLines, buildPrompt, BRIEF };
+module.exports = { stage, prepare, inFlightCount, parseVerdict, findingLines, buildPrompt, BRIEF };

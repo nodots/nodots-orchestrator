@@ -40,6 +40,17 @@ function runJson(bin, args, opts = {}) {
   catch (e) { return { ...r, json: null, error: `stdout is not JSON: ${e.message}` }; }
 }
 
+// fetchOrigin(g) -> run's result. g runs git in the clone, as the callers' own
+// helper does. Worktrees share the clone's refs, so a worker's push can move a
+// refs/remotes/origin/* ref while this fetch does; git refuses the second
+// update ("cannot lock ref"), and the same fetch then works. It is tried once
+// more on that message, and on no other.
+function fetchOrigin(g) {
+  const args = ['fetch', 'origin', '--prune'];
+  const f = g(args);
+  return f.status !== 0 && /cannot lock ref/.test(f.stderr) ? g(args) : f;
+}
+
 // spawnDetached: start a long-running command that outlives this process.
 // stdout+stderr go to logPath; the exit code is written to exitPath by a tiny
 // sh wrapper (write to a sibling, then rename), because a parent that has
@@ -162,4 +173,4 @@ function signal(pid, sig) {
   try { process.kill(pid, sig); return true; } catch { return false; }
 }
 
-module.exports = { run, runJson, spawnDetached, spawnTmux, tmuxName, isAlive, processStart, sameProcess, signal };
+module.exports = { run, runJson, fetchOrigin, spawnDetached, spawnTmux, tmuxName, isAlive, processStart, sameProcess, signal };
