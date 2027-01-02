@@ -290,12 +290,23 @@ node "$PLUGIN/bin/fleet.js" ui --drop /srv/fleet-drop/lab#lab
 - **Token.** Each start makes a new token. The page moves it from the address
   bar to `sessionStorage` on load, and every `/api/` request sends it as a
   bearer token; a request without it gets a 401.
+- **Now** is the first view and the default: each fleet's status in plain
+  lines, what needs you, what runs, and what changed since you last looked,
+  across all fleets.
 - **Actions.** `dry-run` (`cycle --json`), `cycle` (`cycle --apply --json`),
   `resume` (`resume --reason`), `stop` for one issue (`stop <issue> --apply
   --reason`), and the unblock wizard's preview and apply
   (`unblock apply ... [--apply]`, see [Unblock](#unblock)). Each runs the fleet command as a child process, one per fleet at
   a time; a second request while one runs is a 409 naming the running one. Each
-  finished action is appended to `<stateDir>/ui-actions.jsonl`.
+  finished action is appended to `<stateDir>/ui-actions.jsonl`. A preview is a
+  dry run and takes no turn.
+- **PR actions.** On a package's own PR, each behind a confirm dialog and at
+  the head you saw: **Merge** (`gh pr merge --merge --match-head-commit`),
+  **Rerun failed checks** (`gh run rerun --failed`) and **Send back to worker**
+  (your note and a `REWORK` marker as a PR comment; the next cycle
+  re-dispatches). Merge needs a ready PR against the target's base branch with
+  every check passed and no live worker. Merge and Rerun refuse a fork's PR.
+  All three refuse when the head has moved.
 - **Peers.** `--peer <owner/repo>#<epic>[@<account>[:<login>,...]]` adds
   another machine's fleet, read-only, from GitHub under `<account>`. Its
   actions are refused with a 403 and nothing runs.
@@ -310,7 +321,7 @@ node "$PLUGIN/bin/fleet.js" ui --drop /srv/fleet-drop/lab#lab
   - It does not host. `--host` is refused with exit 64; the server binds
     `127.0.0.1` only.
   - It does not act on a peer. Every action route answers a peer with a 403.
-  - It does not merge by itself. Its `cycle` action runs the same cycle as
+  - It does not merge unless you press **Merge**. Its `cycle` action runs the same cycle as
     `fleet cycle --apply`, so a target with `autoMerge` is merged by that
     cycle, as it would be from the command line.
   - It does not unpark a parked session by itself. Its `cycle` action runs the
@@ -332,7 +343,7 @@ node "$PLUGIN/bin/fleet.js" unblock apply --item ask:N3.4-a --option b --note "w
 
 | Source | Item id | Options |
 | --- | --- | --- |
-| The fleet's state is latched (`state.json` `latched`, what `fleet cycle` refuses on), whether or not the newest cycle record holds a `latched` alarm | `latched` | **Resume** (`fleet resume`, the note its reason, required; recommended), **Stay latched**. |
+| The fleet's state is latched (`state.json` `latched`, what `fleet cycle` refuses on), whether or not the newest cycle record holds a `latched` alarm | `latched` | **Resume** (`fleet resume`, the note its reason, required; recommended), **Stay latched**. When every package is merged the item says the fleet is finished, carries `complete`, and recommends **Stay latched**. |
 | A parked session's `BLOCKER.md` (the worktree root, or `.agentic/cells/<branch>/`), one item per ask under `## The ask` | `ask:<ask id>` | the ask's own `(a) … (b) …` or `(options: x \| y)`, then **Keep parked**. An option whose text starts with hold, wait or defer, or with keep or leave and names the package parked, blocked or held ("hold VN3 until the five merges land", "wait for #878 and #871 to merge, then …"), is a hold. The recommendation names its option (`(b)`, or the option it starts with); it is preselected. An ask whose options cannot be parsed shows its raw text, says "options not parsed", and takes a free-text decision in the note; no option is invented. |
 | A decision alarm in the newest cycle record | `alarm:<code>#<issue>` | `escalation-cap`: raise `maxEscalations` by one, re-cut as a new package (by hand; the issue is linked), hold; re-cut recommended. `no-progress`: re-add `agent-ready` (the cause in the note), hold. `label-foreign-actor`: re-apply the label from this account, or remove it; remove recommended. `blocker-overdue`: go to the package's ask. A `latched` alarm is the `latched` item's. |
 | Any other open alarm in the newest cycle record that `src/alarm-catalog.js` queues (all but `locked`, `wip-cap`, `no-movement`, `notice-failed`) | `alarm:<code>#<issue>`, or `alarm:<code>` with no issue | hold (with an issue only: removes `agent-ready` and `cell:queued`), acknowledge, keep. The catalog names the recommended one, and gives the item its `kind`, `meaning` and `action`. |
@@ -340,7 +351,13 @@ node "$PLUGIN/bin/fleet.js" unblock apply --item ask:N3.4-a --option b --note "w
 
 An item is left out once the epic carries its record with an option that is
 not a hold; a recorded hold leaves it listed. A parked session whose `BLOCKER.md` is gone is not an item: the
-next cycle unparks it.
+next cycle unparks it. A parked session whose package is merged is not one
+either: the next cycle closes it.
+
+**Permissions.** `unblock apply --item ask:<id> ... --allow <rule>` (repeatable)
+adds a rule to the package's allow list with the answer. It takes an ask item
+and a rule derived from that package's refused commands; anything else exits 64
+and writes nothing.
 
 **Steps.** `apply` prints the plan as JSON and writes nothing; `--apply` takes
 the steps in order under the cycle lock (exit 79 while a cycle holds it), and
@@ -386,11 +403,15 @@ URL, the commit and the REWORK URL. **Next** on a step not applied asks
 "<id> is not applied; continue without applying?"; continuing labels the step
 *skipped*. **Run cycle** is disabled while no item is applied, and while the
 fleet is latched and the latch has not been resumed ("the fleet is latched;
-resume it first"). While a cycle holds the lock, **Apply** is disabled and the
-step says "Apply waits: <holder>. It is enabled again when the lock is free."
-An apply refused with exit 79 shows "Not applied: <holder>; nothing written."
-with **Retry**, which is enabled with Apply once the lock reads free. The lock
-is read, without taking it, by `GET /api/fleets/:id/unblock` and by
+resume it first"). **Apply** runs in the background: the step is queued and the
+wizard moves to the next open one. One apply is sent at a time, and closing the
+wizard does not stop the queue. While a cycle holds the lock, the step says
+"Waiting for <holder> to end" and the apply is sent again every 5 seconds for
+at most 15 minutes, then shows "Not applied" with **Retry**. **Run cycle** waits
+the same way, except for a cycle that began after your last apply: that one
+acts on your decisions, and no second cycle is sent. After each apply the list
+is read again, and a step whose item is gone says "no longer blocked". On a
+finished fleet the latched step offers **Close fleet**. The lock is read, without taking it, by `GET /api/fleets/:id/unblock` and by
 `GET /api/fleets/:id/packages`, which the UI polls every 30 s: `lock` is
 `{ held: false }` or `{ held: true, holder, reason }` (`null` for a peer's
 unblock list). The list is read in the
@@ -415,9 +436,11 @@ node "$PLUGIN/bin/fleet.js" journal [--json] [--limit <n>] [--issue <n>] [--sinc
 When a package is dispatched again, the worker's prompt names each decision
 answered since its last attempt: the option, the note, who decided and when.
 
-The UI server has two reads, with no view yet: `GET /api/inbox[?fleet=<id>]`,
-every fleet's items in one list (the latch, gates, then the oldest), and
-`GET /api/fleets/:id/journal?limit&since&issue`.
+The UI server reads them at `GET /api/inbox[?fleet=<id>]`, every fleet's items
+in one list (the latch, gates, then the oldest), and
+`GET /api/fleets/:id/journal?limit&since&issue`. `GET /api/activity?since=<iso>`
+is what happened across fleets, from their cycle records and journals. The Now
+view uses the inbox and the activity read.
 
 ## Configuration
 

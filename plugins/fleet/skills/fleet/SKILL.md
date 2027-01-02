@@ -122,12 +122,14 @@ new on every start. Open that URL; the page uses the token for every request.
 
 The UI offers `dry-run`, `cycle`, `resume` (with a reason), `stop` (one
 issue, with a reason), and Close fleet and Reopen fleet (`fleet close`,
-`fleet reopen`). Each runs the same command as the CLI, one at a time per
+`fleet reopen`). On the Now view it also offers Merge, Rerun failed checks and
+Send back to worker for a package's PR, each behind a confirm dialog and at the
+head the person saw. Each runs the same command as the CLI, one at a time per
 fleet, and is logged to `<stateDir>/ui-actions.jsonl`. A coordinator does not
 need the UI to run any of these; it is the same runtime seen in a browser.
 
 It never hosts (`--host` is refused), never acts on a peer (a peer's actions
-answer 403), and never merges or unparks by itself. Its `cycle` action is the
+answer 403), and never merges or unparks unless the person asks. Its `cycle` action is the
 ordinary cycle, so a merge or an unpark that the cycle would do from the CLI is
 done from the UI too.
 
@@ -478,8 +480,10 @@ ask), `REWORK: <login> @ <sha>` on the package's open PR, a label, a config key
 (backup kept), or `fleet resume`. An option that says to hold, wait, keep,
 defer or leave the package parked is a hold: it records the decision only and
 the ask stays listed. Exit 79 means a cycle held the lock and nothing was
-written: apply again once it ends (the wizard disables Apply while the lock is
-held and offers Retry). An option that asks for a lane change shows a
+written: apply again once it ends (the wizard waits and sends it again).
+`--allow <rule>` on an ask adds one of the package's refused-command rules to
+its allow list. When every package is merged the `latched` item says the fleet
+is finished and recommends staying latched: `fleet close` it. An option that asks for a lane change shows a
 `manual` step: re-cut the lane in the issue's `### SCOPE.json` yourself before
 the next cycle. The first failed step stops the plan; read the
 report's `ran`, `failed` and `notRun`, fix the cause, and decide again. An ask

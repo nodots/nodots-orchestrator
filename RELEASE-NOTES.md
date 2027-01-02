@@ -1,5 +1,34 @@
 # Release notes
 
+## fleet 0.16.0 (2027-01-01)
+
+Program A (#584): one view of what needs you across every fleet, with the button that clears it. agentic-work-packages is unchanged at 1.13.1.
+
+### What is in this release
+
+- **The Now view** (#589, #607; #592, #609) is first and the default: each fleet's status in plain lines (#590, #603), what needs you (#586, #600), what runs and what changed since you last looked (#588, #605), over all fleets.
+- **PR checks on package rows** (#585, #602), **an activity read** (#587, #601: `GET /api/activity`) and **unread `BLOCKER.md` files** (#591, #604; #621, #622).
+- **Merge, Rerun failed checks and Send back to worker** as buttons (#594, #611; #595, #615; #596, #623). Each acts on the head you saw and refuses when it moved. Merge and Rerun refuse a fork's PR (#612, #617).
+- **The unblock wizard** (#606, #608; #613, #620): Apply runs in the background and waits for the lock by itself, the list follows the fleet, and an answer can carry the permission it grants (`fleet unblock apply --allow <rule>`).
+- **The wizard on a finished fleet** (#625, #626): it says the fleet is finished and offers Close fleet. A merged package raises no question. Run cycle sends no second cycle when a running one has your decisions.
+- **Cycles** shows the charts and nothing else (#616, #618), and All fleets is one set of charts over all fleets (#614, #619).
+- **Gates AV0 and AV1** (#593, #610; #597, #624).
+
+### Upgrade notes
+
+- **A UI link with no `view` opens Now**, where it opened the Board. `#view=board` opens the Board.
+- **The UI can merge.** Anyone with the page's token can press Merge on a green package PR.
+- **A refused file tool gives a rule for its path**, `Edit(//path)` or `Read(//path)`, in place of the bare tool name.
+- **A parked session whose PR is merged is closed** by the next cycle, outcome `pr`, whether or not `BLOCKER.md` is there.
+
+### Known issues
+
+- **Send back has no fork check.** It comments on the PR and runs nothing from it.
+- **A wizard hold waits for the cycle lock**, though it writes one comment.
+- **Run cycle compares the browser's clock with the lock's start time.** A cycle that starts before the apply's answer arrives is waited for.
+- **A launch fails with `cannot lock ref`** when another worker of the same clone pushes during its fetch (#574). The next cycle tries again.
+- **CI skips the browser tests** when a server module the UI loads changes (#580).
+
 ## agentic-work-packages 1.13.1, fleet 0.15.0 (2026-12-30)
 
 Program J (#545): every exception is a decision with options, and a journal records what happened to it. The repository is now under the MIT license. agentic-work-packages bumps for its `license` field alone.
