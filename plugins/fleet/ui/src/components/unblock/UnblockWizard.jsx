@@ -48,7 +48,8 @@ import Loading from '../Loading.jsx';
 // The cycle lock (UW.2, A0.5b): an apply runs under it. lock is the newest one
 // read, the packages poll's (the lock prop, from App) or else the list's
 // (data.lock): { held: false } or { held: true, holder, reason }. While it is
-// held the step says so; Apply is enabled once previewed, lock or no lock.
+// held the step says so; Apply is enabled once previewed, lock or no lock. A hold
+// (an option with hold: true) is saved without the lock: its note says so.
 // Apply waits by itself. An apply that exits 79 (another cycle held the lock),
 // or that the server answers with a 409 because an action of the fleet runs,
 // wrote nothing: the step says "Waiting for <holder> to end" with the time
@@ -624,7 +625,9 @@ function ItemStep({ item, items, readOnly, reason, state, setState, goTo, lock, 
           </List>
         </Box>
       )}
-      {!readOnly && !applied && !waiting && !queued && lock.held && <Alert severity="info">{`${lock.reason}. Apply waits for it to end.`}</Alert>}
+      {!readOnly && !applied && !waiting && !queued && lock.held && (
+        <Alert severity="info">{chosen && chosen.hold ? `${lock.reason}. A hold is saved without waiting for it.` : `${lock.reason}. Apply waits for it to end.`}</Alert>
+      )}
       {queued && (
         <Alert severity="info" action={<Button color="inherit" size="small" onClick={cancel}>Cancel</Button>}>
           Queued: it is sent when the applies before it end.

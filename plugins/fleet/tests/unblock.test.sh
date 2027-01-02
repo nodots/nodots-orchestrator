@@ -338,6 +338,53 @@ for p in preview apply; do
 done
 assert_empty "$(writes)" "the peer's refused routes wrote nothing"
 
+# --- M. a hold is saved without the cycle lock (#628) --------------------------------------------------
+# A hold's plan is one record step and reads no state it then writes, so a cycle
+# that holds the lock does not delay it. Every other option keeps the lock.
+fixture m || exit 1
+lock_now() { printf '{"pid":%s,"host":"%s","bootId":"%s","startedAt":"%s"}' "$$" "$(hostname)" "$BOOT_ID" "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" > "$FX/state/cycle.lock"; }
+sum_state() { sha256sum "$FX/state/state.json" | cut -d' ' -f1; }
+events() { cat "$FX/state/events.jsonl" 2>/dev/null; }
+node -e "const fs=require('fs'),f='$FX/state/state.json';const s=JSON.parse(fs.readFileSync(f,'utf8'));s.sessions['4'].target='acme/api';s.sessions['4'].refused=[{tool:'Bash',command:'docker compose up',rule:'Bash(docker compose *)'}];s.latched={at:'2027-01-01T08:00:00.000Z',streak:3,reason:'no movement'};fs.writeFileSync(f,JSON.stringify(s));"
+rm -f "$FX/state/events.jsonl"
+STATE_SUM=$(sum_state)
+lock_now
+: > "$FX/gh/writes.log"
+OUT=$(fleet unblock apply --item held:6 --option hold --apply 2>"$TMP/m.err"); RC=$?
+assert_eq 0 "$RC" "hold under a held lock: exit 0"
+assert_eq "comment acme/host 1" "$(writes)" "hold under a held lock: the comment is written"
+assert_eq 'acknowledged,applied' "$(events | node -e "console.log(require('fs').readFileSync(0,'utf8').split('\n').filter(l => l).map(l => JSON.parse(l).type).join(','))")" "hold under a held lock: both journal lines"
+assert_eq "$STATE_SUM" "$(sum_state)" "hold under a held lock: state.json is byte-identical"
+assert_file "$FX/state/cycle.lock" "hold under a held lock: the holder's lock file is left alone"
+: > "$FX/gh/writes.log"
+OUT=$(fleet unblock apply --item latched --option stay --apply 2>/dev/null); RC=$?
+assert_eq 0 "$RC" "stay latched under a held lock: exit 0"
+assert_eq "comment acme/host 1" "$(writes)" "stay latched under a held lock: the comment is written"
+assert_eq "$STATE_SUM" "$(sum_state)" "stay latched under a held lock: state.json is byte-identical"
+# Every other option keeps the lock: 79 and nothing written.
+: > "$FX/gh/writes.log"
+EVENTS_BEFORE=$(events | wc -l)
+for spec in "latched resume" "ask:N3.4-a b" "refused:N3.4 deny" "held:6 ready"; do
+  set -- $spec
+  OUT=$(fleet unblock apply --item "$1" --option "$2" --note "n" --apply 2>/dev/null); RC=$?
+  assert_eq 79 "$RC" "lock held, $1 option $2: 79"
+done
+assert_empty "$(writes)" "lock held, no hold: nothing written"
+assert_eq "$EVENTS_BEFORE" "$(events | wc -l)" "lock held, no hold: no journal line"
+assert_eq "$STATE_SUM" "$(sum_state)" "lock held, no hold: state.json unchanged"
+rm -f "$FX/state/cycle.lock"
+# Two holds at once leave four whole lines.
+rm -f "$FX/state/events.jsonl"
+lock_now
+fleet unblock apply --item held:6 --option hold --apply > /dev/null 2>&1 &
+P1=$!
+fleet unblock apply --item latched --option stay --apply > /dev/null 2>&1 &
+P2=$!
+wait "$P1"; R1=$?; wait "$P2"; R2=$?
+assert_eq '0 0' "$R1 $R2" "two holds at once: both exit 0"
+assert_eq '4|4' "$(events | wc -l | tr -d ' ')|$(events | node -e "console.log(require('fs').readFileSync(0,'utf8').split('\n').filter(l => l).filter(l => { try { JSON.parse(l); return true; } catch { return false; } }).length)")" "two holds at once: four whole lines in events.jsonl"
+rm -f "$FX/state/cycle.lock"
+
 # --- applyPlan and the policy record (F0.7) ----------------------------------------------------
 # applyPlan works on the state object passed in: a resume step clears its latch
 # and touches no file; a failed step stops the plan and names what did not run.

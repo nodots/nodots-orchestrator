@@ -76,7 +76,9 @@
  *   manual   for an option whose text asks for a lane change (allowedPaths,
  *            SCOPE.json, re-cut, widen): re-cut the lane in the issue by hand;
  *            reported with the issue's URL, nothing run
- * --apply runs under the cycle lock (EXIT.locked when a cycle holds it).
+ * --apply runs under the cycle lock (EXIT.locked when a cycle holds it), except
+ * a hold: a plan of record steps only, on an option with hold: true, runs
+ * without the lock and never saves the state.
  *
  * Each item has a decision class (F0.6) and a policy verdict:
  *   class    an ask (or unpark) item: the **Class:** field of its BLOCKER.md,
@@ -845,6 +847,9 @@ function applyJournaled(cfg, item, p, { state, tracker, configFile, note, cycleI
   return journalError === null ? out : { ...out, journalError };
 }
 
+// isHold(plan): the option is a hold and every step of the plan is a record.
+const isHold = p => Boolean(p.option.hold) && p.steps.length > 0 && p.steps.every(s => s.kind === 'record');
+
 // apply(cfg, { item, option, note, apply, configFile }, { store, tracker }) -> { exit, summary, report }
 // Under --apply the answer is journaled (applyJournaled); report.journalError
 // is set when a journal write threw, and the exit is what it would have been.
@@ -868,6 +873,23 @@ function apply(cfg, { item: id, option: key, note, allow = [], apply: doApply = 
   report.plan = p.steps.map(s => ({ step: s.kind, detail: s.detail, ...(s.url ? { url: s.url } : {}) }));
   if (p.manual) report.manual = p.manual;
   if (!doApply) return done(EXIT.ok, `dry run: ${p.steps.length} step(s) for ${id} option ${key}; run with --apply to take them`);
+
+  // A hold (#628): a plan of record steps only, on an option with hold: true,
+  // reads no state it then writes. It runs without the cycle lock, so one
+  // comment is not delayed by a cycle. The state is read and never saved. Its
+  // journal lines are safe beside another process's: journal.append writes each
+  // line in one write on an O_APPEND descriptor. Every other plan takes the lock.
+  if (isHold(p)) {
+    const out = applyJournaled(cfg, item, p, { state: store.load(), tracker, configFile, note });
+    report.ran = out.ran;
+    if (out.journalError) report.journalError = out.journalError;
+    if (!out.ok) {
+      report.failed = { step: out.failed.step, error: out.failed.error };
+      report.notRun = out.notRun;
+      return done(EXIT.failed, out.summary);
+    }
+    return done(EXIT.ok, out.summary);
+  }
 
   const lock = store.lock(cfg.maxCycleMinutes * 60000);
   if (!lock.ok) { report.locked = lock.reason; return done(EXIT.locked, `${lock.reason}; nothing written`); }

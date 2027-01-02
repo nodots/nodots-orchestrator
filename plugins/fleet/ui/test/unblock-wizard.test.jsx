@@ -420,6 +420,19 @@ test('while a cycle holds the lock, Apply is enabled once previewed, and the ste
   expect(screen.queryByText(LOCK_NOTE)).toBeNull();
 });
 
+test('while a cycle holds the lock, a hold says it is saved without waiting, and no other option says so (#628)', async () => {
+  const data = { readOnly: false, items: listed.items, lock: HELD };
+  wizard(data);
+  const step = screen.getByRole('tabpanel', { name: 'N3.4-a' });
+  expect(within(step).getByText(LOCK_NOTE)).toBeTruthy();
+  fireEvent.click(radio('Keep parked'));
+  expect(screen.queryByText(LOCK_NOTE)).toBeNull();
+  expect(within(step).getByText(`${HOLDER}. A hold is saved without waiting for it.`)).toBeTruthy();
+  fireEvent.click(radio(/^\(c\) /));
+  expect(within(step).getByText(LOCK_NOTE)).toBeTruthy();
+  expect(screen.queryByText(/A hold is saved without waiting/)).toBeNull();
+});
+
 test('an apply that exits 79 twice and then 0 is sent three times, 5 s apart, shows the holder while it waits, and ends applied (VN3-1, the real refusal)', async () => {
   fakeTime();
   const sentAt = applyReplies(locked, locked, recorded);
