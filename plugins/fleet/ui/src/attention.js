@@ -34,7 +34,8 @@
 //   issue, package, title   the package's, or null (a latch has none)
 //   reason    why it needs the operator, in a line
 //   pr        the row's PR ({ repo, number, url, ... }), the inbox item's, or null
-//   item      the inbox item, unchanged (latched and decide); else null
+//   item      the inbox item, unchanged (latched and decide; a peer's latch whose
+//             packages are all merged is finishedLatch's); else null
 //   readOnly  true when it is decided on another machine: the inbox item's
 //             readOnly, or a peer's row
 //
@@ -155,6 +156,28 @@ function rowKind(row, { fleet, sessions, config, now }) {
   return { kind: 'stalled', reason: `no live worker session, and no activity for over ${STALLED_MINUTES} minutes` };
 }
 
+// A peer's latch item, read from a snapshot, does not know the packages (UW.3).
+// When the rows say every package is merged, the item is the server's
+// finished latch: complete, Stay latched recommended, and its question in the
+// words of latchItem (src/unblock.js), which test/attention.test.js holds equal.
+// Any other latch item is returned as it is.
+function finishedLatch(it, rows, peer) {
+  if (!peer || it.source !== 'latch' || it.complete || !it.latch) return it;
+  // The server's rule (completeOf in src/unblock.js) on the rows' state and
+  // status (the first cell:* label): one is cell:merged, none is left.
+  const isLeft = r => (r.status !== null && r.status !== undefined && r.status !== 'cell:merged') || (r.status !== 'cell:merged' && r.state === 'OPEN');
+  if (rows.some(isLeft)) return it;
+  const n = rows.filter(r => r.status === 'cell:merged').length;
+  if (n === 0) return it;
+  const since = `since ${it.latch.at || 'an unknown time'}`;
+  return {
+    ...it,
+    complete: { merged: n },
+    recommended: 'stay',
+    question: `All ${n} package${n === 1 ? ' is' : 's are'} merged: the fleet is finished. It is latched (${since}): ${it.latch.reason || 'no reason recorded'}. Close it, or resume it if you are about to add packages.`,
+  };
+}
+
 // One fleet's items, each { kind, at, item }, in the order of its own lists.
 function fleetItems(fleet, { inboxItems, rows, sessions, config, blockers, now }) {
   const out = [];
@@ -169,7 +192,8 @@ function fleetItems(fleet, { inboxItems, rows, sessions, config, blockers, now }
     key: `${fleet.id}/${kind}:${row.issue}`, issue: row.issue, package: row.id, title: row.title, reason, pr: row.pr || null, ...fields,
   });
 
-  for (const it of inboxItems) {
+  for (const inboxItem of inboxItems) {
+    const it = finishedLatch(inboxItem, rows, peer);
     const issue = it.issue === undefined ? null : it.issue;
     const row = issue === null ? undefined : byIssue.get(issue);
     if (it.source === 'held' && row && row.depsMerged === false) continue;

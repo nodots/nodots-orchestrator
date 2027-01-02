@@ -45,6 +45,7 @@ export default function UnblockButton({ fleet, reload, lock, onClosed, buttonPro
         <UnblockWizard
           open
           fleetId={fleet.id}
+          fleet={fleet}
           data={state.data}
           lock={lock}
           onClose={() => { setOpen(false); if (onClosed) onClosed(); }}

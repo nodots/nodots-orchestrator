@@ -26,8 +26,9 @@ import TableCell from '@mui/material/TableCell';
 import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { getUnblock, runUnblock } from '../../api.js';
-import ActionButton from '../actions/ActionButton.jsx';
+import { get, getUnblock, runUnblock } from '../../api.js';
+import ActionButton, { actsOnDecisions, beganAfter } from '../actions/ActionButton.jsx';
+import CloseFleetButton from '../actions/CloseFleetButton.jsx';
 import Loading from '../Loading.jsx';
 
 // The unblock wizard (UW): one step per blocked item, in the order
@@ -73,6 +74,14 @@ import Loading from '../Loading.jsx';
 // stop it, and opening it again shows the same states, until nothing is pending;
 // the next opening then starts afresh. A page reload ends it, so the browser
 // warns while applies are pending. Run cycle is off while any are.
+// UW.3. A finished fleet: its latch item carries complete ({ merged: n }, every
+// package is merged), says so, and recommends Stay latched. The step offers
+// Close fleet, through CloseFleetButton and its dry run first, and no second
+// way to close; a peer gets no button. After a close that succeeded the step
+// says the fleet is closed and Run cycle offers no cycle. Run cycle also knows
+// a cycle that began after the end of the last apply that succeeded: the lock's
+// holder text says when it started; that cycle acts on the decisions, so the
+// step says so and sends nothing (ActionButton ends a wait the same way).
 // An ask of a package that was refused commands lists their rules as check
 // boxes, "Also allow for this package", none checked: the answer then carries
 // them (--allow).
@@ -221,12 +230,14 @@ function Refused({ refused }) {
 //   listed   the ids the last read listed (null before the first read)
 //   queue    the jobs not yet sent, in the order of the clicks: { id, body }
 //   current  the job that is sent or waiting: { id, body, timer, stopped }
+//   lastApplyAt  when the last apply that succeeded ended (ms), null before one
+//   closed   the fleet was closed from the wizard
 const fleetStores = new Map();
 
 function storeOf(fleetId) {
   let s = fleetStores.get(fleetId);
   if (!s) {
-    s = { fleetId, states: {}, items: null, listed: null, listError: null, queue: [], current: null, version: 0, readSeq: 0, listeners: new Set() };
+    s = { fleetId, states: {}, items: null, listed: null, listError: null, queue: [], current: null, version: 0, readSeq: 0, lastApplyAt: null, closed: false, listeners: new Set() };
     fleetStores.set(fleetId, s);
   }
   return s;
@@ -270,6 +281,8 @@ export function resetUnblockQueues() {
 function begin(s, items) {
   if (pendingOf(s) > 0) return false;
   s.states = {};
+  s.lastApplyAt = null;
+  s.closed = false;
   s.items = items;
   s.listed = null;
   s.listError = null;
@@ -323,6 +336,7 @@ function previewStep(s, id, body, key) {
 function finish(s, job, answer) {
   if (s.current === job) s.current = null;
   const { result, error } = answer;
+  if (result && result.exit === 0) s.lastApplyAt = Date.now();
   if (notListed(result)) patchStep(s, job.id, st => ({ ...st, apply: undefined, gone: true }));
   else patchStep(s, job.id, st => ({ ...st, apply: error ? { status: 'error', error } : { status: 'done', result } }));
   const read = notListed(result) || (result && result.exit === 0) ? refresh(s) : Promise.resolve();
@@ -429,10 +443,45 @@ function caption(d, state) {
   return null;
 }
 
+// Close fleet on a finished fleet's latch (UW.3). CloseFleetButton needs the
+// fleet's id, repo and epic: the fleet prop when the caller has it, else the
+// entry of GET /api/fleets. A read that fails is shown, and no button is.
+function CloseFleet({ fleetId, fleet, closed, onClosed }) {
+  const [entry, setEntry] = useState(fleet ? { status: 'ok', fleet } : { status: 'loading' });
+  useEffect(() => {
+    if (fleet) { setEntry({ status: 'ok', fleet }); return undefined; }
+    let live = true;
+    get('/api/fleets').then(
+      r => {
+        if (!live) return;
+        const found = (r.fleets || []).find(f => f.id === fleetId);
+        setEntry(found ? { status: 'ok', fleet: found } : { status: 'error', message: `fleet ${fleetId} is not in GET /api/fleets` });
+      },
+      error => { if (live) setEntry({ status: 'error', message: error.message }); },
+    );
+    return () => { live = false; };
+  }, [fleetId, fleet]);
+  if (closed && entry.status !== 'ok') return <Alert severity="success">The fleet is closed.</Alert>;
+  if (entry.status === 'loading') return <Loading label="reading the fleet" rows={1} />;
+  if (entry.status === 'error') return <Alert severity="warning">{`Close fleet is not offered: ${entry.message}`}</Alert>;
+  // closed: false, whatever the entry says: a closed fleet has no wizard items.
+  // Once closed the button is hidden, not unmounted: its dialog still shows the result.
+  return (
+    <Box>
+      {closed && <Alert severity="success">The fleet is closed.</Alert>}
+      <CloseFleetButton
+        fleet={{ ...entry.fleet, closed: false }}
+        buttonProps={{ variant: 'outlined', color: 'error', style: closed ? { display: 'none' } : undefined }}
+        onDone={result => { if (result && result.exit === 0 && result.report && result.report.closed === true && result.report.dryRun === false) onClosed(); }}
+      />
+    </Box>
+  );
+}
+
 // An option whose text grants something: a permission, a path, a directory.
 const GRANTS = /\ballow|permission|may run|may write|add-dir/i;
 
-function ItemStep({ item, items, readOnly, reason, state, setState, goTo, lock, retry, cancel }) {
+function ItemStep({ item, items, readOnly, reason, state, setState, goTo, lock, retry, cancel, close }) {
   const noteId = useId();
   const { choice, note, needsNote, applied, waiting, queued, running, expired, previewed, busy, gone, allow } = derive(item, state);
   // The choice and the note are held once applied, and while the apply is queued, sent or waits.
@@ -485,6 +534,7 @@ function ItemStep({ item, items, readOnly, reason, state, setState, goTo, lock, 
         </Box>
       )}
       {item.question && <Typography variant="h6" component="p">{item.question}</Typography>}
+      {item.complete && !readOnly && close}
       {Array.isArray(item.refused) && item.refused.length > 0 && <Refused refused={item.refused} />}
       {!item.optionsParsed && item.raw && (
         <>
@@ -610,7 +660,7 @@ const FREE = { held: false };
 // wizard opens, for a caller whose button is one option (Needs you); without
 // it, the recommended one. It needs initialItem, and a key that is none of the
 // item's options throws: no other option is chosen in its place.
-export default function UnblockWizard({ open, fleetId, data, lock: polled, onClose, initialItem, initialOption }) {
+export default function UnblockWizard({ open, fleetId, fleet, data, lock: polled, onClose, initialItem, initialOption }) {
   const titleId = useId();
   const confirmId = useId();
   const store = storeOf(fleetId);
@@ -652,8 +702,12 @@ export default function UnblockWizard({ open, fleetId, data, lock: polled, onClo
   const resumed = Boolean(latch) && succeeded.includes(latch) && states[latch.id].apply.result.report
     && Array.isArray(states[latch.id].apply.result.report.ran) && states[latch.id].apply.result.report.ran.some(r => r.step === 'resume' && r.ok);
   const latchedNow = Boolean(latch) && !resumed;
+  // A cycle that holds the lock and began after the last apply acts on the decisions.
+  const holder = lock.held && typeof lock.reason === 'string' ? lock.reason.replace(/\s+still holds the lock$/, '') : null;
+  const acts = holder !== null && beganAfter(holder, store.lastApplyAt);
   const cycleBlock = pending > 0
     ? `${pending} ${pending === 1 ? 'apply is' : 'applies are'} pending: Run cycle is off until ${pending === 1 ? 'it ends' : 'they end'}.`
+    : acts ? actsOnDecisions(holder)
     : appliedCount === 0
       ? 'Nothing is applied: a cycle now would meet the same blocks.'
       : latchedNow ? 'the fleet is latched; resume it first' : null;
@@ -732,6 +786,7 @@ export default function UnblockWizard({ open, fleetId, data, lock: polled, onClo
                 lock={lock}
                 retry={retry}
                 cancel={cancel}
+                close={<CloseFleet fleetId={fleetId} fleet={fleet} closed={store.closed} onClosed={() => { store.closed = true; emit(store); }} />}
               />
             )
             : (
@@ -739,11 +794,13 @@ export default function UnblockWizard({ open, fleetId, data, lock: polled, onClo
                 <Typography>{`${appliedCount} of ${items.length} item${items.length === 1 ? '' : 's'} applied.`}</Typography>
                 {data.readOnly
                   ? <Alert severity="info">{data.reason}</Alert>
-                  : (
+                  : store.closed
+                    ? <Alert severity="info">The fleet is closed: no cycle runs.</Alert>
+                    : (
                     <>
                       <Typography variant="body2">The next cycle acts on the decisions: it reaps an unparked package, re-dispatches on a REWORK, and launches what is ready.</Typography>
-                      {cycleBlock && <Alert severity="warning">{cycleBlock}</Alert>}
-                      <Box><ActionButton fleetId={fleetId} action="cycle" disabled={Boolean(cycleBlock)} buttonProps={{ variant: 'contained' }} /></Box>
+                      {cycleBlock && <Alert severity={acts && pending === 0 ? 'info' : 'warning'}>{cycleBlock}</Alert>}
+                      <Box><ActionButton fleetId={fleetId} action="cycle" disabled={Boolean(cycleBlock)} decidedAt={store.lastApplyAt === null ? undefined : store.lastApplyAt} buttonProps={{ variant: 'contained' }} /></Box>
                     </>
                   )}
               </Stack>

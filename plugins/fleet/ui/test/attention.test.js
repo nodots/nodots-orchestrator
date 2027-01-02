@@ -364,3 +364,51 @@ test('now must be a time in milliseconds', () => {
   expect(() => attention(one({ now: undefined }))).toThrow(/now/);
   expect(() => attention(one({ now: '2026-12-27' }))).toThrow(/now/);
 });
+
+// UW.3 (#625): a finished fleet's latch. A local fleet's inbox item carries
+// `complete` from the server (src/unblock.js latchItem). A peer's comes from a
+// snapshot that knows no packages, so the rows decide: every row merged, and the
+// item says the fleet is finished with Stay latched recommended, in the
+// server's own words (test/fixtures/unblock-items-finished.json is latchItem's output).
+test('a peer whose every package is merged: the latch is finished, Stay latched recommended, the server\'s question', async () => {
+  const { default: finished } = await import('./fixtures/unblock-items-finished.json');
+  const server = finished.items[0];
+  const bare = { ...server, question: `The fleet is latched (since ${server.latch.at}): ${server.latch.reason}. No cycle runs until it is resumed.`, recommended: 'resume', fleet: 'f', readOnly: true, raisedAt: ago(10) };
+  delete bare.complete;
+  const rows = Array.from({ length: 19 }, (_, n) => row({ id: `P${n + 1}`, issue: n + 1, state: 'CLOSED', status: 'cell:merged', merged: true }));
+  const { items } = attention(one({ fleets: [fleet({ peer: true })], rows, items: [bare] }));
+  expect(items).toHaveLength(1);
+  expect(items[0].item).toMatchObject({ complete: { merged: 19 }, recommended: 'stay', question: server.question });
+  expect(items[0].reason).toBe(server.question);
+});
+
+test('a peer with a package not merged, or with no package rows: the latch item is unchanged', () => {
+  const bare = { ...LATCH, recommended: 'resume', latch: { at: ago(10), reason: 'r' }, readOnly: true };
+  const open = attention(one({ fleets: [fleet({ peer: true })], rows: [row({ state: 'CLOSED', status: 'cell:merged', merged: true }), row({ id: 'P2', issue: 2 })], items: [bare] }));
+  expect(open.items[0].item).toBe(bare);
+  const none = attention(one({ fleets: [fleet({ peer: true })], rows: [], items: [bare] }));
+  expect(none.items[0].item).toBe(bare);
+});
+
+test('a local fleet\'s latch item is the server\'s, unchanged', () => {
+  const local = { ...LATCH, recommended: 'resume', latch: { at: ago(10), reason: 'r' } };
+  const { items } = attention(one({ rows: [row({ state: 'CLOSED', status: 'cell:merged', merged: true })], items: [local] }));
+  expect(items[0].item).toBe(local);
+});
+
+// The same rule on a peer's rows (state, status): finished when one row is
+// cell:merged and none is left; left is open and not merged, or another cell:*.
+test('a peer\'s rows: a closed row with no cell:* label is not left and not counted; open, or another cell:*, is left', async () => {
+  const { default: finished } = await import('./fixtures/unblock-items-finished.json');
+  const bare = { ...finished.items[0], question: 'q', recommended: 'resume', fleet: 'f', readOnly: true, raisedAt: ago(10) };
+  delete bare.complete;
+  const merged = n => row({ id: `P${n}`, issue: n, state: 'CLOSED', status: 'cell:merged', merged: true });
+  const run = extra => attention(one({ fleets: [fleet({ peer: true })], rows: [merged(1), merged(2), extra], items: [{ ...bare }] })).items[0].item;
+  const done = run(row({ id: 'P3', issue: 3, state: 'CLOSED', status: null, merged: false }));
+  expect(done).toMatchObject({ complete: { merged: 2 }, recommended: 'stay' });
+  expect(done.question).toMatch(/^All 2 packages are merged: the fleet is finished\./);
+  expect(run(row({ id: 'P3', issue: 3, state: 'OPEN', status: null })).recommended).toBe('resume');
+  expect(run(row({ id: 'P3', issue: 3, state: 'CLOSED', status: 'cell:active' })).recommended).toBe('resume');
+  const none = attention(one({ fleets: [fleet({ peer: true })], rows: [row({ state: 'CLOSED', status: null })], items: [{ ...bare }] })).items[0].item;
+  expect(none.recommended).toBe('resume');
+});

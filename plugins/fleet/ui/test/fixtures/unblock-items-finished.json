@@ -1,0 +1,54 @@
+{
+  "items": [
+    {
+      "id": "latched",
+      "source": "latch",
+      "decisionId": "latched",
+      "issue": null,
+      "package": null,
+      "title": null,
+      "url": null,
+      "gate": false,
+      "since": "2027-01-01T08:00:00.000Z",
+      "latch": {
+        "at": "2027-01-01T08:00:00.000Z",
+        "streak": 3,
+        "reason": "3 consecutive cycles without movement"
+      },
+      "class": "resume",
+      "complete": {
+        "merged": 19
+      },
+      "question": "All 19 packages are merged: the fleet is finished. It is latched (since 2027-01-01T08:00:00.000Z): 3 consecutive cycles without movement. Close it, or resume it if you are about to add packages.",
+      "decideBy": null,
+      "costOfWaiting": "none: nothing is left to run",
+      "optionsParsed": true,
+      "recommended": "stay",
+      "options": [
+        {
+          "key": "resume",
+          "label": "Resume",
+          "steps": [
+            {
+              "kind": "record"
+            },
+            {
+              "kind": "resume"
+            }
+          ],
+          "noteRequired": true
+        },
+        {
+          "key": "stay",
+          "label": "Stay latched",
+          "steps": [
+            {
+              "kind": "record"
+            }
+          ],
+          "hold": true
+        }
+      ]
+    }
+  ]
+}

@@ -44,9 +44,11 @@ assert_eq "closed pr - pr" "$(run_parked "[{number:32,title:'x',body:'',state:'C
 assert_eq "closed unparked unpark unparked" "$(run_parked "[]")" "a parked session with its blocker removed and no PR is still unparked"
 assert_eq "closed unparked unpark unparked" "$(run_parked "[{number:7,title:'V1 throwaway',body:'Closes #12',state:'OPEN',headRefName:'scratch/other'}]")" "a PR on another branch does not stop the unpark"
 
-# --- blocker still present: stays parked, PR or not --------------------------
+# --- blocker still present: stays parked, unless its PR merged (UW.3, #625) ---
 printf 'Kind: human-decision\n' > "$TMP/wt/BLOCKER.md"
-assert_eq "parked parked - -" "$(run_parked "[{number:30,title:'x',body:'',state:'MERGED',headRefName:'feat/v1-real'}]")" "a parked session whose blocker is still present stays parked"
+assert_eq "parked parked - -" "$(run_parked "[{number:30,title:'x',body:'',state:'OPEN',headRefName:'feat/v1-real'}]")" "a parked session whose blocker is still present and whose PR is open stays parked"
+assert_eq "parked parked - -" "$(run_parked "[]")" "a parked session whose blocker is still present and with no PR stays parked"
+assert_eq "closed pr - pr" "$(run_parked "[{number:30,title:'x',body:'',state:'MERGED',headRefName:'feat/v1-real'}]")" "a parked session whose PR merged is closed as pr, its blocker still present: no launch request"
 rm -f "$TMP/wt/BLOCKER.md"
 
 # --- boundary round-trip: saved and reloaded state keeps the closed session --
