@@ -13,7 +13,7 @@ import Loading from '../components/Loading.jsx';
 // src/ui/model.js). A record's sections are not shown here: each cycle posts
 // its report on the epic, and the record files are in <stateDir>/cycles/.
 
-// The chart's series: one small chart each, each on its own scale.
+// The series: one stat card each, each line on its own scale.
 const SERIES = [
   { key: 'merged', label: 'Merged' },
   { key: 'awaitingReview', label: 'Awaiting review' },
@@ -22,60 +22,127 @@ const SERIES = [
   { key: 'queued', label: 'Queued' },
 ];
 
-// The chart's drawing space. The SVG is drawn at 100% of its figure's width and
-// scales this box to fit, so marks and text keep their proportions; its height
-// follows the box's aspect ratio and is never under MIN_H px.
-const W = 640;
-const H = 200;
-const MIN_H = 200;
-const FONT = 12;
-const PAD = { top: 12, right: 8, bottom: 24, left: 28 };
+// The line's drawing space: x and y both run 0 to 100, stretched to fill the
+// card behind its text (preserveAspectRatio none, a stroke that does not scale).
+// Its opacity keeps the card's text at least 4.5:1 over it in both modes
+// (test/cycles.test.jsx).
+export const LINE_OPACITY = 0.35;
+// The card's height, and the room the line keeps from its edge.
+const CARD_H = 120;
+const INSET = 8;
+// The change is the newest count less the one this many records back.
+const CHANGE_OVER = 10;
 
-// One series over every record, oldest left. Its y scale runs from 0 to its
-// own maximum. A record without the count is a hollow marker below the axis,
-// titled "no count", never plotted as a value.
+const ARROWS = { up: '↑', down: '↓', flat: '→' };
+
+// The newest count and the change behind it, or null for either when no record
+// has a count, or when the newest counted record is the only one to compare.
+// The change compares with the record CHANGE_OVER back, or the first one with a
+// count after that point; its cycle count is the records between the two.
+function summarize(values) {
+  let newest = -1;
+  values.forEach((v, i) => { if (v !== null) newest = i; });
+  if (newest < 0) return { count: null, change: null };
+  let base = Math.max(0, newest - CHANGE_OVER);
+  while (values[base] === null) base += 1;
+  if (base === newest) return { count: values[newest], change: null };
+  return { count: values[newest], change: { delta: values[newest] - values[base], cycles: newest - base } };
+}
+
+const signed = d => (d > 0 ? `+${d}` : d < 0 ? `-${-d}` : '0');
+const when = at => `${String(at).slice(0, 10)} ${String(at).slice(11, 16)} UTC`;
+
+// One series over every record, oldest left, as a stat card: its newest count
+// and the change, with the line behind them. Its y scale runs from 0 to its own
+// maximum. A record without the count breaks the line and is never plotted as a
+// value. Hovering the card, or focusing it and using the arrow keys, marks a
+// record and reads out its count, cycle and time.
 function SeriesChart({ label, field, records }) {
   const { palette } = useTheme();
+  const [active, setActive] = useState(null);
+  const n = records.length;
   const values = records.map(r => (r.counts && typeof r.counts[field] === 'number' ? r.counts[field] : null));
-  const counted = values.filter(v => v !== null);
-  const max = Math.max(0, ...counted);
+  const max = Math.max(0, ...values.filter(v => v !== null));
   const span = max || 1;
-  const iw = W - PAD.left - PAD.right;
-  const ih = H - PAD.top - PAD.bottom;
-  const x = i => PAD.left + (records.length === 1 ? iw / 2 : (i * iw) / (records.length - 1));
-  const y = v => PAD.top + ih - (v * ih) / span;
+  const x = i => (n === 1 ? 50 : (i * 100) / (n - 1));
+  const y = v => 100 - (v * 100) / span;
   const segments = [];
   let run = [];
   values.forEach((v, i) => {
     if (v === null) { if (run.length) segments.push(run); run = []; }
-    else run.push(`${x(i)},${y(v)}`);
+    else run.push([x(i), y(v)]);
   });
   if (run.length) segments.push(run);
-  const baseline = PAD.top + ih;
-  const below = baseline + 7;
+  const { count, change } = summarize(values);
+
+  const move = e => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const f = (e.clientX - box.left - INSET) / (box.width - 2 * INSET);
+    setActive(Math.round(Math.min(1, Math.max(0, f)) * (n - 1)));
+  };
+  const key = e => {
+    const last = n - 1;
+    const at = active === null ? last : active;
+    const next = { ArrowLeft: Math.max(0, at - 1), ArrowRight: Math.min(last, at + 1), Home: 0, End: last }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    setActive(next);
+  };
+  const rec = active === null ? null : records[active];
+  const shown = active === null ? null : values[active];
+
   return (
-    <Paper component="figure" aria-label={label} variant="outlined" sx={{ m: 0, p: 1 }}>
-      <Typography component="figcaption" variant="caption" color="text.secondary">{label}</Typography>
-      <svg width="100%" viewBox={`0 0 ${W} ${H}`} style={{ display: 'block', height: 'auto', minHeight: MIN_H }}>
-        <line data-testid="baseline" x1={PAD.left} x2={W - PAD.right} y1={baseline} y2={baseline} stroke={palette.divider} strokeWidth="1" />
-        <text x={PAD.left - 4} y={PAD.top + 4} fontSize={FONT} textAnchor="end" fill={palette.text.secondary} data-testid="y-max">{counted.length ? max : '–'}</text>
-        <text x={PAD.left - 4} y={baseline + 4} fontSize={FONT} textAnchor="end" fill={palette.text.secondary}>0</text>
-        <text x={PAD.left} y={H - 2} fontSize={FONT} fill={palette.text.secondary}>{records.length ? String(records[0].at || '').slice(0, 10) : ''}</text>
-        <text x={W - PAD.right} y={H - 2} fontSize={FONT} textAnchor="end" fill={palette.text.secondary}>{records.length > 1 ? String(records[records.length - 1].at || '').slice(0, 10) : ''}</text>
-        {segments.filter(s => s.length > 1).map((s, i) => (
-          <polyline key={i} points={s.join(' ')} fill="none" stroke={palette.primary.main} strokeWidth="2" strokeLinejoin="round" />
-        ))}
-        {values.map((v, i) => (
-          <g key={i} data-testid="point">
-            <title>{`${records[i].name || records[i].cycleId}: ${v === null ? 'no count' : v}`}</title>
-            {/* A hit target larger than the mark, for the hover title. */}
-            <circle cx={x(i)} cy={v === null ? below : y(v)} r="8" fill="transparent" />
-            {v === null
-              ? <circle data-testid="mark" cx={x(i)} cy={below} r="3" fill={palette.background.paper} stroke={palette.text.disabled} strokeWidth="1.5" />
-              : <circle data-testid="mark" cx={x(i)} cy={y(v)} r="4" fill={palette.primary.main} stroke={palette.background.paper} strokeWidth="2" />}
-          </g>
-        ))}
-      </svg>
+    <Paper
+      component="figure"
+      aria-label={label}
+      variant="outlined"
+      tabIndex={0}
+      onMouseMove={move}
+      onMouseLeave={() => setActive(null)}
+      onFocus={() => setActive(a => (a === null ? n - 1 : a))}
+      onBlur={() => setActive(null)}
+      onKeyDown={key}
+      sx={{ m: 0, height: CARD_H, position: 'relative', overflow: 'hidden', '&:focus-visible': { outline: `2px solid ${palette.primary.main}`, outlineOffset: 2 } }}
+    >
+      <Box sx={{ position: 'absolute', inset: INSET }}>
+        <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style={{ display: 'block', overflow: 'visible' }} aria-hidden="true">
+          {segments.map((s, i) => (
+            <polyline
+              key={i}
+              data-testid="line"
+              // A lone value is a line of one point twice: a round dot.
+              points={(s.length === 1 ? [s[0], s[0]] : s).map(p => p.join(',')).join(' ')}
+              fill="none"
+              stroke={palette.primary.main}
+              strokeOpacity={LINE_OPACITY}
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+          {values.map((v, i) => (
+            <g key={i} data-testid="point"><title>{`${records[i].name || records[i].cycleId}: ${v === null ? 'no count' : v}`}</title></g>
+          ))}
+        </svg>
+        {shown !== null && (
+          <Box data-testid="marker" sx={{ position: 'absolute', left: `${x(active)}%`, top: `${y(shown)}%`, width: 10, height: 10, ml: '-5px', mt: '-5px', borderRadius: '50%', bgcolor: 'primary.main', border: 2, borderColor: 'background.paper', pointerEvents: 'none' }} />
+        )}
+      </Box>
+      <Box sx={{ position: 'relative', px: 1.5, pt: 1, pointerEvents: 'none' }}>
+        <Typography data-testid="label" variant="caption" color="text.secondary" component="div">{label}</Typography>
+        <Typography data-testid="count" variant="h4" component="div" sx={{ fontWeight: 'bold' }}>{count === null ? '–' : count}</Typography>
+        {change && (
+          <Typography data-testid="change" variant="caption" color="text.secondary" component="div">
+            {`${ARROWS[change.delta > 0 ? 'up' : change.delta < 0 ? 'down' : 'flat']} ${signed(change.delta)} over the last ${change.cycles} ${change.cycles === 1 ? 'cycle' : 'cycles'}`}
+          </Typography>
+        )}
+      </Box>
+      {rec && (
+        <Typography data-testid="readout" variant="caption" component="div" sx={{ position: 'absolute', left: 0, right: 0, bottom: 0, px: 1.5, py: 0.5, bgcolor: 'background.paper', wordBreak: 'break-word', pointerEvents: 'none' }}>
+          {`${shown === null ? 'no count' : shown} · ${rec.name || rec.cycleId} · ${when(rec.at)}`}
+        </Typography>
+      )}
     </Paper>
   );
 }
@@ -85,8 +152,16 @@ function CountsChart({ records }) {
   return (
     <Box component="section" aria-label="Counts per cycle" sx={{ mb: 3 }}>
       <Typography variant="h6" component="h3" sx={{ mb: 1 }}>Counts per cycle</Typography>
-      {/* The charts fill the content width: one per row, two per row at 1200 px and over. */}
-      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'minmax(0, 1fr)', '@media (min-width: 1200px)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } }}>
+      {/* Five cards in a row from 1200 px, three from 900, two from 600, one below. */}
+      <Box sx={{
+        display: 'grid',
+        gap: 2,
+        gridTemplateColumns: 'minmax(0, 1fr)',
+        '@media (min-width: 600px)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
+        '@media (min-width: 900px)': { gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' },
+        '@media (min-width: 1200px)': { gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' },
+      }}
+      >
         {SERIES.map(s => <SeriesChart key={s.key} label={s.label} field={s.key} records={oldestFirst} />)}
       </Box>
     </Box>
