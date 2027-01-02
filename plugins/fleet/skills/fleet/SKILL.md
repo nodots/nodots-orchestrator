@@ -286,8 +286,8 @@ Every cycle ends in exactly one outcome (the cycle contract):
     re-cut it as a new package. The runtime holds it until you act.
     `fleet release <issue> --reason "<text>" --apply` takes the closed session
     record away and the next cycle launches the package again.
-  - `ci-redispatch-failed`: a required check failed on a PR that passed its
-    review, and no session record is on this machine, so no worker was sent
+  - `ci-redispatch-failed`: a required check failed on a `[READY]:` PR, and
+    no session record is on this machine, so no worker was sent
     back. Fix the check on the PR, or tell the worker that owns it.
   - `blocker-overdue`: a parked `BLOCKER.md` carries a date that has passed.
   - `verify-not-reverted`: a verifier run finished without reverting the lab,

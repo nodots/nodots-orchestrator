@@ -127,8 +127,8 @@ fleet cycle --apply
 - **rework** sends a worker back on a person's `REWORK:` marker; see
   [Rework requested by a person](#rework-requested-by-a-person).
 - **red CI** (`src/red-ci.js`) sends a worker back, at the same tier, when a
-  required check fails at the head of its `cell:awaiting-review` PR and no
-  required check is pending (on a branch with none required, every check
+  required check fails at the head of its `[READY]:` PR, with a `VERIFIED`
+  stamp or without, and no required check is pending (on a branch with none required, every check
   counts; the stamp check never does). The reason is `ci-failed: <check> failed
   at <head> (run <id>, step <name>); fix it on PR #<n>`. Once per head, and it
   counts toward `maxEscalations`. With no session record on this machine it

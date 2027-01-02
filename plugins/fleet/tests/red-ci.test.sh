@@ -2,10 +2,11 @@
 # A red CI after a passing review, and a package that must start again (#265).
 #
 #   A. red CI (src/red-ci.js): a required check that failed at the head of a
-#      cell:awaiting-review PR sends its worker back at the same tier, once per
-#      head, with the run and the failed step in the prompt. It counts toward
-#      maxEscalations. Nothing is sent back while a check is pending, for a
-#      check that is not required, for the stamp check, or before the review.
+#      [READY] PR, stamped or not, sends its worker back at the same tier, once
+#      per head, with the run and the failed step in the prompt. It counts
+#      toward maxEscalations. Nothing is sent back while a check is pending, for
+#      a check that is not required, for the stamp check, or for a PR that is
+#      not [READY].
 #   B. fleet release (src/release.js): a closed session of a package whose PR
 #      was closed unmerged is released, with the reason recorded, and the next
 #      cycle launches the package again on a lane re-cut from the issue.
@@ -105,7 +106,11 @@ checks 203 "[{\"name\":\"READY PRs carry a current VERIFIED stamp\",\"state\":\"
 checks 204 "[$RED]"
 # The first cycle settles each session as its PR; the sessions are closed after it.
 S0=$(cat "$TMP/state/state.json")
+title() { node -e "const f='$TMP/gh/prs.json',fs=require('fs');const a=JSON.parse(fs.readFileSync(f,'utf8'));a.find(x=>x.number===$1).title=process.argv[1];fs.writeFileSync(f,JSON.stringify(a))" "$2"; }
+title 204 "T1.5 work in progress"
 OUT=$(fleet cycle --json 2>/dev/null)
+assert_empty "$(review_rows 204)" "A: a PR that is not [READY] is left alone"
+title 204 "[READY]: T1.5 done"
 assert_contains "$(review_rows 200)" "would-ci-rework: T1.1" "A: a dry run says it would send T1.1 back"
 assert_eq "$S0" "$(cat "$TMP/state/state.json")" "A: and changes no state"
 cycle
@@ -117,7 +122,8 @@ assert_contains "$(cat "$TMP/claude-log/T1.1.2.argv")" "ci-failed: image build" 
 assert_eq "" "$(launched_for 11)" "A: nothing is sent back while a check is pending"
 assert_eq "" "$(launched_for 12)" "A: nor for a check that is not required"
 assert_eq "" "$(launched_for 13)" "A: nor for the stamp check"
-assert_eq "" "$(launched_for 14)" "A: nor before the PR is awaiting review"
+assert_eq "default|2" "$(launched_for 14)" "A: a red [READY] PR with no VERIFIED stamp goes back too"
+wait_exit "14-2"
 cycle
 assert_eq "" "$(launched_for 10)" "A: once per head"
 
@@ -164,9 +170,9 @@ release 14 --reason "lane was wrong"
 assert_eq "0 true" "$EXIT $(st "Boolean(s.sessions[14])")" "B: a dry run keeps the session"
 release 14 --apply --reason "lane was wrong"
 assert_eq "0 false" "$EXIT $(st "Boolean(s.sessions[14])")" "B: --apply takes the session record away"
-assert_eq "T1.5 14 1 lane was wrong" "$(st "(x=>[x.id,x.issue,x.attempt,x.reason].join(' '))(s.releases[0])")" "B: and records what was released and why"
+assert_eq "T1.5 14 2 lane was wrong" "$(st "(x=>[x.id,x.issue,x.attempt,x.reason].join(' '))(s.releases[0])")" "B: and records what was released and why"
 cycle
-assert_eq "default|2" "$(launched_for 14)" "B: the next cycle launches the package again, as attempt 2"
+assert_eq "default|3" "$(launched_for 14)" "B: the next cycle launches the package again, as attempt 3"
 LANE=$(node -e "console.log(JSON.parse(require('fs').readFileSync(require('$TMP/state/state.json').sessions[14].worktree+'/.agentic/cells/feat/t1-5/SCOPE.json','utf8')).allowedPaths.join())")
 assert_eq "src/**,Dockerfile" "$LANE" "B: on the lane the issue names now"
 release 14 --apply --reason again

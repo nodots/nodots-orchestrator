@@ -747,8 +747,8 @@ function runCycle(cfg, { apply = false, log = () => {} } = {}) {
       reaped.requests.push(...rw.requests);
     }
 
-    // 4c'''. red CI: a PR that passed its review and whose required checks then
-    // failed sends its worker back with the failure (src/red-ci.js).
+    // 4c'''. red CI: a [READY] PR whose required checks failed sends its worker
+    // back with the failure (src/red-ci.js).
     if (only === null && !vr.latched) {
       const rc = redCiMod.stage({ cfg, state, apply, tracker, pulls, pullsFailed, sync: syncTrusted, alarm, r, pending: reaped.requests });
       reaped.requests.push(...rc.requests);

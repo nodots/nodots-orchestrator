@@ -1,14 +1,15 @@
 'use strict';
 
 /*
- * The red-CI stage (#265): a package PR that passed its review and whose
- * required checks then fail goes back to the worker that opened it, at the same
- * tier. It is a dispatch and counts toward maxEscalations, as a failed review
+ * The red-CI stage (#265): a [READY] package PR whose required checks fail
+ * goes back to the worker that opened it, at the same tier. It is a dispatch and counts toward maxEscalations, as a failed review
  * is, and the reason names the check, the run and the failed step.
  *
  * A PR is sent back when all of these hold:
- *   - the sync derived cell:awaiting-review: a current VERIFIED stamp, and the
- *     repo's review policy met;
+ *   - it is a [READY]: PR, not a draft, and the sync derived
+ *     cell:awaiting-review (stamped, the review policy met) or cell:active (no
+ *     current VERIFIED stamp). A PR that waits on a reviewer, the lab or a
+ *     BLOCKER.md is not the worker's;
  *   - a required check failed at its head, and no required check is pending. On
  *     a branch with no required check, every check counts. The stamp check
  *     judges the evidence, not the code, and never counts;
@@ -66,15 +67,15 @@ function stage({ cfg, state, apply, tracker, pulls, pullsFailed = new Set(), syn
   const out = { requests: [] };
   const { STAMP_CHECK } = require(path.join(cfg.scriptsDir, 'stamp.js'));
   const busy = new Set(pending.map(q => q.session && q.session.issue));
-  const awaiting = new Set((sync.rows || []).filter(x => x.to === 'cell:awaiting-review').map(x => x.number));
+  const judged = new Set((sync.rows || []).filter(x => x.to === 'cell:awaiting-review' || x.to === 'cell:active').map(x => x.number));
 
   for (const t of cfg.targets) {
     if (pullsFailed.has(t.repo)) continue;
     const seen = (state.redCi && state.redCi[t.repo]) || {};
     for (const si of (sync.state && sync.state.issues) || []) {
-      if (!si.pr || si.repo !== t.repo || !awaiting.has(si.number)) continue;
+      if (!si.pr || si.repo !== t.repo || !judged.has(si.number)) continue;
       const p = pulls.find(x => x.repo === t.repo && x.number === si.pr.number);
-      if (!p || String(p.state).toUpperCase() !== 'OPEN' || p.isDraft || p.headRefOid !== si.pr.headSha) continue;
+      if (!p || String(p.state).toUpperCase() !== 'OPEN' || p.isDraft || !/^\[READY\]:/.test(String(p.title || '')) || p.headRefOid !== si.pr.headSha) continue;
       const head = p.headRefOid;
       if (seen[p.number] === head || notRed(p)) continue;
       const s = state.sessions[si.number];
