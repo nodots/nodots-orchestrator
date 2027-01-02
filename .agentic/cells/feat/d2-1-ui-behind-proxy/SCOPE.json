@@ -1,0 +1,37 @@
+{
+  "feature": "d2-1-ui-behind-proxy",
+  "project": "nodots-orchestrator",
+  "branch": "feat/d2-1-ui-behind-proxy",
+  "allowedPaths": [
+    "plugins/fleet/bin/fleet-ui.js",
+    "plugins/fleet/src/ui/access.js",
+    "plugins/fleet/src/ui/request-user.js",
+    "plugins/fleet/src/ui/server.js",
+    "plugins/fleet/src/ui/actions.js",
+    "plugins/fleet/tests/ui-server-access.test.sh"
+  ],
+  "forbiddenPaths": [
+    "plugins/fleet/src/ui/model.js",
+    "plugins/fleet/src/ui/peers.js",
+    "plugins/fleet/src/ui/routes/**",
+    "plugins/fleet/src/*.js",
+    "plugins/fleet/ui/**",
+    "plugins/fleet/tests/ui-server.test.sh",
+    "plugins/fleet/tests/stubs/**",
+    "plugins/agentic-work-packages/**",
+    "**/plugin.json",
+    ".github/**",
+    ".claude/**",
+    "scripts/**",
+    "docs/**",
+    "evals/**"
+  ],
+  "dependsOn": [],
+  "estimatedScope": "one verifier module, five flags, one auth branch, one audit field",
+  "execution": {
+    "model": "strongest",
+    "pattern": "implement+review",
+    "window": "default",
+    "agents": []
+  }
+}
