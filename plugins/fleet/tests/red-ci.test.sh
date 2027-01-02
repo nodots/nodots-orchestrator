@@ -7,6 +7,7 @@
 #      toward maxEscalations. Nothing is sent back while a check is pending, for
 #      a check that is not required, for the stamp check, or for a PR that is
 #      not [READY].
+#      The checks are read only for a PR whose rollup in the PR list is red.
 #   B. fleet release (src/release.js): a closed session of a package whose PR
 #      was closed unmerged is released, with the reason recorded, and the next
 #      cycle launches the package again on a lane re-cut from the issue.
@@ -88,7 +89,9 @@ H203=$(pr_field 203 headRefOid); H204=$(pr_field 204 headRefOid)
 review_rows() { jq_out "r.review.filter(x=>x.pr===$1).map(x=>x.action+': '+x.detail).join(' | ')"; }
 stamp() { add_comment "$1" "VERIFIED: suite @ $(pr_field "$1" headRefOid)"; }
 checks() { # <pr> <json>: what gh pr checks answers
-  node -e "const f='$TMP/gh/checks.json',fs=require('fs');let a={};try{a=JSON.parse(fs.readFileSync(f,'utf8'))}catch{};a['acme/api#$1']=JSON.parse(process.argv[1]);fs.writeFileSync(f,JSON.stringify(a))" "$2"
+  node -e "const f='$TMP/gh/checks.json',fs=require('fs');let a={};try{a=JSON.parse(fs.readFileSync(f,'utf8'))}catch{};a['acme/api#$1']=JSON.parse(process.argv[1]);fs.writeFileSync(f,JSON.stringify(a));
+    const g='$TMP/gh/prs.json',p=JSON.parse(fs.readFileSync(g,'utf8')),red=a['acme/api#$1'].some(c=>c.bucket==='fail');
+    p.find(x=>x.number===$1).commits={nodes:[{commit:{statusCheckRollup:{state:red?'FAILURE':'SUCCESS'}}}]};fs.writeFileSync(g,JSON.stringify(p))" "$2"
 }
 LINK='"link":"https://github.com/acme/api/actions/runs/777/job/888"'
 RED='{"name":"image build","state":"FAILURE","bucket":"fail","required":true,'$LINK'}'
@@ -108,8 +111,10 @@ checks 204 "[$RED]"
 S0=$(cat "$TMP/state/state.json")
 title() { node -e "const f='$TMP/gh/prs.json',fs=require('fs');const a=JSON.parse(fs.readFileSync(f,'utf8'));a.find(x=>x.number===$1).title=process.argv[1];fs.writeFileSync(f,JSON.stringify(a))" "$2"; }
 title 204 "T1.5 work in progress"
+: > "$TMP/gh/reads.log"
 OUT=$(fleet cycle --json 2>/dev/null)
 assert_empty "$(review_rows 204)" "A: a PR that is not [READY] is left alone"
+assert_not_contains "$(cat "$TMP/gh/reads.log")" "checks acme/api 204" "A: and its checks are not read"
 title 204 "[READY]: T1.5 done"
 assert_contains "$(review_rows 200)" "would-ci-rework: T1.1" "A: a dry run says it would send T1.1 back"
 assert_eq "$S0" "$(cat "$TMP/state/state.json")" "A: and changes no state"

@@ -33,12 +33,11 @@ const short = sha => String(sha).slice(0, 7);
 const oneLine = (s, n = 80) => String(s === undefined || s === null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n);
 const RUN = /\/actions\/runs\/(\d+)(?:\/job\/(\d+))?/;
 
-// Whether the list's rollup rules out a failed check at the head.
-function notRed(pull) {
-  if (pull.commits === undefined) return false;   // not in this forge's list
+// Whether the list's rollup says a check failed at the head.
+function rollupRed(pull) {
   const last = pull.commits && Array.isArray(pull.commits.nodes) ? pull.commits.nodes[0] : null;
   const roll = last && last.commit ? last.commit.statusCheckRollup : null;
-  return !roll || !['FAILURE', 'ERROR'].includes(String(roll.state).toUpperCase());
+  return Boolean(roll) && ['FAILURE', 'ERROR'].includes(String(roll.state).toUpperCase());
 }
 
 // redChecks(tracker, repo, pr, stampCheck) -> { ok, red: [check], pending } | { ok:false, error }
@@ -77,7 +76,7 @@ function stage({ cfg, state, apply, tracker, pulls, pullsFailed = new Set(), syn
       const p = pulls.find(x => x.repo === t.repo && x.number === si.pr.number);
       if (!p || String(p.state).toUpperCase() !== 'OPEN' || p.isDraft || !/^\[READY\]:/.test(String(p.title || '')) || p.headRefOid !== si.pr.headSha) continue;
       const head = p.headRefOid;
-      if (seen[p.number] === head || notRed(p)) continue;
+      if (seen[p.number] === head || !(tracker.giteaFor(t.repo) || rollupRed(p))) continue;
       const s = state.sessions[si.number];
       if (s && (s.status !== 'closed' || busy.has(s.issue))) continue;   // judged again next cycle
 
